@@ -2,6 +2,7 @@ import { useCan } from '../auth';
 import { useControl, useTogglePause } from '../queries';
 import { cx } from '../lib/format';
 import { describePause } from '../lib/pause';
+import { isUnreachable } from '../lib/verdict';
 import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 
@@ -15,12 +16,15 @@ export function PauseSwitch() {
   const paused = control.data?.paused ?? false;
   // Viewers see the state but not the cord: the button is an operator action.
   const canOperate = useCan('operate');
+  // No answer yet and onett is not answering: a grey lamp and a plain sentence, not a green
+  // "Running" guess and the browser's raw "Failed to fetch".
+  const down = control.isError && !control.data && isUnreachable(control.error);
 
   return (
     <div className={cx('pause-switch', paused && 'is-paused')}>
       <span className="pause-state">
-        <span className={cx('lamp', paused ? 'lamp-stop' : 'lamp-run')} aria-hidden="true" />
-        {control.data ? (paused ? 'Paused' : 'Running') : '—'}
+        <span className={cx('lamp', !control.data ? 'lamp-off' : paused ? 'lamp-stop' : 'lamp-run')} aria-hidden="true" />
+        {control.data ? (paused ? 'Paused' : 'Running') : down ? 'Cannot reach onett' : '—'}
       </span>
       {canOperate ? (
         <Button variant="secondary" className="pause-button" disabled={!control.data || toggle.isPending} onClick={() => toggle.mutate(!paused)}>
@@ -28,7 +32,7 @@ export function PauseSwitch() {
         </Button>
       ) : null}
       {paused ? <span className="pause-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span> : null}
-      <ErrorLine error={toggle.error ?? control.error} />
+      <ErrorLine error={toggle.error ?? (down ? null : control.error)} />
     </div>
   );
 }
