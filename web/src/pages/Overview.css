@@ -127,27 +127,40 @@
   margin-right: 4px;
 }
 
-/* Two lines at most: enough for a reason, never a wall. */
 .ov-need-line {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
   margin: 2px 0 0;
-  overflow: hidden;
   overflow-wrap: anywhere;
   font-size: 13.5px;
 }
 
+/* Closed, a reason shows three lines at most and an error two (below): the title and the meta
+   line already say what is wrong, so the evidence is a hint, never a wall. NeedRow's toggle opens
+   the rest. */
+.ov-need-line.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
 /* A tool's message arrives as up to three lines (the first and the last two), so the line
-   breaks are kept; six lines at most, so a long one cannot push the buttons away. */
+   breaks are kept. */
 .ov-need-line.mono {
-  -webkit-line-clamp: 6;
-  line-clamp: 6;
   white-space: pre-line;
   font-family: var(--mono);
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+.ov-need-line.mono.is-clamped {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.ov-need-toggle {
+  margin-top: 2px;
+  font-size: 13px;
 }
 
 .ov-need-actions {

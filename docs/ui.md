@@ -235,7 +235,11 @@ as a fallback.
     "told you 10:40" or "not told yet", the error, **Open Loops**. A blocked goal:
     "Goal blocked: title", its reason, **Open goal**. An approval: "Merge approval: title", the
     risk badge, the PR number, "asked 12m ago", the risk reasons and **Review**, which opens the
-    task page; approving happens there, where the risk and the commit are shown in full. "told
+    task page; approving happens there, where the risk and the commit are shown in full. The
+    evidence is clamped so one row cannot push the next project off the screen: an error to two
+    lines with **Show full error** / **Hide error** under it, a reason to three with **Show
+    more** / **Show less**. The toggle appears only when the text really overflows (measured, as
+    in `BlockedReason`) and carries `aria-expanded`. "told
     you" is the time onett last notified the owner after the problem stayed open (the
     heartbeat's escalation or the loop alert). A lane with nothing says "Nothing needs you
     here." The retry buttons need the operate action.
