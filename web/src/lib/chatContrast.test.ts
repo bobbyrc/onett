@@ -108,7 +108,6 @@ const pairs: [string, string, number][] = [
   ...['--chat-accent', '--chat-warning', '--chat-danger'].flatMap((fg) =>
     ['--chat-bg', '--chat-surface'].map((bg): [string, string, number] => [fg, bg, TEXT]),
   ),
-  ['--chat-warning', '--chat-warning-bg', TEXT],
   ['--chat-diff-add-fg', '--chat-diff-add-bg', TEXT],
   ['--chat-diff-del-fg', '--chat-diff-del-bg', TEXT],
   ['--chat-fg', '--chat-diff-add-bg', TEXT],

@@ -67,7 +67,6 @@
   /* colour: state */
   --chat-accent: var(--ok);
   --chat-warning: var(--warn);
-  --chat-warning-bg: #fbf3d4;
   --chat-danger: var(--danger);
   --chat-diff-add-fg: #1d6f3d;
   --chat-diff-add-bg: #d3e8d9;
@@ -132,7 +131,6 @@
        a little less; same expression shapes. Its transparent bases are --bg here so the surface
        stays opaque and measurable. */
     --chat-fg: #cfd8d2;
-    --chat-warning-bg: #2b2308;
     --chat-diff-add-fg: #7fdca1;
     --chat-diff-add-bg: #16301f;
     --chat-diff-del-fg: #ff9a92;
