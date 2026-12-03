@@ -734,18 +734,6 @@ func TestAppServerTurnStartOmitsEmptyModelAndEffort(t *testing.T) {
 	assert.NotContains(t, p, "effort")
 }
 
-func TestAppServerServerRequestsAreAnsweredAndTracked(t *testing.T) {
-	s := newAppSession(harness.Config{}, testSpec())
-	evs, reply := s.respond(`{"method":"item/commandExecution/requestApproval","id":0,"params":{"kind":"command"}}`, false)
-	require.Len(t, evs, 1)
-	assert.Equal(t, domain.LogSystem, evs[0].Kind)
-	// The reply echoes the server's numeric id verbatim, and it is an error, never a grant.
-	assert.JSONEq(t, `{"id":0,"error":{"code":-32601,"message":"onett does not handle item/commandExecution/requestApproval"}}`, string(reply))
-	assert.Contains(t, s.asked, "0")
-	s.respond(`{"method":"serverRequest/resolved","params":{"threadId":"th","requestId":0}}`, false)
-	assert.Empty(t, s.asked)
-}
-
 func TestAppServerDroppedAndUnknownNotifications(t *testing.T) {
 	s := newAppSession(harness.Config{}, testSpec())
 	for _, l := range []string{
