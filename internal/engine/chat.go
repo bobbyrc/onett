@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
@@ -23,6 +24,10 @@ type chatTurnResult struct {
 	RunID     string // "" when no run started
 	SessionID string // the harness session to resume next turn, "" if unknown
 	Status    domain.RunStatus
+	// TurnError marks the reply as onett's note that the turn stopped (ChatKindTurnError);
+	// HoldUntil is set with it when a rate limit caused it.
+	TurnError bool
+	HoldUntil *time.Time
 	// Detached: onett is shutting down and the agent goes on running behind its shim. The turn is
 	// not over; the next start reattaches to it (reattach.go), so nothing is stored or released.
 	Detached bool
@@ -68,6 +73,7 @@ func (e *Engine) finishChat(ctx context.Context, conv domain.Conversation, res c
 	fin := context.WithoutCancel(ctx)
 	msg, err := e.d.Store.AppendChatMessage(fin, domain.ChatMessage{
 		ConversationID: conv.ID, Role: "assistant", Text: reply, RunID: res.RunID,
+		Kind: turnErrorKind(res), HoldUntil: res.HoldUntil,
 	})
 	if err != nil {
 		e.d.Logger.Error("chat: save reply", "conversation", conv.ID, "err", err)
@@ -100,6 +106,15 @@ func (e *Engine) finishChat(ctx context.Context, conv domain.Conversation, res c
 	return true
 }
 
+// turnErrorKind is the message kind for a turn's reply: turn_error when onett wrote it because
+// the turn did not finish, "" for the agent's own words.
+func turnErrorKind(res chatTurnResult) string {
+	if res.TurnError {
+		return domain.ChatKindTurnError
+	}
+	return ""
+}
+
 // chatAgentName is the agent that chat runs on. It is a name in the agents config; the message
 // author, ONETT_ROLE and closedBy "orchestrator" are separate identifiers and stay as they are.
 const chatAgentName = "chief-of-staff"
@@ -113,7 +128,7 @@ var orchestratorAllowedTools = []string{"Bash(onett:*)"}
 // the run exists they are stamped with its ID.
 func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text string, claimed []string, opts chatOpts) chatTurnResult {
 	fail := func(err error) chatTurnResult {
-		return chatTurnResult{Reply: "I can't run: " + err.Error()}
+		return chatTurnResult{Reply: "I can't run: " + err.Error(), TurnError: true}
 	}
 	cfg := e.Config()
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
@@ -121,7 +136,10 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		return fail(err)
 	}
 	if hold, ok := e.holds.held(agent.Harness, e.d.Now()); ok {
-		return fail(errors.New(holdSummary(hold, e.d.Now()) + ". Send your message again after that"))
+		res := fail(errors.New(holdSummary(hold, e.d.Now()) + ". Send your message again after that"))
+		until := hold.Until
+		res.HoldUntil = &until
+		return res
 	}
 	dir := filepath.Join(cfg.Server.DataDir, "chat", conv.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -201,7 +219,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	})
 	if err != nil {
 		e.failChatRun(ctx, run, err)
-		return chatTurnResult{Reply: "I couldn't start: " + err.Error(), RunID: run.ID, Status: domain.RunFailed}
+		return chatTurnResult{Reply: "I couldn't start: " + err.Error(), RunID: run.ID, Status: domain.RunFailed, TurnError: true}
 	}
 	ar.setSession(sess)
 	e.appendRunLog(ctx, run.ID, domain.LogPrompt, prompt)
@@ -262,7 +280,8 @@ func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, ag
 		// A chat turn cannot wait for the limit to lift, so the owner is told and sends again.
 		h := e.noteRateLimit(ctx, agent.Harness, *res.RateLimit)
 		return chatTurnResult{Reply: "_(The " + agent.Harness + " harness hit its rate limit: " + holdSummary(h, e.d.Now()) +
-			". Send your message again after that.)_", RunID: run.ID, SessionID: res.SessionID, Status: status}
+			". Send your message again after that.)_", RunID: run.ID, SessionID: res.SessionID, Status: status,
+			TurnError: true, HoldUntil: &h.Until}
 	}
 	if status != domain.RunSucceeded {
 		note := "_(The orchestrator run ended: " + string(status)
@@ -275,7 +294,8 @@ func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, ag
 		}
 		reply += note
 	}
-	return chatTurnResult{Reply: reply, RunID: run.ID, SessionID: res.SessionID, Status: status}
+	return chatTurnResult{Reply: reply, RunID: run.ID, SessionID: res.SessionID, Status: status,
+		TurnError: status != domain.RunSucceeded}
 }
 
 // markTurnStarted records the turn's run on the conversation and on the messages it carries.
