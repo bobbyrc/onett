@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -31,8 +31,9 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
   };
   const [head, a, b] = path.split('/').filter(Boolean);
   // The three Overview states answer from their own state; anything not listed falls through.
-  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewBad') {
+  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
     const o = d[variant];
+    if (head === 'control' && o.control) return o.control;
     if (head === 'problems') return o.problems;
     if (head === 'projects') return o.projects;
     if (head === 'stats') return o.stats;
@@ -185,6 +186,7 @@ const SCENES: Scene[] = [
   { route: '/', variant: 'oneProject', name: 'overview_one_project' },
   { route: '/', variant: 'overviewFresh', name: 'overview_fresh' },
   { route: '/', variant: 'overviewBusy', name: 'overview_busy' },
+  { route: '/', variant: 'overviewPaused', name: 'overview_paused' },
   { route: '/', variant: 'overviewBad', name: 'overview_bad' },
   // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
   { route: '/', variant: 'overviewDown', name: 'overview_down' },

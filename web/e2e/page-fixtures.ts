@@ -919,6 +919,8 @@ export interface OverviewState {
   events: OnettEvent[];
   deployments: Deployment[];
   secrets: typeof secrets;
+  /** The line's pause; absent means running. */
+  control?: { paused: boolean; pause: { reason: string; by: string; since: string } | null };
 }
 
 const deployOf = { type: 'local', health_url: 'http://127.0.0.1:7788/api/v1/health', verify_for: '10m' };
@@ -1108,6 +1110,12 @@ export const overviewBusy: OverviewState = {
   ],
   deployments: deploymentsNow,
   secrets,
+};
+
+/** The busy line, paused by its owner 40 minutes ago: the sentence and the line window say so. */
+export const overviewPaused: OverviewState = {
+  ...overviewBusy,
+  control: { paused: true, pause: { reason: 'owner', by: 'bcraig', since: ago(40) } },
 };
 
 /** Things stopped: seven blocked tasks behind a failing GitHub login, failing loops and a blocked goal. */

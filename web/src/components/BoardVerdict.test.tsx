@@ -7,7 +7,9 @@ vi.mock('../queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../queries')>()),
   useControl: () => ({ data: undefined }),
   useStats: () => ({ data: undefined }),
+  useTogglePause: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }));
+vi.mock('../auth', () => ({ useCan: () => true }));
 
 import { BoardVerdict } from './BoardVerdict';
 

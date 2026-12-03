@@ -206,7 +206,11 @@ as a fallback.
   activity or per-section errors. When data is already on screen and only a refetch failed, an info
   note under the sentence says "Not updated since 14:02. onett is not answering; this is what it
   last said." (the oldest update time of projects, problems and approvals). At its right end is the
-  line window: "Line running" or "Line paused", active runs, queued tasks and cost today. Until
+  line window: "Line running" or "Line paused", active runs, queued tasks and cost today. When the
+  line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
+  anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the
+  running line has no Pause button here, the rail keeps it). When the line is paused and things
+  need you, the sentence ends "The line is paused: no new runs start." Until
   `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
   not 0.
 - **What needs you** (`src/lib/needs.ts`): problems from `GET /problems` and pending approvals
