@@ -145,7 +145,7 @@ export function LineWindow() {
   return (
     <div className="board-line">
       <span className="board-line-state">
-        <span className={`lamp ${paused ? 'lamp-stop' : 'lamp-run'}`} aria-hidden="true" />
+        <span className={`lamp ${control.data ? (paused ? 'lamp-stop' : 'lamp-run') : 'lamp-off'}`} aria-hidden="true" />
         {control.data ? (paused ? 'Line paused' : 'Line running') : 'Line'}
       </span>
       <span className="board-line-stats">
@@ -153,7 +153,7 @@ export function LineWindow() {
           <b>{s?.active_runs ?? '—'}</b> active
         </span>
         <span>
-          <b>{s?.tasks_by_status.queued ?? 0}</b> queued
+          <b>{s ? (s.tasks_by_status.queued ?? 0) : '—'}</b> queued
         </span>
         <span>
           <b>{s ? formatCost(s.cost_today_usd) : '—'}</b> today
