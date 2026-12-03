@@ -330,6 +330,46 @@ for (const vp of VIEWPORTS) {
       expect(vh - (box!.y + box!.height), `composer bottom is ${box!.y + box!.height}px in a ${vh}px viewport`).toBeGreaterThanOrEqual(33.5);
     });
 
+    // An open thread's header folds into two 44px rows, so the transcript starts high on the screen:
+    // its top is at most 180px down (top bar included). The back link, Close and each view switch
+    // segment take a 44px tap (a segment draws 36px and takes taps 4px past each edge).
+    for (const route of [`/chat/${CONV_ID}`, `/chat/task/${CHAT_TASK_ID}`]) {
+      test(`chat thread header is two short rows (${route})`, async ({ page }) => {
+        await open(page, route);
+        const top = await page.locator('.chat-page .messages-scroll').evaluate((el) => el.getBoundingClientRect().top);
+        expect(top, `the transcript starts ${top}px down`).toBeLessThanOrEqual(180);
+        const vw = page.viewportSize()!.width;
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
+
+        const boxed = [page.getByRole('link', { name: 'Conversations' })];
+        if (route.includes('/task/')) boxed.push(page.getByRole('button', { name: 'Close', exact: true }));
+        for (const control of boxed) {
+          await expect(control).toBeVisible();
+          const box = (await control.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.height).toBeGreaterThanOrEqual(44);
+          expect(box.x + box.width).toBeLessThanOrEqual(vw);
+        }
+        const segments = page.getByRole('group', { name: 'Transcript view' }).getByRole('button');
+        await expect(segments).toHaveCount(2);
+        for (const segment of await segments.all()) {
+          const box = (await segment.boundingBox())!;
+          expect(box.width).toBeGreaterThanOrEqual(44);
+          expect(box.x + box.width).toBeLessThanOrEqual(vw);
+          const hits = await segment.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2;
+            // The topmost element 22px either side of the centre is the segment (or its ::after).
+            return [r.top + r.height / 2 - 21.5, r.top + r.height / 2 + 21.5].map((y) => {
+              const at = document.elementFromPoint(x, y);
+              return !!at && (at === el || el.contains(at));
+            });
+          });
+          expect(hits, 'the segment takes a tap 22px above and below its centre').toEqual([true, true]);
+        }
+      });
+    }
+
     // Touch devices have no hover, so the per-message copy button is always shown, 44px or more,
     // and inside the screen.
     test('chat message copy buttons are visible and tappable without hover', async ({ page }) => {
