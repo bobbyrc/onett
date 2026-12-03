@@ -725,15 +725,26 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 	if cur.Busy {
 		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
 	}
+	// A retry during a hold would only fail at once and add another error reply, so say so.
+	if _, agent, err := e.harnessFor(cur.Project, chatAgentName); err == nil {
+		if hold, ok := e.holds.held(agent.Harness, e.d.Now()); ok {
+			return fmt.Errorf("%w: %s", api.ErrConflict, holdSummary(hold, e.d.Now()))
+		}
+	}
 	all, err := e.d.Store.ListChatMessages(ctx, conversationID)
 	if err != nil {
 		return err
+	}
+	// Messages still queued are newer than any run: the last turn never got one (the harness
+	// was held when it began), so they go out as FlushChat would send them.
+	if slices.ContainsFunc(all, func(m domain.ChatMessage) bool { return m.Queued }) {
+		return e.FlushChat(ctx, conversationID)
 	}
 	// The last turn is the run of the newest message that names one; its owner messages are
 	// what to send again.
 	lastRun := ""
 	for _, m := range slices.Backward(all) {
-		if m.RunID != "" && !m.Queued {
+		if m.RunID != "" {
 			lastRun = m.RunID
 			break
 		}
@@ -754,9 +765,6 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 		}
 	}
 	if len(retry) == 0 {
-		if slices.ContainsFunc(all, func(m domain.ChatMessage) bool { return m.Queued }) {
-			return e.FlushChat(ctx, conversationID)
-		}
 		return fmt.Errorf("%w: There is nothing to retry", api.ErrConflict)
 	}
 	won := false
