@@ -1906,6 +1906,34 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /conversations/{id}/retry:
+    post:
+      operationId: retryConversation
+      tags: [conversations]
+      summary: Run the last turn again.
+      description: |
+        Starts a new orchestrator turn that carries the owner messages of the last turn, which did
+        not succeed. No message is added: the same messages are stamped with the new run. If the
+        last turn never got a run (the harness was held), its queued messages are sent as flush
+        does. Answers 409 when the last turn succeeded, when a turn is running, or when there is
+        nothing to retry. A task agent's conversation is not found here (404). A signed-in person
+        only: the API token is refused (403).
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '202':
+          description: Accepted. The reply arrives on the event stream.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /new-conversation/settings:
     get:
       operationId: getNewConversationSettings
@@ -3930,7 +3958,11 @@ components:
             $ref: '#/components/schemas/Attachment'
         kind:
           type: string
-          description: "`internal` on a prompt onett wrote to the orchestrator itself (follow-up or goal check-in); clients hide it. Omitted otherwise."
+          description: "`internal` on a prompt onett wrote to the orchestrator itself (follow-up or goal check-in); clients hide it. `turn_error` on a reply onett wrote because a turn did not finish; clients show it as a note, not as agent prose. Omitted otherwise."
+        hold_until:
+          type: string
+          format: date-time
+          description: On a `turn_error` message caused by a rate limit, when the harness's hold lifts and a new turn can start.
         author:
           type: string
           description: "`orchestrator` on a message the API token sent to a task agent. Omitted on the owner's own messages."

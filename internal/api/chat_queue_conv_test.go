@@ -18,6 +18,13 @@ func (f *fakeCtl) FlushChat(_ context.Context, convID string) error {
 	return f.note("FlushChat")
 }
 
+func (f *fakeCtl) RetryChat(_ context.Context, convID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.chatConvID = convID
+	return f.note("RetryChat")
+}
+
 func (f *fakeCtl) EditQueuedMessage(_ context.Context, id, text string) (domain.ChatMessage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -56,6 +63,12 @@ func TestMessageRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
 	assert.Equal(t, "c1", x.ctl.chatConvID)
 
+	rec = x.call(t, http.MethodPost, "/api/v1/conversations/c1/retry", "")
+	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	x.ctl.errs["RetryChat"] = ErrConflict
+	rec = x.call(t, http.MethodPost, "/api/v1/conversations/c1/retry", "")
+	assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+
 	x.ctl.errs["EditQueuedMessage"] = ErrConflict
 	x.ctl.errs["CancelQueuedMessage"] = ErrConflict
 	rec = x.authReq(t, http.MethodPatch, "/api/v1/messages/m1", `{"text":"late"}`, withCookie(cookie))
@@ -71,6 +84,7 @@ func TestMessageRoutesNeedOperate(t *testing.T) {
 		{http.MethodPatch, "/api/v1/messages/m1", `{"text":"x"}`},
 		{http.MethodDelete, "/api/v1/messages/m1", ""},
 		{http.MethodPost, "/api/v1/conversations/c1/flush", ""},
+		{http.MethodPost, "/api/v1/conversations/c1/retry", ""},
 	} {
 		rec := x.authReq(t, tc.method, tc.path, tc.body, withCookie(c))
 		assert.Equal(t, http.StatusForbidden, rec.Code, tc.method+" "+tc.path)

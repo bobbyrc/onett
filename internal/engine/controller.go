@@ -709,6 +709,73 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	return nil
 }
 
+// RetryChat starts a new turn that carries the owner messages of the conversation's last turn,
+// for a turn that stopped without finishing. No message is added: the same messages are stamped
+// with the new run. When the last turn never got a run (the harness was held when it began) its
+// messages are still queued, and they go out as FlushChat would send them. ErrConflict when the
+// last turn succeeded, when a turn is running, or when there is nothing to retry.
+func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
+	cur, err := e.d.Store.GetConversation(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	if cur.TaskID != "" {
+		return fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
+	}
+	if cur.Busy {
+		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
+	}
+	all, err := e.d.Store.ListChatMessages(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	// The last turn is the run of the newest message that names one; its owner messages are
+	// what to send again.
+	lastRun := ""
+	for _, m := range slices.Backward(all) {
+		if m.RunID != "" && !m.Queued {
+			lastRun = m.RunID
+			break
+		}
+	}
+	var retry []domain.ChatMessage
+	if lastRun != "" {
+		run, err := e.d.Store.GetRun(ctx, lastRun)
+		if err != nil {
+			return err
+		}
+		if run.Status == domain.RunSucceeded {
+			return fmt.Errorf("%w: The last turn succeeded", api.ErrConflict)
+		}
+		for _, m := range all {
+			if m.RunID == lastRun && m.Role == "user" && m.Kind == "" && m.Author == "" && !m.Queued {
+				retry = append(retry, m)
+			}
+		}
+	}
+	if len(retry) == 0 {
+		if slices.ContainsFunc(all, func(m domain.ChatMessage) bool { return m.Queued }) {
+			return e.FlushChat(ctx, conversationID)
+		}
+		return fmt.Errorf("%w: There is nothing to retry", api.ErrConflict)
+	}
+	won := false
+	conv, err := e.d.Store.UpdateConversation(ctx, conversationID, func(c *domain.Conversation) error {
+		if !c.Busy {
+			c.Busy, won = true, true
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !won {
+		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
+	}
+	texts, ids := chatTexts(retry)
+	return e.startTurn(ctx, conv, texts, ids, chatImages(retry))
+}
+
 // EditQueuedMessage changes the text of a message that has not been delivered yet.
 // api.ErrConflict once it has.
 func (e *Engine) EditQueuedMessage(ctx context.Context, id, text string) (domain.ChatMessage, error) {

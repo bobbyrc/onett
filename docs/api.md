@@ -156,6 +156,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /new-conversation/settings` | | The same view for a conversation not created yet (the chat start screen): the orchestrator's defaults and choices, with empty `settings`. The client creates the conversation, then `PUT`s the chosen settings, then sends |
 | `PUT /conversations/{id}/settings` | `{"model":"","effort":"","permission_mode":"","confirm_dangerous":false}` | The same view. Applies from the next turn; an empty field resets to the role's default; a value outside `choices` is 400; a `dangerous` permission mode that is not already set needs `confirm_dangerous: true`. A signed-in person only (the API token gets 403). Each run records the `model`, `effort` and `permission_mode` it used. A trigger's conversation has `"kind": "trigger"`: settings saved there are stored but not applied, since every turn in it runs with the orchestrator role's defaults, so the UI should disable this control. The server accepts and stores such settings today; it does not apply them. |
 | `POST /conversations/{id}/flush` | | 202; sends the queued messages now (no-op when empty or busy) |
+| `POST /conversations/{id}/retry` | | 202; starts a new turn carrying the owner messages of the last turn, which did not succeed. No message rows are added: the same messages are stamped with the new run. 409 `The last turn succeeded`, 409 `A turn is running`, 409 `There is nothing to retry`; 404 for a task agent's conversation. If the last turn never got a run (the harness was held), its queued messages are sent as `/flush` does. A signed-in person only (the API token gets 403) |
 | `PATCH /messages/{id}` | `{"text":"…"}` | `ChatMessage`; 409 once delivered. A signed-in person only (the API token gets 403) |
 | `DELETE /messages/{id}` | | 204; 409 once delivered. A signed-in person only (the API token gets 403) |
 
@@ -163,6 +164,13 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other
 message. The web UI hides internal messages and the Telegram and Discord channels never forward
 them; other `system` messages (errors, denials) stay visible. Clients that ignore `kind` still work.
+
+`ChatMessage.kind` is `"turn_error"` on a reply onett wrote itself because an orchestrator turn did
+not finish: it could not start, the run ended (failed, stalled, timed out, denied, cancelled), or
+the harness hit its rate limit. Clients show it as a note about the turn rather than as agent
+prose; the Telegram and Discord channels forward it as before. When a rate limit caused it,
+`hold_until` (RFC 3339) is when the hold lifts and a new turn can start; `POST
+/conversations/{id}/retry` then starts one.
 
 Which role may call each route: every `GET` needs `viewer` or better (the token included). Every
 `POST` that acts on work (tasks, approvals, pause, loops, chat, `config/reload`, projects) needs
