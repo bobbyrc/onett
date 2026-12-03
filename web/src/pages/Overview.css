@@ -42,6 +42,12 @@
   overflow-wrap: anywhere;
 }
 
+.ov-verdict-link {
+  color: var(--board-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .ov-verdict-text:empty {
   display: none;
 }

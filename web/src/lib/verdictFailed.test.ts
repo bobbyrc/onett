@@ -34,7 +34,7 @@ const approval = (over: Partial<Approval>): Approval => ({
 describe('verdictFor when the list did not load', () => {
   it('does not say nothing needs the owner', () => {
     const v = verdictFor({ ...base, projects: 2, needs: [], failed: true });
-    expect(v).toEqual({
+    expect(v).toMatchObject({
       lamp: 'off',
       head: 'Cannot tell what needs you',
       lead: '',

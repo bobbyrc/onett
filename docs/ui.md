@@ -195,9 +195,12 @@ as a fallback.
 
 **Overview** (`/`): the board says where to start, then one lane per project.
 - **The sentence on the board** (`BoardVerdict`, words from `src/lib/verdict.ts`): a charcoal band
-  with a lamp, a headline and one sentence that names the most urgent thing and how many more
-  follow: "Work is stopped on widgets. 7 tasks on widgets are blocked: workspace setup failed. Start
-  there. 4 more things follow." With nothing waiting it says "Nothing needs you" and whether runs
+  with a lamp, a headline and one sentence that names the most urgent thing and what follows it:
+  "Work is stopped on widgets. 7 tasks on widgets are blocked: workspace setup failed. Start there.
+  Then: 2 loops failing on widgets · Goal blocked on widgets · Blocked on onett · Merge approval on
+  onett." The needs after the first are up to four underlined links, in the order of the page; each
+  scrolls its row into view and puts focus on the row's title link. More than four end with "… and
+  2 more." A single need has no "Then:". With nothing waiting it says "Nothing needs you" and whether runs
   are active or the line is paused; with no project, "Not set up yet". It waits for both lists
   (problems and approvals) before it says anything. If one of them cannot be loaded it says
   "Cannot tell what needs you" instead of guessing. If onett does not answer at all (the projects
@@ -210,7 +213,7 @@ as a fallback.
   line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
   anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the
   running line has no Pause button here, the rail keeps it). When the line is paused and things
-  need you, the sentence ends "The line is paused: no new runs start." Until
+  need you, the sentence ends "The line is paused: no new runs start." (after the links). Until
   `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
   not 0.
 - **What needs you** (`src/lib/needs.ts`): problems from `GET /problems` and pending approvals
