@@ -127,5 +127,7 @@ export function verdictFor(input: VerdictInput): Verdict {
   }
 
   const more = count >= 2 ? `Start there. ${count - 1 === 1 ? '1 more thing follows.' : `${count - 1} more things follow.`}` : '';
-  return { lamp: top.lamp, head, lead, rest: [start, more].filter((part) => part !== '').join(' ') };
+  // A paused line is part of the board's answer: say so, in the same words as the no-needs case.
+  const pausedNote = paused ? 'The line is paused: no new runs start.' : '';
+  return { lamp: top.lamp, head, lead, rest: [start, more, pausedNote].filter((part) => part !== '').join(' ') };
 }

@@ -1427,6 +1427,30 @@ a.board-window:hover .board-name {
   height: 12px;
 }
 
+.board-line-pause {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.board-line-note {
+  font-size: 13.5px;
+  color: var(--board-muted);
+}
+
+/* The filled action on the charcoal board is Board Text with charcoal text. */
+.btn.board-line-resume {
+  padding: 4px 12px;
+  background: var(--board-text);
+  border-color: var(--board-text);
+  color: var(--board);
+}
+
+.btn.board-line-resume:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--board-text) 85%, var(--board));
+}
+
 .board-line-stats {
   display: flex;
   flex-wrap: wrap;

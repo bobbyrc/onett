@@ -1,13 +1,15 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '../auth';
-import { DEPLOYMENT_LIMIT, useControl, useDeployments, useProjects, useStats } from '../queries';
+import { DEPLOYMENT_LIMIT, useControl, useDeployments, useProjects, useStats, useTogglePause } from '../queries';
 import { formatCost } from '../lib/format';
 import { lampDetail } from '../lib/lamp';
+import { describePause } from '../lib/pause';
 import { boardLanes } from '../lib/lanes';
 import type { Need } from '../lib/needs';
 import { deployStopped, deployWords, latestDeploys } from '../lib/boardDeploy';
 import type { Deployment, ProjectView, Run } from '../types';
+import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { NeedRow } from './NeedRow';
 import { RelTime } from './RelTime';
@@ -139,6 +141,8 @@ function DeployLine({ project, last, allDeploys }: { project: ProjectView; last:
 export function LineWindow() {
   const control = useControl();
   const stats = useStats();
+  const toggle = useTogglePause();
+  const canOperate = useCan('operate');
   const paused = control.data?.paused ?? false;
   const s = stats.data;
 
@@ -148,6 +152,17 @@ export function LineWindow() {
         <span className={`lamp ${control.data ? (paused ? 'lamp-stop' : 'lamp-run') : 'lamp-off'}`} aria-hidden="true" />
         {control.data ? (paused ? 'Line paused' : 'Line running') : 'Line'}
       </span>
+      {paused ? (
+        <span className="board-line-pause">
+          <span className="board-line-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span>
+          {canOperate ? (
+            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending} onClick={() => toggle.mutate(false)}>
+              Resume
+            </Button>
+          ) : null}
+          <ErrorLine error={toggle.error} />
+        </span>
+      ) : null}
       <span className="board-line-stats">
         <span>
           <b>{s?.active_runs ?? '—'}</b> active

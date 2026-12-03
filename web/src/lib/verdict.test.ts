@@ -120,6 +120,11 @@ describe('verdictFor, one row of the table per kind of top need', () => {
     });
   });
 
+  it('ends with the pause when the line is paused and something needs you', () => {
+    const v = verdictFor(input({ paused: true, needs: one({ count: 1, title: 'Disk full' }) }));
+    expect(v.rest).toBe('Disk full. The line is paused: no new runs start.');
+  });
+
   it('one blocked task with no task list uses the problem title', () => {
     const v = verdictFor(input({ needs: one({ count: 1, title: 'Disk full' }) }));
     expect(v.rest).toBe('Disk full.');
