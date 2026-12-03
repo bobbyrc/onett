@@ -199,16 +199,11 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 		if h.Type == "agy" {
 			d.checkAgyLogin(name)
 		}
-		if h.Type == "codex" && codexAppServerFlag(h) {
+		if h.Type == "codex" && h.CodexAppServer() {
 			d.checkCodexAppServer(name, out)
 		}
 	}
 }
-
-// codexAppServerFlag reports harnesses.<name>.codex.app_server. The key is added by the config
-// change that introduces it; until that lands this reads false, so no line is printed. Replace the
-// body with h.CodexAppServer() then.
-func codexAppServerFlag(config.Harness) bool { return false }
 
 // checkCodexAppServer reports whether the installed codex release is on the app-server allow-list
 // (internal/harness/codex/appserver_version.go). An unverified release is a warning, not a
