@@ -1,6 +1,7 @@
 // The bar above an open chat thread on a phone: a back link to the conversation list and the open
-// conversation's title, ellipsed inside the screen rather than cut off at its edge. On a desktop
-// the bar is hidden and the full list shows. Runs with `npm run test:mobile`.
+// conversation's title, ellipsed inside the screen rather than cut off at its edge. Once the thread
+// has loaded the bar is the first row of its header. On a desktop the bar is hidden and the full
+// list shows. Runs with `npm run test:mobile`.
 import { expect, test, type Page } from '@playwright/test';
 import { CHAT_TASK_ID, CONV_ID } from './fixtures';
 import { mockBackend } from './mock';
@@ -27,7 +28,7 @@ test.describe('phone', () => {
       // The list rows and New conversation give way to the bar.
       await expect(page.locator('.conv-list .conv-item:visible, .conv-list .conv-agent:visible, .conv-new:visible')).toHaveCount(0);
 
-      const title = page.locator('.conv-crumb-title');
+      const title = page.locator('.thread-head .conv-crumb-title');
       await expect(title).toBeVisible();
       const m = await title.evaluate((el) => {
         const r = el.getBoundingClientRect();
@@ -61,7 +62,9 @@ test.describe('desktop', () => {
 
   test('the bar is hidden and the list shows', async ({ page }) => {
     await open(page, `/chat/${CONV_ID}`);
-    await expect(page.locator('.conv-crumb')).toBeHidden();
+    await expect(page.locator('.conv-list .conv-crumb')).toBeHidden();
+    await expect(page.getByRole('link', { name: 'Conversations' })).toBeHidden();
+    await expect(page.locator('.thread-head .conv-crumb-title')).toBeHidden();
     await expect(page.locator('.conv-list .conv-item').first()).toBeVisible();
   });
 });

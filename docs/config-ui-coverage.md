@@ -63,6 +63,7 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `harnesses.*.claude.full_access` | bool | yes |  |
 | `harnesses.*.codex` | section | yes |  |
 | `harnesses.*.codex.full_access` | bool | yes |  |
+| `harnesses.*.codex.app_server` | bool | yes |  |
 | `harnesses.*.agy` | section | yes |  |
 | `harnesses.*.agy.full_access` | bool | yes |  |
 | `agents` | map | yes |  |

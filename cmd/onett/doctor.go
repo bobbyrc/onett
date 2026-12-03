@@ -14,6 +14,7 @@ import (
 	"github.com/bobbyrc/onett/internal/client"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/harness"
+	"github.com/bobbyrc/onett/internal/harness/codex"
 )
 
 // doctor collects one line per check and counts the failures.
@@ -198,7 +199,26 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 		if h.Type == "agy" {
 			d.checkAgyLogin(name)
 		}
+		if h.Type == "codex" && h.CodexAppServer() {
+			d.checkCodexAppServer(name, out)
+		}
 	}
+}
+
+// checkCodexAppServer reports whether the installed codex release is on the app-server allow-list
+// (internal/harness/codex/appserver_version.go). An unverified release is a warning, not a
+// failure: runs fall back to `codex exec`, so nothing breaks.
+func (d *doctor) checkCodexAppServer(name, versionOut string) {
+	if codex.AppServerSupported(versionOut) {
+		d.ok(fmt.Sprintf("harness %s: codex app-server: supported", name))
+		return
+	}
+	v := firstLine(versionOut, nil)
+	if f := strings.Fields(v); len(f) > 0 {
+		v = f[len(f)-1] // "codex-cli 0.173.0" -> "0.173.0"
+	}
+	d.warn(fmt.Sprintf("harness %s: codex app-server: not verified (%s)", name, v),
+		"runs fall back to `codex exec` until this release is verified: see supportedAppServer in internal/harness/codex/appserver_version.go")
 }
 
 // checkAgyLogin warns when agy has no login. agy has no `login status`, so this runs the cheap,
