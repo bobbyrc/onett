@@ -136,6 +136,13 @@ type Harness interface {
 	Start(ctx context.Context, spec Spec) (Session, error)
 }
 
+// LoginChecker is a Harness that can say whether its CLI is logged in, without starting an agent
+// turn. known is false when the answer could not be read (the binary is missing, the output is
+// unrecognised); callers must then treat the login as unknown, not as logged out.
+type LoginChecker interface {
+	LoggedIn(ctx context.Context) (loggedIn, known bool)
+}
+
 // ErrDetached is returned by Wait on a session that was detached while its agent was still
 // running: there is no result, because the run has not ended.
 var ErrDetached = errors.New("harness: session detached from a run that is still running")

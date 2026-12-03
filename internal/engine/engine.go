@@ -69,7 +69,8 @@ type Deps struct {
 	// HarnessLoggedIn reports whether a harness's login works, without starting an agent turn. The
 	// heartbeat asks it while a login-failure item is open, so the item clears once the owner logs
 	// in again even if no other run happens. known is false when the harness type has no such
-	// check. Default: `claude auth status` for claude-code. Tests replace it.
+	// check. Default: the adapter's own probe when it has one (harness.LoginChecker, e.g. codex),
+	// else `claude auth status` for claude-code. Tests replace it.
 	HarnessLoggedIn func(ctx context.Context, h config.Harness) (loggedIn, known bool)
 	// Now defaults to time.Now.
 	Now func() time.Time
@@ -212,7 +213,7 @@ func New(d Deps) (*Engine, error) {
 		e.d.Heartbeat = operationsWaker{e}
 	}
 	if d.HarnessLoggedIn == nil {
-		e.d.HarnessLoggedIn = claudeLoggedIn
+		e.d.HarnessLoggedIn = harnessLoggedIn
 	}
 	return e, nil
 }
