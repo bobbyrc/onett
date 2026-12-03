@@ -195,6 +195,20 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 			continue
 		}
 		d.ok(fmt.Sprintf("harness %s: %s (%s)", name, cli, firstLine(out, nil)))
+		if h.Type == "agy" {
+			d.checkAgyLogin(name)
+		}
+	}
+}
+
+// checkAgyLogin warns when agy has no login. agy has no `login status`, so this runs the cheap,
+// read-only `agy usage`, which a logged-out agy answers with "Please sign in to view account
+// usage". Any other outcome (a quota table, a network error) is not read as logged out.
+func (d *doctor) checkAgyLogin(name string) {
+	out, _ := runExternal("agy", "usage")
+	if strings.Contains(strings.ToLower(out), "please sign in") {
+		d.warn(fmt.Sprintf("harness %s: agy is not logged in", name),
+			"run `agy` once in a terminal as the same user and sign in")
 	}
 }
 
