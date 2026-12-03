@@ -17,7 +17,8 @@ func TestTaskAttachmentNote(t *testing.T) {
 		{Attachment: domain.Attachment{Name: "old.log", MIME: "text/plain", Size: 7, Expired: true}},
 	})
 	assert.Contains(t, note, "shot.png (image/png, 42 bytes): `.onett-run/attachments/shot.png` (/wt/.onett-run/attachments/shot.png)")
-	assert.Contains(t, note, "Read tool")
+	assert.NotContains(t, note, "Read tool")
+	assert.Contains(t, note, "Open and read them")
 	assert.Contains(t, note, "old.log (text/plain, 7 bytes): expired")
 }
 

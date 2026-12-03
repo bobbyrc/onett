@@ -176,7 +176,7 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 		return
 	}
 	e.d.Bus.Emit(ctx, domain.EvChatMessage, conv.Project, "", "", "tasks settled; orchestrator follows up", msg)
-	if err := e.startTurn(ctx, conv, []string{prompt}, nil); err != nil {
+	if err := e.startTurn(ctx, conv, []string{prompt}, nil, nil); err != nil {
 		return // shutting down; startTurn released the conversation
 	}
 	f.mu.Lock()

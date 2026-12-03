@@ -49,6 +49,10 @@ type Spec struct {
 	// both fields and run each Start as its own process.
 	ConversationID string
 	KeepAlive      time.Duration
+	// Images are absolute paths of image files to hand to the model with Prompt, for adapters
+	// whose agent cannot view an image from a path in the prompt (codex: -i). Claude Code reads
+	// images by path and ignores it.
+	Images []string
 }
 
 // Event is one item of a session's output stream.

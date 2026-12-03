@@ -934,6 +934,9 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
   detected only at the end, so the estimate of a run on a subscription counts while it runs
   unless its harness says `billing: subscription`. Without such a `price`, and for Codex, a
   running run counts as $0, so runs started together can still overshoot the budget.
+- Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images`;
+  Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
+  stay path-only for both: the prompt lists the path and the agent opens it itself.
 - Codex has no per-tool allowlist, so `Spec.AllowedTools` is ignored except for one rule: the
   chat's `Bash(onett:*)` turns on `sandbox_workspace_write.network_access=true`, because the
   chat runs the onett CLI against the API on loopback and Codex's workspace-write sandbox has no

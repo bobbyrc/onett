@@ -33,6 +33,9 @@ type chatOpts struct {
 	// goal marks a goal check-in turn: the run records it so a restart can still evaluate the
 	// goal's progress when the turn ends (see finishGoalTurn).
 	goal bool
+	// images are the image attachments of the turn's messages, handed to the harness as
+	// Spec.Images.
+	images []string
 }
 
 // chatInterruptedNote is the prompt of a turn re-run because onett restarted mid-turn and the agent
@@ -194,6 +197,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		// MCP connections carry over; a harness that cannot do that starts one per turn.
 		ConversationID: conv.ID,
 		KeepAlive:      max(cfg.Chat.SessionIdleTimeout.Duration, 0),
+		Images:         opts.images,
 	})
 	if err != nil {
 		e.failChatRun(ctx, run, err)
