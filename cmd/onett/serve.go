@@ -432,7 +432,7 @@ var githubRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // owner/name) has none, so the engine cannot open pull requests for it.
 func scmFor(p *config.Project) (scm.SCM, error) {
 	if !githubRepo.MatchString(p.Repo) || strings.HasPrefix(p.Repo, ".") {
-		return nil, fmt.Errorf("project %s has no GitHub repository; pull requests need one", p.Name)
+		return nil, fmt.Errorf("project %s: %w", p.Name, scm.ErrNoRepository)
 	}
 	return github.New(p.Repo), nil
 }

@@ -74,6 +74,10 @@ type IssueSpec struct {
 // log of such a run cannot be read yet, not even for a job in it that has already failed.
 var ErrCIRunning = errors.New("CI is still running")
 
+// ErrNoRepository means a project has no code-host repository (its repo is a path or not
+// owner/name), so no pull request can ever be opened for it. Retrying cannot fix it.
+var ErrNoRepository = errors.New("no GitHub repository; pull requests need one")
+
 // SCM is scoped to one repository ("owner/name").
 type SCM interface {
 	OpenPR(ctx context.Context, spec PRSpec) (PR, error)
