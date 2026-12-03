@@ -42,6 +42,7 @@ type usage struct {
 
 // item is the payload of item.started and item.completed. Fields are used per item type.
 type item struct {
+	ID               string   `json:"id"`
 	Type             string   `json:"type"`
 	Text             string   `json:"text"`
 	Command          string   `json:"command"`
@@ -158,7 +159,7 @@ func (p *parser) itemEvents(raw json.RawMessage, started bool) []harness.Event {
 		return []harness.Event{event(domain.LogText, it.Text)}
 	case "command_execution":
 		if started {
-			return []harness.Event{event(domain.LogToolUse, "shell: "+harness.Truncate(it.Command, maxCommandChars))}
+			return []harness.Event{toolEvent(domain.LogToolUse, "shell: "+harness.Truncate(it.Command, maxCommandChars), it.ID)}
 		}
 		text := "exit ?"
 		if it.ExitCode != nil {
@@ -167,7 +168,7 @@ func (p *parser) itemEvents(raw json.RawMessage, started bool) []harness.Event {
 		if out := harness.Truncate(it.AggregatedOutput, maxOutputChars); out != "" {
 			text += "\n" + out
 		}
-		return []harness.Event{event(domain.LogToolResult, text)}
+		return []harness.Event{toolEvent(domain.LogToolResult, text, it.ID)}
 	case "file_change":
 		if started {
 			return nil
@@ -176,7 +177,7 @@ func (p *parser) itemEvents(raw json.RawMessage, started bool) []harness.Event {
 		for _, c := range it.Changes {
 			paths = append(paths, c.Path)
 		}
-		return []harness.Event{event(domain.LogToolUse, "edit: "+strings.Join(paths, ", "))}
+		return []harness.Event{toolEvent(domain.LogToolUse, "edit: "+strings.Join(paths, ", "), it.ID)}
 	case "reasoning":
 		return nil
 	case "error":
@@ -241,4 +242,9 @@ func (p *parser) noteLimit(msg string) {
 
 func event(kind domain.LogKind, text string) harness.Event {
 	return harness.Event{Kind: kind, Text: text}
+}
+
+// toolEvent is an event that carries the item's id, so a tool_use and its tool_result pair up.
+func toolEvent(kind domain.LogKind, text, id string) harness.Event {
+	return harness.Event{Kind: kind, Text: text, ToolID: id}
 }
