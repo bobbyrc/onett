@@ -542,7 +542,8 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	}
 	texts, ids := chatTexts(queued)
 	texts, ids = append(texts, withAttachmentNote(text, atts)), append(ids, msg.ID)
-	if err := e.startTurn(ctx, conv, texts, ids); err != nil {
+	images := append(chatImages(queued), attachmentImages(atts)...)
+	if err := e.startTurn(ctx, conv, texts, ids, images); err != nil {
 		e.restoreQueued(ctx, queuedIDs)
 		return domain.ChatMessage{}, err
 	}
@@ -638,7 +639,7 @@ func messageTexts(msgs []domain.ChatMessage) (texts, ids []string) {
 
 // startTurn runs one orchestrator turn in the background with the given owner message texts
 // joined as its prompt. The conversation is already busy. On failure to start it clears the flag.
-func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids []string) error {
+func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids, images []string) error {
 	prompt := strings.Join(texts, "\n\n")
 	// The reply outlives the request, so it does not use the request's context. It derives from
 	// Run's context instead, so shutdown cancels it.
@@ -647,7 +648,7 @@ func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts,
 	started := e.goTracked(func() {
 		runCtx, cancel := context.WithTimeout(base, timeout)
 		defer cancel()
-		e.chatReply(runCtx, conv, prompt, ids, chatOpts{})
+		e.chatReply(runCtx, conv, prompt, ids, chatOpts{images: images})
 	})
 	if !started {
 		e.releaseConversation(context.WithoutCancel(ctx), conv.ID)
@@ -701,7 +702,7 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 		return nil
 	}
 	texts, ids := chatTexts(queued)
-	if err := e.startTurn(ctx, conv, texts, ids); err != nil {
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		e.restoreQueued(ctx, ids)
 		return err
 	}

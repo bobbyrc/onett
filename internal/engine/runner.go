@@ -420,6 +420,7 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 		AllowedTools:    agent.Tools,
 		// A review runs in the worker's branch: that tree must not configure its own reviewer.
 		NoProjectConfig: t.Kind == domain.KindReview,
+		Images:          placedImages(placed),
 	})
 	if err != nil {
 		_, ids := messageTexts(claimed)

@@ -194,6 +194,11 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 			args = append(args, defaultSandboxArgs...)
 		}
 	}
+	// One -i per image, before the trailing "-" (checked against codex 0.172: exec and exec
+	// resume both still read that "-" as the stdin prompt, not as another image).
+	for _, img := range spec.Images {
+		args = append(args, "-i", img)
+	}
 	// "-" reads the prompt from stdin.
 	return append(args, "-")
 }

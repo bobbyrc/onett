@@ -109,7 +109,7 @@ func (e *Engine) wakeConversation(ctx context.Context, conv domain.Conversation,
 	e.d.Bus.Emit(ctx, domain.EvChatMessage, conv.Project, "", "", label+": orchestrator woken", stored)
 	texts, ids := chatTexts(queued)
 	texts, ids = append(texts, prompt), append(ids, stored.ID)
-	if err := e.startTurn(ctx, conv, texts, ids); err != nil {
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		_, qids := messageTexts(queued)
 		e.restoreQueued(ctx, qids)
 		return domain.ChatMessage{}, err
