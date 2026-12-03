@@ -11,7 +11,8 @@ import { formatDateTime, parseTime } from '../lib/time';
 import { axisMinutes } from '../lib/runbar';
 import { useNow } from '../lib/clock';
 import { buildNeeds } from '../lib/needs';
-import { verdictFor } from '../lib/verdict';
+import { isUnreachable, verdictFor } from '../lib/verdict';
+import { Callout } from '../components/Callout';
 import { AndonBoard } from '../components/AndonBoard';
 import { BoardVerdict } from '../components/BoardVerdict';
 import { Empty } from '../components/Empty';
@@ -43,6 +44,15 @@ export function Overview() {
   // The sentence waits for both lists, so it never says "nothing needs you" from half the news.
   const settled = !problems.isPending && !approvals.isPending;
   const count = projects.data?.length;
+  // Nothing to show and onett is not answering: say so, and nothing else.
+  const unreachable =
+    (projects.isError && !projects.data) ||
+    (problems.isError && !problems.data && isUnreachable(problems.error)) ||
+    (approvals.isError && !approvals.data && isUnreachable(approvals.error));
+  // Data is on screen but the latest refetch failed: say how old it is.
+  const lists = [projects, problems, approvals];
+  const stale = !unreachable && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
+  const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const verdict = verdictFor({
     projects: count === undefined ? undefined : count === 0 || settled ? count : undefined,
     owner,
@@ -51,13 +61,29 @@ export function Overview() {
     paused: control.data?.paused ?? false,
     now,
     failed: (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
+    unreachable,
   });
+
+  if (unreachable) {
+    return (
+      <div className="overview">
+        <h1 className="sr-only">Overview</h1>
+        <BoardVerdict verdict={verdict} />
+      </div>
+    );
+  }
 
   return (
     <div className="overview">
       <h1 className="sr-only">Overview</h1>
       <BoardVerdict verdict={verdict} />
-      <ErrorLine error={problems.error ?? approvals.error ?? runs.error} />
+      {stale ? (
+        <Callout tone="info">
+          Not updated since {shortTime(new Date(oldest), now)}. onett is not answering; this is what it last said.
+        </Callout>
+      ) : (
+        <ErrorLine error={problems.error ?? approvals.error ?? runs.error} />
+      )}
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
       <SetupChecklist form="stations" />

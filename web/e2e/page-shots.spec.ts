@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewBad' | 'emptyTriggers' | 'viewer';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -136,6 +136,9 @@ async function install(page: Page, variant: Variant) {
     const url = new URL(req.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
     if (req.method() !== 'GET') return route.fallback();
+    if (variant === 'overviewDown' && path !== '/auth/state') return route.abort('connectionrefused');
+    // The Overview lists stay pending for good; the page is shot while it waits.
+    if (variant === 'overviewLoading' && /^\/(projects|problems|approvals|stats|control)(\/|$)/.test(path)) return new Promise<void>(() => {});
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
       return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SCREENSHOT_SVG });
     }
@@ -183,6 +186,9 @@ const SCENES: Scene[] = [
   { route: '/', variant: 'overviewFresh', name: 'overview_fresh' },
   { route: '/', variant: 'overviewBusy', name: 'overview_busy' },
   { route: '/', variant: 'overviewBad', name: 'overview_bad' },
+  // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
+  { route: '/', variant: 'overviewDown', name: 'overview_down' },
+  { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
   { route: '/tasks', variant: 'emptyTasks', name: 'tasks_empty' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
@@ -224,11 +230,15 @@ for (const vp of VIEWPORTS) {
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
           await page.locator('.live.live-on').first().waitFor({ state: 'attached' });
           // Chat threads fetch each run's log after the conversation loads, so settle twice.
-          await page.waitForLoadState('networkidle');
+          // (Requests that never answer keep the network from going idle, so the loading scene skips this.)
+          const idle = scene.variant !== 'overviewLoading';
+          if (idle) await page.waitForLoadState('networkidle');
           await page.waitForTimeout(400);
-          await page.waitForLoadState('networkidle');
+          if (idle) await page.waitForLoadState('networkidle');
           // Fully loaded: no "Loading…" text and no chat skeleton.
-          await expect(page.getByText(/Loading/)).toHaveCount(0);
+          // The overview_loading scene is the one place that text is the point.
+          if (scene.variant === 'overviewLoading') await expect(page.getByText(/Loading/).first()).toBeVisible();
+          else await expect(page.getByText(/Loading/)).toHaveCount(0);
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).click();

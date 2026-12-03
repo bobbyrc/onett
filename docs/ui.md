@@ -200,8 +200,15 @@ as a fallback.
   there. 4 more things follow." With nothing waiting it says "Nothing needs you" and whether runs
   are active or the line is paused; with no project, "Not set up yet". It waits for both lists
   (problems and approvals) before it says anything. If one of them cannot be loaded it says
-  "Cannot tell what needs you" instead of guessing. At its right end is the line window: "Line
-  running" or "Line paused", active runs, queued tasks and cost today.
+  "Cannot tell what needs you" instead of guessing. If onett does not answer at all (the projects
+  list failed, or another list failed on the network or a 5xx) it says "Cannot reach onett" with a
+  grey lamp, and the page shows nothing but that sentence: no lanes, setup steps, orchestrator,
+  activity or per-section errors. When data is already on screen and only a refetch failed, an info
+  note under the sentence says "Not updated since 14:02. onett is not answering; this is what it
+  last said." (the oldest update time of projects, problems and approvals). At its right end is the
+  line window: "Line running" or "Line paused", active runs, queued tasks and cost today. Until
+  `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
+  not 0.
 - **What needs you** (`src/lib/needs.ts`): problems from `GET /problems` and pending approvals
   from `GET /approvals`, in one order: problems first (blocked tasks with the most tasks first,
   then failing loops, then blocked goals, each oldest first), then approvals, oldest first. The
@@ -771,7 +778,9 @@ table. It signs in as an owner, so Agents, Config and Users show data. Each page
 (1440x900) and phone (390x844), dark and light, into
 `web/e2e-results/shots/<route>-<desktop|phone>-<dark|light>.png`; `/` is `overview`, and a detail
 route carries its id, for example `tasks_<id>-phone-light.png`. Extra shots show an empty Tasks and
-Runs page (`tasks_empty`, `runs_empty`), an Overview with one project (`overview_one_project`), a
+Runs page (`tasks_empty`, `runs_empty`), an Overview with one project (`overview_one_project`), an Overview whose daemon does not answer
+(`overview_down`: every GET but the sign-in state aborts) and one still waiting for its lists
+(`overview_loading`; the only scene allowed to show "Loading…"), a
 chat run with no task (`runs_<id>`) and a goal check-in conversation (`chat_<id>`). For Triggers
 there are an empty page (`triggers_empty`), the read-only list and trigger page a viewer sees
 (`triggers_readonly`, `trigger_readonly`), the phone's Firings tab (`triggers_firings`), the dialog

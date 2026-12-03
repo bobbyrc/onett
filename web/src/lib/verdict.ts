@@ -22,6 +22,15 @@ export interface VerdictInput {
   now: number;
   /** True when the problems or the approvals could not be loaded. */
   failed: boolean;
+  /** True when onett did not answer: the projects list failed, or a list failed on the network or a 5xx. */
+  unreachable: boolean;
+}
+
+/** Whether a failed request means onett could not be reached (no answer, or a server error), not a refusal. */
+export function isUnreachable(error: unknown): boolean {
+  if (!error) return false;
+  const status = (error as { status?: unknown }).status;
+  return typeof status !== 'number' || status >= 500;
 }
 
 function words(value: string): string {
@@ -44,7 +53,15 @@ function sentence(text: string): string {
 }
 
 export function verdictFor(input: VerdictInput): Verdict {
-  const { projects, owner, needs, activeRuns, paused, now, failed } = input;
+  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
+  if (unreachable) {
+    return {
+      lamp: 'off',
+      head: 'Cannot reach onett',
+      lead: '',
+      rest: 'The page could not load from the daemon. It tries again every 30 seconds. Check that onett is running and that this device can reach it.',
+    };
+  }
   if (projects === undefined) return { lamp: 'off', head: 'Loading…', lead: '', rest: '' };
   if (projects === 0) {
     return {
