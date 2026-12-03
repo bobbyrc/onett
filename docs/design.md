@@ -916,6 +916,13 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
   detected only at the end, so the estimate of a run on a subscription counts while it runs
   unless its harness says `billing: subscription`. Without such a `price`, and for Codex, a
   running run counts as $0, so runs started together can still overshoot the budget.
+- Codex has no per-tool allowlist, so `Spec.AllowedTools` is ignored except for one rule: the
+  chat's `Bash(onett:*)` turns on `sandbox_workspace_write.network_access=true`, because the
+  chat runs the onett CLI against the API on loopback and Codex's workspace-write sandbox has no
+  network. `Isolate` maps to `--ignore-user-config` (the owner's `$CODEX_HOME/config.toml` is not
+  loaded; login still is). `NoProjectConfig` only drops the tree's `AGENTS.md` files
+  (`project_doc_max_bytes=0`); a project's `.codex/` directory is read by Codex itself, only
+  when it trusts the project, and no flag onett passes changes that, so a test cannot pin it.
 
 ## Not in v0
 

@@ -5,6 +5,7 @@ package codex
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,15 @@ const resumeSandboxOverride = `sandbox_mode="workspace-write"`
 // budget drops them and keeps the owner's own $CODEX_HOME/AGENTS.md. `codex exec resume` takes
 // -c as well.
 const noProjectDocOverride = "project_doc_max_bytes=0"
+
+// chatCLIRule is the pre-approved rule the chat adds so the agent can run the onett CLI
+// (internal/engine/chat.go). That CLI talks to the API on loopback, and Codex's workspace-write
+// sandbox has no network, so this rule alone turns on network access. Every other AllowedTools
+// rule is Claude Code syntax and stays ignored: Codex has no per-tool allowlist.
+const chatCLIRule = "Bash(onett:*)"
+
+// networkAccessOverride lets the workspace-write sandbox reach the network (loopback included).
+const networkAccessOverride = "sandbox_workspace_write.network_access=true"
 
 // instructionSeparator joins Spec.Instructions and Spec.Prompt on stdin, because codex has no
 // flag for a system prompt.
@@ -149,6 +159,10 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 		args = append(args, "resume", spec.ResumeSessionID)
 	}
 	args = append(args, "--json", "--skip-git-repo-check")
+	if cfg.Isolate {
+		// Before the extras, so an owner can still override. Auth still uses CODEX_HOME.
+		args = append(args, "--ignore-user-config")
+	}
 	if !resume && spec.Workdir != "" {
 		args = append(args, "-C", spec.Workdir)
 	}
@@ -163,6 +177,9 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 	if spec.NoProjectConfig {
 		// After the extras, so it wins over a budget set there.
 		args = append(args, "-c", noProjectDocOverride)
+	}
+	if slices.Contains(spec.AllowedTools, chatCLIRule) {
+		args = append(args, "-c", networkAccessOverride)
 	}
 	if spec.PermissionMode != "" {
 		// A mode chosen for the conversation replaces the default and wins over the profile's.
