@@ -62,6 +62,9 @@ harnesses:
     # sandbox. Default false; a permission mode chosen for an agent or a sandbox flag in args wins.
     # codex:
     #   full_access: true
+    #   # app_server drives Codex through `codex app-server` instead of one `codex exec` process per
+    #   # turn. Default false; off while isolate is on or the Codex version is not verified.
+    #   app_server: true
     # Codex reports tokens but no dollar cost. With a price, onett estimates each run's cost
     # (shown as ~$0.42) so limits.daily_budget_usd counts it. USD per million tokens; 0 = unknown.
     # These are PLACEHOLDERS: fill in the real prices for your plan or model.

@@ -934,6 +934,9 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
   detected only at the end, so the estimate of a run on a subscription counts while it runs
   unless its harness says `billing: subscription`. Without such a `price`, and for Codex, a
   running run counts as $0, so runs started together can still overshoot the budget.
+- `harnesses.<name>.codex.app_server` (default false) is read into `harness.Config.AppServer`
+  but does nothing yet: Codex still runs one `codex exec` process per turn. The design for
+  driving `codex app-server` instead is `docs/design/codex-app-server.md`.
 - Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images`;
   Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
   stay path-only for both: the prompt lists the path and the agent opens it itself.

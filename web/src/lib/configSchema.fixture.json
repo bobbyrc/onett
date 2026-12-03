@@ -251,6 +251,12 @@
                 "type": "bool",
                 "help": "Run Codex with no sandbox and no permission prompts (--dangerously-bypass-approvals-and-sandbox). Off: it runs in the workspace-write sandbox with approvals reviewed automatically (--approve-for-me), which blocks network access and local listeners. A permission mode chosen for the conversation or the agent, or a sandbox flag already in the harness args, wins over this.",
                 "default": false
+              },
+              {
+                "key": "app_server",
+                "type": "bool",
+                "help": "Drive Codex through `codex app-server` (JSON-RPC over stdio) instead of one `codex exec` process per turn. Off: every turn runs `codex exec`. See docs/design/codex-app-server.md.",
+                "default": false
               }
             ]
           },

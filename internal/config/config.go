@@ -176,6 +176,9 @@ type CodexOptions struct {
 	// local listeners. A permission mode chosen for the conversation or the agent, or a sandbox
 	// flag already in the harness args, wins over this.
 	FullAccess bool `yaml:"full_access" json:"full_access" default:"false"`
+	// Drive Codex through `codex app-server` (JSON-RPC over stdio) instead of one `codex exec`
+	// process per turn. Off: every turn runs `codex exec`. See docs/design/codex-app-server.md.
+	AppServer bool `yaml:"app_server" json:"app_server" default:"false"`
 }
 
 // AgyOptions are the options of a `type: agy` harness.
@@ -192,6 +195,9 @@ func (h Harness) ClaudeFullAccess() bool { return h.Claude != nil && h.Claude.Fu
 
 // CodexFullAccess reports whether the harness's codex section turns full access on.
 func (h Harness) CodexFullAccess() bool { return h.Codex != nil && h.Codex.FullAccess }
+
+// CodexAppServer reports whether the harness's codex section turns the app-server path on.
+func (h Harness) CodexAppServer() bool { return h.Codex != nil && h.Codex.AppServer }
 
 // AgyFullAccess reports whether the harness's agy section turns full access on.
 func (h Harness) AgyFullAccess() bool { return h.Agy != nil && h.Agy.FullAccess }
