@@ -199,6 +199,9 @@ type Config struct {
 	// have such a mode (claude-code, codex). It replaces only the adapter's built-in default:
 	// a mode chosen in the Spec or a flag in Args wins.
 	FullAccess bool
+	// AppServer asks the codex adapter to drive `codex app-server` instead of `codex exec`
+	// (codex.app_server). Other adapters ignore it.
+	AppServer bool
 	// Shim, when set, runs the harness's processes behind a per-run shim (limits.run_shim).
 	Shim *ShimOptions
 }

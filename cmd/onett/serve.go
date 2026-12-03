@@ -380,7 +380,7 @@ func harnessFor(name string, h config.Harness) (harness.Harness, error) {
 	return harness.New(harness.Config{
 		Name: name, Type: h.Type, Command: h.Command, Args: h.Args, Env: h.Env,
 		InheritEnv: h.InheritEnv, Billing: h.Billing, Isolate: h.IsolateOn(),
-		FullAccess: fullAccess(h),
+		FullAccess: fullAccess(h), AppServer: h.CodexAppServer(),
 	})
 }
 
@@ -390,7 +390,7 @@ func harnessWithShim(name string, h config.Harness, cfg *config.Config, exe stri
 	hc := harness.Config{
 		Name: name, Type: h.Type, Command: h.Command, Args: h.Args, Env: h.Env,
 		InheritEnv: h.InheritEnv, Billing: h.Billing, Isolate: h.IsolateOn(),
-		FullAccess: fullAccess(h),
+		FullAccess: fullAccess(h), AppServer: h.CodexAppServer(),
 	}
 	if cfg != nil && cfg.Limits.RunShimOn() {
 		hc.Shim = &harness.ShimOptions{

@@ -642,7 +642,7 @@ export interface Harness {
   /** Options only a claude-code harness has. */
   claude?: { full_access: boolean };
   /** Options only a codex harness has. */
-  codex?: { full_access: boolean };
+  codex?: { full_access: boolean; app_server?: boolean };
   /** Options only an agy (Google Antigravity) harness has. */
   agy?: { full_access: boolean };
 }
