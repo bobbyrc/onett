@@ -235,7 +235,7 @@ func (s *appSession) respond(line string, replay bool) ([]harness.Event, []byte)
 	}
 	switch {
 	case m.Method != "" && len(m.ID) > 0:
-		return s.onServerRequest(m, line)
+		return s.onServerRequest(m, replay)
 	case m.Method != "":
 		return s.onNotification(m, line), nil
 	}
@@ -446,18 +446,6 @@ func droppedNotification(method string) bool {
 		return true
 	}
 	return false
-}
-
-// onServerRequest is the dispatcher for requests the server makes of us. Every one must be
-// answered or the turn hangs. The client core answers all of them with a JSON-RPC error and
-// logs it; the approvals and the unsupported requests of design section 3 replace this.
-func (s *appSession) onServerRequest(m rpcMsg, _ string) ([]harness.Event, []byte) {
-	s.asked[string(m.ID)] = struct{}{}
-	reply, err := encodeError(m.ID, codeMethodNotFound, "onett does not handle "+m.Method)
-	if err != nil {
-		reply = nil
-	}
-	return []harness.Event{event(domain.LogSystem, "server request not handled: "+m.Method)}, reply
 }
 
 // itemParams decodes item/started and item/completed params.
