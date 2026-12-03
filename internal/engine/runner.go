@@ -645,6 +645,13 @@ func (e *Engine) publish(ctx context.Context, t domain.Task, p *config.Project, 
 	pushedAt := e.d.Now().UTC()
 	shots := e.shotsSection(ctx, t, p, ws)
 	s, err := e.d.SCMFor(p)
+	if errors.Is(err, scm.ErrNoRepository) {
+		// The branch is pushed but no pull request can ever be opened: a second agent run would
+		// only report the same thing, so block at once.
+		e.blockTaskFrom(ctx, t.ID, []domain.TaskStatus{domain.TaskRunning, domain.TaskReview, domain.TaskAwaitingApproval},
+			"no pull request possible: "+err.Error()+" (the branch was pushed)")
+		return false
+	}
 	if err != nil {
 		fail(ctx, t.ID, "could not reach the code host", err.Error())
 		return false
