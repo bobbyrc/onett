@@ -712,7 +712,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 func harnessCLIFound(h config.Harness) bool {
 	var cli string
 	switch h.Type {
-	case "claude-code", "codex", "exec":
+	case "claude-code", "codex", "agy", "exec":
 		// A configured command (a path or wrapper) replaces the default binary, as the runners do.
 		if len(h.Command) > 0 {
 			cli = h.Command[0]
@@ -720,6 +720,8 @@ func harnessCLIFound(h config.Harness) bool {
 			return false
 		} else if h.Type == "claude-code" {
 			cli = "claude"
+		} else if h.Type == "agy" {
+			cli = "agy"
 		} else {
 			cli = "codex"
 		}

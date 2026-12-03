@@ -118,10 +118,10 @@ type Limits struct {
 // HarnessTypes lists the registered harness types, sorted. config cannot import the harness
 // package, so the list is kept here for the schema's dropdown; a test compares it with
 // harness.Types().
-var HarnessTypes = []string{"claude-code", "codex", "exec", "fake"}
+var HarnessTypes = []string{"agy", "claude-code", "codex", "exec", "fake"}
 
-// Harness configures one agent CLI. Type is a registered harness type: claude-code, codex,
-// exec, fake.
+// Harness configures one agent CLI. Type is a registered harness type: agy, claude-code,
+// codex, exec, fake.
 type Harness struct {
 	Type    string            `yaml:"type" json:"type"`
 	Command []string          `yaml:"command" json:"command,omitempty"`
@@ -154,6 +154,9 @@ type Harness struct {
 	// Codex holds options that only the codex harness has. It is an error on any other harness
 	// type. Provider-specific settings go in a section like this one.
 	Codex *CodexOptions `yaml:"codex" json:"codex,omitempty"`
+	// Agy holds options that only the agy (Google Antigravity) harness has. It is an error on any
+	// other harness type.
+	Agy *AgyOptions `yaml:"agy" json:"agy,omitempty"`
 }
 
 // ClaudeOptions are the options of a `type: claude-code` harness.
@@ -175,11 +178,23 @@ type CodexOptions struct {
 	FullAccess bool `yaml:"full_access" json:"full_access" default:"false"`
 }
 
+// AgyOptions are the options of a `type: agy` harness.
+type AgyOptions struct {
+	// Run agy with no sandbox and no permission prompts (--dangerously-skip-permissions). Off: it
+	// runs with --sandbox, where commands can write only the workspace and temp dirs and have no
+	// network. A permission mode chosen for the conversation or the agent, or a permission flag
+	// already in the harness args, wins over this.
+	FullAccess bool `yaml:"full_access" json:"full_access" default:"false"`
+}
+
 // ClaudeFullAccess reports whether the harness's claude section turns full access on.
 func (h Harness) ClaudeFullAccess() bool { return h.Claude != nil && h.Claude.FullAccess }
 
 // CodexFullAccess reports whether the harness's codex section turns full access on.
 func (h Harness) CodexFullAccess() bool { return h.Codex != nil && h.Codex.FullAccess }
+
+// AgyFullAccess reports whether the harness's agy section turns full access on.
+func (h Harness) AgyFullAccess() bool { return h.Agy != nil && h.Agy.FullAccess }
 
 // IsolateOn reports whether the harness's agents run isolated: false unless isolate is true.
 func (h Harness) IsolateOn() bool { return h.Isolate != nil && *h.Isolate }

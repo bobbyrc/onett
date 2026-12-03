@@ -3,7 +3,7 @@
 Onett has four kinds of plugin. Each kind is a Go interface with built-in implementations, and
 you pick one per harness, project or notifier by its `type` in `onett.yaml`:
 
-- **Harnesses** run an agent CLI. Built in: `claude-code`, `codex`. Any other program: the `exec`
+- **Harnesses** run an agent CLI. Built in: `claude-code`, `codex`, `agy` (Google Antigravity; list it under `harnesses:` to use it). Any other program: the `exec`
   type.
 - **Deployers** release a project after a merge. Built in: `command` (shell commands) and `noop`.
   Deployers have no `exec` type; the `command` type plays that role.
