@@ -47,6 +47,8 @@ type NewTask struct {
 	ParentID string          `json:"parent_id"`
 	Source   string          `json:"source"`
 	GoalID   string          `json:"goal_id"`
+	// WaitingOn lists tasks that must merge before this one starts. The controller validates it.
+	WaitingOn []string `json:"waiting_on"`
 	// Attachments are IDs of stored chat attachments to copy into the task agent's worktree.
 	Attachments []string `json:"attachments"`
 }
@@ -204,6 +206,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 		Priority:     in.Priority,
 		ParentID:     in.ParentID,
 		GoalID:       in.GoalID,
+		WaitingOn:    in.WaitingOn,
 		Source:       source,
 		CreatedByRun: createdByRun,
 	})
