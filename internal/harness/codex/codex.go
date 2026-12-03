@@ -100,6 +100,7 @@ func (r *runner) procSpec(spec harness.Spec) (harness.ProcSpec, **harness.Proc) 
 	ps := newParser()
 	proc := new(*harness.Proc)
 	env := mergeEnv(r.cfg.Env, spec.Env)
+	ps.home = r.codexHome(env) // where the rollout lives, for the per-turn usage
 	return harness.ProcSpec{
 		Command:    buildArgs(r.cfg, spec),
 		Dir:        spec.Workdir,
