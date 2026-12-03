@@ -307,16 +307,27 @@
   background: var(--lamp-done);
 }
 
-/* Thread header: who you are talking to on the left, the view switch on the right. */
+/* Thread header: who you are talking to on the left, Close and the view switch on the right.
+   The back bar (.conv-crumb) inside it is for the phone; here it dissolves (display: contents) so
+   Close, which lives in it, lines up before the switch, and its link and title are hidden. */
 .chat-page .thread-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+  gap: 8px 10px;
   padding-bottom: 12px;
   margin-bottom: 14px;
   border-bottom: 1px solid var(--chat-border);
+}
+
+.chat-page .thread-head .conv-crumb {
+  display: contents;
+}
+
+.chat-page .thread-head .conv-back,
+.chat-page .thread-head .conv-crumb-title,
+.chat-page .thread-sub-phone {
+  display: none;
 }
 
 .chat-page .thread-title {
@@ -324,7 +335,9 @@
 }
 
 .chat-page .thread-who {
+  order: -1;
   min-width: 0;
+  margin-right: auto;
 }
 
 .chat-page .thread-sub {
@@ -358,19 +371,17 @@
   gap: 8px 12px;
 }
 
-/* Task agents: the yellow note above the box, and the closed state that replaces the box. */
+/* Task agents: a muted line above the box (not a state, so no lamp colour), and the closed state
+   that replaces the box. */
 .chat-page .chat-hint {
-  margin-top: 12px;
-  padding: 6px 10px;
-  border: 1px solid var(--chat-warning);
-  border-radius: var(--chat-radius-md);
-  background: var(--chat-warning-bg);
-  color: var(--chat-warning);
+  margin-top: 10px;
+  color: var(--chat-fg-faint);
   font-size: 13px;
+  line-height: 1.45;
 }
 
 .chat-page .chat-hint a {
-  color: var(--chat-warning);
+  color: inherit;
   text-decoration: underline;
 }
 
@@ -422,11 +433,118 @@
     display: none;
   }
 
-  .chat-page .conv-list.compact .conv-crumb {
+  .chat-page .conv-list.compact .conv-crumb,
+  .chat-page .thread-head .conv-crumb {
     display: flex;
     align-items: center;
     gap: var(--chat-space-3);
     min-width: 0;
+  }
+
+  /* Once the thread has loaded, its header carries the back bar, so the list's copy goes and the
+     thread takes the whole column. */
+  .chat-page .chat-layout:has(.thread-head) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .chat-page .chat-layout:has(.thread-head) > .conv-list {
+    display: none;
+  }
+
+  /* The page's "Chat" heading stays the h1 for screen readers, as on the Overview. */
+  .chat-page.thread-open > .page-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  /* Two 44px rows: the back bar (title, then Close in a task thread), then one muted line
+     ("Orchestrator · harness · model") beside the compact view switch. */
+  .chat-page .thread-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 44px 44px;
+    gap: var(--chat-space-1) var(--chat-space-2);
+    padding-bottom: var(--chat-space-1);
+    margin-bottom: var(--chat-space-2);
+  }
+
+  .chat-page .thread-head .conv-crumb {
+    grid-column: 1 / -1;
+  }
+
+  .chat-page .thread-head .conv-back {
+    display: inline-flex;
+  }
+
+  .chat-page .thread-head .conv-crumb-title {
+    display: block;
+  }
+
+  .chat-page .thread-close {
+    flex: none;
+    min-height: 44px;
+  }
+
+  /* One line: the name, then the status or model, then the task link. The middle part is cut
+     first and the link never is. */
+  .chat-page .thread-who {
+    order: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.3em;
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--chat-fg-faint);
+  }
+
+  .chat-page .thread-head .thread-title,
+  .chat-page .thread-sub-phone {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The name holds its width unless it is very long. */
+  .chat-page .thread-head .thread-title {
+    flex-shrink: 0;
+    max-width: 60%;
+    font-size: inherit;
+    font-weight: 400;
+    color: inherit;
+  }
+
+  .chat-page .thread-sub-link {
+    flex: none;
+  }
+
+  .chat-page .thread-head .thread-sub {
+    display: none;
+  }
+
+  .chat-page .thread-sub-phone a {
+    color: inherit;
+  }
+
+  /* Segments 36px tall; each takes taps 4px above and below, so its hit area is 44px. */
+  .chat-page .thread-tools .tr-seg button {
+    position: relative;
+    min-height: 36px;
+    padding-inline: 10px;
+  }
+
+  .chat-page .thread-tools .tr-seg button::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
 
   .chat-page .conv-back {

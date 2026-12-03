@@ -439,7 +439,15 @@ cut with an ellipsis on one line.
 The header names who you are talking to ("Orchestrator", or the role such as "Implementer"), with
 harness · model (from the latest run) and the conversation title, or for a task agent its task as
 a link, its branch and status. On the right sit Close (task agents, operators, while open) and the
-**Conversation / Terminal** switch; the choice is remembered in the browser. The transcript is the
+**Conversation / Terminal** switch; the choice is remembered in the browser. Under 760px, with a
+thread open, the page's "Chat" heading is hidden from sight (it stays the page's h1 for screen
+readers) and the header folds into two 44px rows, so the transcript starts at most 180px from the
+top of the screen. The first row is the back bar above, with Close at its right end in a task
+thread. The second is one muted 13.5px line, "Orchestrator · harness · model" or, for a task agent,
+"Implementer · awaiting approval · task ›" where "task ›" links to the task page, beside a compact
+switch (36px segments that take a 44px tap). The conversation title and the branch are not
+repeated there; when the line is too long the middle part is cut first and the task link never is.
+While the thread loads or fails to, the list's own back bar stands in for the first row. The transcript is the
 same one the stored run logs give: owner messages as right-aligned sheets, agent prose as Markdown
 under the agent's name, each tool call as one row (name, main argument, `+n −m` for edits) that
 opens to its input and result, and a "Denied" line in the danger colour for a refused call. Tool
@@ -469,8 +477,9 @@ whose harness takes input), and is queued only for a harness that cannot take in
 finishes this run", with edit and cancel (no longer possible once delivered). When messages are
 queued and no run is live, for example after a failed run, **Send now** starts the follow-up.
 
-A task agent's view adds a yellow note above the box, "You're talking directly to this task's agent.
-For anything beyond this task, ask the orchestrator." (the last words link to `/chat`). Close asks
+A task agent's view adds a muted 13px line above the box, with no fill or border, "You're talking
+directly to this task's agent. For anything beyond this task, ask the orchestrator." (the last words
+link to `/chat`); on a phone it wraps to two lines. Close asks
 for a reason. A closed conversation replaces the composer with "Closed by <who>: <reason>", shown as
 plain text, and a **Reopen** button for operators and owners. When the server refuses a message (a
 409) the composer shows its reason. Retrying a cancelled task does not reopen its conversation: the

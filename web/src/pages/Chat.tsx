@@ -123,7 +123,7 @@ export function Chat() {
   else if (id) thread = <OrchestratorThread key={id} conversationId={id} view={view} onView={setView} />;
 
   return (
-    <div className="chat-page">
+    <div className={cx('chat-page', open && 'thread-open')}>
       <PageHeader title="Chat" />
       {startError ? (
         <p className="error-line" role="alert">
@@ -172,26 +172,16 @@ function Sidebar({
   loading: boolean;
 }) {
   // On a phone an open thread replaces the list with a back link and the open conversation's
-  // title (CSS shows this bar only there); the list itself stays for wider screens.
+  // title (CSS shows this bar only there); the list itself stays for wider screens. Once the
+  // thread has loaded, its own header carries that bar instead (with Close in a task thread), so
+  // this one only shows while the thread loads or failed to.
   const activeConversation = orchestrator.find((c) => c.id === activeId);
   const activeTitle = activeTaskId
     ? agents.find((a) => a.task_id === activeTaskId)?.title
     : activeConversation && (activeConversation.title || 'Untitled');
   return (
     <aside className={cx('conv-list', compact && 'compact')} aria-label="Conversations">
-      {compact ? (
-        <div className="conv-crumb">
-          <Link to="/chat" className="btn conv-back">
-            <span className="conv-back-chev" aria-hidden="true" />
-            Conversations
-          </Link>
-          {activeTitle ? (
-            <span className="conv-crumb-title" title={activeTitle}>
-              {activeTitle}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      {compact ? <ThreadCrumb title={activeTitle} /> : null}
       {canOperate ? (
         <Link to="/chat" className="btn btn-primary conv-new">
           + New conversation
@@ -331,27 +321,60 @@ function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void })
   );
 }
 
+/** The phone's back bar: a link to the full list and the open conversation's title, ellipsed. */
+function ThreadCrumb({ title, extra }: { title?: string; extra?: ReactNode }) {
+  return (
+    <div className="conv-crumb">
+      <Link to="/chat" className="btn conv-back">
+        <span className="conv-back-chev" aria-hidden="true" />
+        Conversations
+      </Link>
+      {title ? (
+        <span className="conv-crumb-title" title={title}>
+          {title}
+        </span>
+      ) : null}
+      {extra}
+    </div>
+  );
+}
+
+/**
+ * Who the thread is with, and the view switch. A desktop shows one row: the name over the sub
+ * line, with `extra` (Close) and the switch at the right. Under 760px it folds into two 44px
+ * rows: the back bar with the title and `extra`, then one line beside the switch: the name, the
+ * short `phoneSub` and `phoneLink` (the title and branch are not repeated there). When the line is
+ * too long `phoneSub` gives way first, and `phoneLink` is never cut.
+ */
 function ThreadHead({
   who,
+  title,
   sub,
+  phoneSub,
+  phoneLink,
   extra,
   view,
   onView,
 }: {
   who: string;
+  title: string;
   sub: ReactNode;
+  phoneSub?: string;
+  phoneLink?: ReactNode;
   extra?: ReactNode;
   view: TranscriptView;
   onView: (v: TranscriptView) => void;
 }) {
   return (
     <header className="thread-head">
+      <ThreadCrumb title={title} extra={extra} />
       <div className="thread-who">
         <h2 className="thread-title">{who}</h2>
         <div className="thread-sub muted small">{sub}</div>
+        {phoneSub ? <span className="thread-sub-phone">· {phoneSub}</span> : null}
+        {phoneLink ? <span className="thread-sub-phone thread-sub-link">· {phoneLink}</span> : null}
       </div>
       <div className="thread-tools">
-        {extra}
         <ViewToggle view={view} onChange={onView} />
       </div>
     </header>
@@ -581,7 +604,8 @@ function OrchestratorThread({
 
   const state = composerState({ canSend: true, viewer: !canOperate, working, queued });
   const run = lastRun.data;
-  const sub = [run?.harness, run?.model, conv.title || 'Untitled'].filter(Boolean).join(' · ');
+  const title = conv.title || 'Untitled';
+  const sub = [run?.harness, run?.model, title].filter(Boolean).join(' · ');
   const createdBy = (runId: string): ReactNode => {
     const made = (tasks.data ?? []).filter((t) => t.created_by_run === runId);
     return made.length > 0 ? made.map((t) => <TaskChip key={t.id} task={t} />) : null;
@@ -589,7 +613,14 @@ function OrchestratorThread({
 
   return (
     <>
-      <ThreadHead who="Orchestrator" sub={sub} view={view} onView={onView} />
+      <ThreadHead
+        who="Orchestrator"
+        title={title}
+        sub={sub}
+        phoneSub={[run?.harness, run?.model].filter(Boolean).join(' · ')}
+        view={view}
+        onView={onView}
+      />
       <div className="messages-scroll">
       <div className="messages" ref={stick.contentRef}>
         {entries.length === 0 && canOperate ? (
@@ -751,6 +782,11 @@ function TaskThread({
       {taskLamp(task.status).label}
     </>
   );
+  const phoneLink = (
+    <Link to={`/tasks/${task.id}`}>
+      task<span aria-hidden="true"> ›</span>
+    </Link>
+  );
   const state = composerState({
     canSend: conv.can_send,
     reason: conv.reason,
@@ -774,14 +810,23 @@ function TaskThread({
 
   const closeButton =
     canOperate && !closed ? (
-      <Button variant="secondary" onClick={() => setClosing(true)}>
+      <Button variant="secondary" className="thread-close" onClick={() => setClosing(true)}>
         Close
       </Button>
     ) : null;
 
   return (
     <>
-      <ThreadHead who={capitalise(role)} sub={sub} extra={closeButton} view={view} onView={onView} />
+      <ThreadHead
+        who={capitalise(role)}
+        title={task.title}
+        sub={sub}
+        phoneSub={taskLamp(task.status).label}
+        phoneLink={phoneLink}
+        extra={closeButton}
+        view={view}
+        onView={onView}
+      />
       <div className="messages-scroll">
       <div className="messages" ref={stick.contentRef}>
         <Transcript
