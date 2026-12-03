@@ -41,12 +41,11 @@ func TestReplayLogFromStart(t *testing.T) {
 	assert.Equal(t, []string{"OK"}, texts)
 }
 
-// A replay from a non-zero offset still parses the earlier lines (to rebuild parser state) but
-// returns events only from the offset on. The parser attaches the thread ID to the first event
-// it emits, which is the dropped thread.started event, so later events carry no session ID.
-// The engine reads it from Result (rebuilt by the parser), not from these events; this pins the
-// gap.
-func TestReplayLogFromOffsetDropsSessionIDEvent(t *testing.T) {
+// A replay from a non-zero offset parses the earlier lines to rebuild parser state but returns
+// events only from the offset on. The thread ID is announced by the thread.started event, which
+// precedes the offset; the replay carries it onto the first event it does return, so a consumer
+// that reads session IDs from events (the engine's log ingest) still sees it.
+func TestReplayLogFromOffsetCarriesSessionID(t *testing.T) {
 	data, err := os.ReadFile("testdata/simple.jsonl")
 	require.NoError(t, err)
 	from := int64(0)
@@ -61,9 +60,13 @@ func TestReplayLogFromOffsetDropsSessionIDEvent(t *testing.T) {
 	evs, err := logRunner(t).ReplayLog(harness.Spec{RunID: "r1"}, from)
 	require.NoError(t, err)
 	require.NotEmpty(t, evs)
-	for _, ev := range evs {
+	for i, ev := range evs {
 		assert.GreaterOrEqual(t, ev.Offset, from)
-		assert.Empty(t, ev.SessionID, "thread.started precedes the offset, so no event announces the thread")
+		if i == 0 {
+			assert.Equal(t, simpleThread, ev.SessionID)
+		} else {
+			assert.Empty(t, ev.SessionID)
+		}
 	}
 	assert.Equal(t, domain.LogText, evs[0].Kind)
 	assert.Equal(t, "OK", evs[0].Text)
