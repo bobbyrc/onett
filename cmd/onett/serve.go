@@ -41,6 +41,7 @@ import (
 	"github.com/bobbyrc/onett/internal/workspace"
 
 	// Harness adapters register themselves in init; serve must know every built-in type.
+	_ "github.com/bobbyrc/onett/internal/harness/agy"
 	_ "github.com/bobbyrc/onett/internal/harness/claude"
 	_ "github.com/bobbyrc/onett/internal/harness/codex"
 	_ "github.com/bobbyrc/onett/internal/harness/exec"
@@ -368,6 +369,8 @@ func fullAccess(h config.Harness) bool {
 		return h.ClaudeFullAccess()
 	case "codex":
 		return h.CodexFullAccess()
+	case "agy":
+		return h.AgyFullAccess()
 	}
 	return false
 }

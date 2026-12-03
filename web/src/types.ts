@@ -643,6 +643,8 @@ export interface Harness {
   claude?: { full_access: boolean };
   /** Options only a codex harness has. */
   codex?: { full_access: boolean };
+  /** Options only an agy (Google Antigravity) harness has. */
+  agy?: { full_access: boolean };
 }
 
 export interface Agent {

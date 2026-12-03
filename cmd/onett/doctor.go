@@ -157,7 +157,7 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 				"use one of: "+strings.Join(known, ", "))
 			continue
 		}
-		if h.Type == "claude-code" && h.ClaudeFullAccess() || h.Type == "codex" && h.CodexFullAccess() {
+		if h.Type == "claude-code" && h.ClaudeFullAccess() || h.Type == "codex" && h.CodexFullAccess() || h.Type == "agy" && h.AgyFullAccess() {
 			d.warn(fmt.Sprintf("harness %s runs with full access: no sandbox, no permission prompts", name),
 				"set harnesses."+name+"."+providerSection(h.Type)+".full_access to false to restore the default")
 		}
@@ -170,6 +170,9 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 			out, runErr = runExternal(cli, "--version")
 		case "codex":
 			cli = "codex"
+			out, runErr = runExternal(cli, "--version")
+		case "agy":
+			cli = "agy"
 			out, runErr = runExternal(cli, "--version")
 		case "exec":
 			if len(h.Command) == 0 {

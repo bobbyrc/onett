@@ -1,7 +1,7 @@
 # onett
 
 Onett is a personal software factory. It is a local daemon (a background program that keeps
-running) that hands work to coding agents: Claude Code and Codex today, and any other agent CLI
+running) that hands work to coding agents: Claude Code, Codex and Google Antigravity (`agy`) today, and any other agent CLI
 through a plugin. For each piece of work it runs the agent in its own git checkout, opens a pull
 request, waits for CI and an agent review, and applies a risk policy that decides whether the change
 may merge. After a merge it can deploy, check the deploy, and roll back if the check fails. It also
@@ -471,7 +471,7 @@ internal/domain/  shared types: Task, Run, Event, Approval, Deployment, Signal, 
 internal/config/  onett.yaml schema, loading, defaults, validation
 internal/store/   Store interface; store/sqlite implementation (SQLite, no cgo)
 internal/events/  event bus: stores events and fans them out to SSE and WebSocket subscribers
-internal/harness/ Harness interface and registry; claude/, codex/, exec/, fake/
+internal/harness/ Harness interface and registry; agy/, claude/, codex/, exec/, fake/
 internal/workspace/ git worktrees, diff stats, commit, push
 internal/scm/     SCM interface; scm/github uses the gh CLI
 internal/policy/  risk evaluation

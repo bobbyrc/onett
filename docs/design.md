@@ -116,7 +116,7 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
   (global, or a project's own) still uses it, so the owner moves those routes first. The
   chief of staff cannot be turned off, because chat needs it.
 - **Harness** — an adapter that runs one agent CLI non-interactively and streams its output:
-  `claude-code`, `codex`, `exec` (anything else), `fake` (tests).
+  `claude-code`, `codex`, `agy` (Google Antigravity), `exec` (anything else), `fake` (tests).
 - **Task** — a unit of work for one role in one project, with a kind (`feature`, `bugfix`,
   `issue`, `incident`, `review`, `chore`, `improve`), a status, and a source used for dedupe
   (`github_issue:42`, `signal:<fingerprint>`, `chat:<conversation>`).
@@ -265,6 +265,24 @@ or need the network can run. It only replaces that default. The order, highest f
 conversation's permission choice, the agent's `permission_mode`, a permission or sandbox flag
 already in the harness `args`, `full_access`, then the built-in default. `onett doctor` warns for
 each harness that has it on. Future provider-specific options go in the same sections.
+
+#### The agy harness (Google Antigravity, `type: agy`)
+
+Not a built-in harness: the owner lists it under `harnesses:`. It runs `agy -p "" --input-format
+stream-json --output-format stream-json --disable-slash-commands --sandbox`, writes the prompt (role
+instructions first, since agy has no system-prompt flag) to stdin as one user message, and resumes
+with `--conversation <id>`. `--sandbox` (the default; workspace and temp dirs writable, no network),
+`--mode plan` (read-only) and `--dangerously-skip-permissions` (`agy.full_access`) are its three
+permission modes. Tokens are summed per step, because `result.usage` is cumulative across a resumed
+conversation; there is no dollar cost, so billing defaults to subscription and a `price` is optional.
+A refused tool call comes back as `result.denied_actions` on a run that still says SUCCESS, and
+onett turns each into a denial (terminal). When agy is not logged in it prints plain text asking for
+a login and waits; onett reports that as a denial too, so the task blocks until the owner runs `agy`
+once and signs in. Onett never overrides `HOME` for agy, because the login lives in the OS keyring.
+**Known gap:** agy has no switch to ignore config. It always loads the working directory's
+`AGENTS.md`/`GEMINI.md` and the owner's `~/.gemini` MCP servers, hooks and skills, so
+`NoProjectConfig` and `isolate` do nothing for it. A change under review could steer an agy
+reviewer, so keep agy off the `code-reviewer` role. **(review)**
 
 #### One agent process per conversation (`chat.session_idle_timeout`, 30m by default)
 
@@ -807,7 +825,7 @@ internal/domain/      shared types: Task, Run, Event, Approval, Deployment, Sign
 internal/config/      onett.yaml schema, loading, defaults, validation
 internal/store/       Store interface; store/sqlite implementation (modernc.org/sqlite, no cgo)
 internal/events/      event bus: persist + fan-out to SSE and WebSocket subscribers
-internal/harness/     Harness interface + registry; claude/, codex/, exec/, fake/
+internal/harness/     Harness interface + registry; agy/, claude/, codex/, exec/, fake/
 internal/runshim/     per-run shim process (`onett run-shim`), its socket protocol and client
 internal/workspace/   git worktrees, diff stats, commit, push
 internal/scm/         SCM interface; scm/github (gh CLI)
