@@ -192,6 +192,8 @@ human, or when it has used up `max_attempts`. Retry it with a note, or cancel it
   subscription, set that harness's `billing: subscription` too: the mode is otherwise detected only when a run ends.
   Codex reports no cost, so it counts only if its
   harness has a `price` (per-million-token rates), which gives an estimate shown as `~$0.42`.
+  A Codex harness also accepts `codex.app_server: true` (default false) to drive `codex app-server`
+  instead of one `codex exec` process per turn; the key is read but has no effect yet.
 - **Risk only goes up.** Final risk is the highest of the rules the diff matches, the agent's own
   rating and the reviewer's. An agent cannot lower it: a rating recorded for a pull request stays
   when a later run reports a lower one.
