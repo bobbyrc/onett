@@ -15,6 +15,7 @@ import (
 	"github.com/bobbyrc/onett/internal/api"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
+	"github.com/bobbyrc/onett/internal/harness"
 	"github.com/bobbyrc/onett/internal/notify"
 	"github.com/bobbyrc/onett/internal/store"
 	"github.com/bobbyrc/onett/internal/sysproc"
@@ -693,7 +694,17 @@ func reasonKey(reason string) string {
 // ends such a run at once with "Failed to authenticate: ...", and no retry can succeed until the
 // owner logs in again, so it is a credentials problem and not an ordinary failed run.
 func runAuthFailure(r domain.Run) bool {
-	return r.Status == domain.RunFailed && strings.Contains(r.Error, "Failed to authenticate")
+	return r.Status == domain.RunFailed && isAuthFailureText(r.Error)
+}
+
+// isAuthFailureText recognises the two ways a logged-out CLI reports itself: Claude's
+// "Failed to authenticate", and Codex's 401 once its retries run out ("unexpected status 401
+// Unauthorized: Missing bearer or basic authentication in header").
+func isAuthFailureText(s string) bool {
+	if strings.Contains(s, "Failed to authenticate") {
+		return true
+	}
+	return strings.Contains(s, "401 Unauthorized") && strings.Contains(s, "Missing bearer")
 }
 
 // hbAuth is one harness with an open login failure.
@@ -743,6 +754,19 @@ func (e *Engine) harnessAuthItems(ctx context.Context, project string) ([]hbAuth
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].harness < out[j].harness })
 	return out, nil
+}
+
+// harnessLoggedIn asks the harness's own adapter whether it is logged in (harness.LoginChecker),
+// and falls back to the Claude probe for harness types whose adapter has none.
+func harnessLoggedIn(ctx context.Context, h config.Harness) (loggedIn, known bool) {
+	if hh, err := harness.New(harness.Config{
+		Type: h.Type, Command: h.Command, Args: h.Args, Env: h.Env, InheritEnv: h.InheritEnv,
+	}); err == nil {
+		if lc, ok := hh.(harness.LoginChecker); ok {
+			return lc.LoggedIn(ctx)
+		}
+	}
+	return claudeLoggedIn(ctx, h)
 }
 
 // claudeLoggedIn runs `claude auth status`, which prints JSON with a loggedIn flag, with the
