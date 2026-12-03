@@ -6,7 +6,7 @@ import { verdictFor } from './verdict';
 const NOW = Date.parse('2026-11-12T12:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const HOUR = 60 * 60_000;
-const base = { owner: true, activeRuns: 0, paused: false, now: NOW };
+const base = { owner: true, activeRuns: 0, paused: false, now: NOW, unreachable: false };
 
 const problem = (over: Partial<Problem>): Problem => ({
   kind: 'blocked_tasks',

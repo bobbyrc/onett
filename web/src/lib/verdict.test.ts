@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Approval, Problem } from '../types';
 import { buildNeeds, type Need } from './needs';
-import { verdictFor, type VerdictInput } from './verdict';
+import { ApiError } from '../api';
+import { isUnreachable, verdictFor, type VerdictInput } from './verdict';
 
 const NOW = Date.parse('2026-11-12T12:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -38,6 +39,7 @@ const input = (over: Partial<VerdictInput> & { needs?: Need[] } = {}): VerdictIn
   paused: false,
   now: NOW,
   failed: false,
+  unreachable: false,
   ...over,
 });
 
@@ -209,5 +211,27 @@ describe('verdictFor, the rest of the sentence when more needs wait', () => {
   it('a title ending in a full stop gets no extra one before "Start there"', () => {
     const needs = buildNeeds([problem({ title: 'Disk full.' })], [approval({})]);
     expect(verdictFor(input({ needs })).rest).toBe('Disk full. Start there. 1 more thing follows.');
+  });
+});
+
+describe('verdictFor, when onett does not answer', () => {
+  it('says it cannot reach onett, with a grey lamp, when the projects list failed', () => {
+    const v = verdictFor(input({ projects: undefined, unreachable: true }));
+    expect(v.lamp).toBe('off');
+    expect(v.head).toBe('Cannot reach onett');
+    expect(v.rest).toContain('tries again every 30 seconds');
+  });
+
+  it('keeps "Cannot tell what needs you" when only the problems or approvals failed to load', () => {
+    const v = verdictFor(input({ failed: true }));
+    expect(v.lamp).toBe('off');
+    expect(v.head).toBe('Cannot tell what needs you');
+  });
+
+  it('tells a network failure or a 5xx from a refusal', () => {
+    expect(isUnreachable(new TypeError('Failed to fetch'))).toBe(true);
+    expect(isUnreachable(new ApiError(502, 'Bad Gateway'))).toBe(true);
+    expect(isUnreachable(new ApiError(403, 'forbidden'))).toBe(false);
+    expect(isUnreachable(null)).toBe(false);
   });
 });
