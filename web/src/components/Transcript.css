@@ -482,3 +482,26 @@
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* A turn that stopped: a quiet note with the reason, and Try again under it. */
+.tr-turn-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--chat-space-1);
+}
+
+.tr-turn-stopped {
+  font-size: var(--chat-text-sm);
+  font-weight: 600;
+  color: var(--chat-fg-faint);
+}
+
+.tr-turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-space-2);
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+}

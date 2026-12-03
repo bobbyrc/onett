@@ -221,6 +221,20 @@ const SCENES: Scene[] = [
     },
   },
   {
+    // A turn that stopped on a rate limit: the note, and Try again waiting for the hold to lift.
+    name: 'chat-turn-stopped',
+    path: `/chat/${CONV_ID}`,
+    ready: '.tr-turn-error',
+    setup: async (page) => {
+      const stopped = {
+        ...msg(30, CONV_ID, 'assistant', 'The harness hit its rate limit. Try again later.', T1),
+        kind: 'turn_error',
+        hold_until: new Date(Date.now() + 3 * 3600_000).toISOString(),
+      };
+      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [THREAD[0], stopped] });
+    },
+  },
+  {
     name: 'chat-running',
     path: `/chat/${CONV_ID}`,
     ready: '.composer',
