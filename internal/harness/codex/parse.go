@@ -32,10 +32,12 @@ type errorBody struct {
 }
 
 type usage struct {
-	// InputTokens already includes CachedInputTokens, so only InputTokens is counted.
-	InputTokens       int64 `json:"input_tokens"`
-	CachedInputTokens int64 `json:"cached_input_tokens"`
-	OutputTokens      int64 `json:"output_tokens"`
+	// These are the thread's running totals, not this turn's: on a resumed thread they include
+	// every earlier turn. InputTokens already includes CachedInputTokens.
+	InputTokens           int64 `json:"input_tokens"`
+	CachedInputTokens     int64 `json:"cached_input_tokens"`
+	CacheWriteInputTokens int64 `json:"cache_write_input_tokens"`
+	OutputTokens          int64 `json:"output_tokens"`
 }
 
 // item is the payload of item.started and item.completed. Fields are used per item type.
@@ -68,11 +70,15 @@ type parser struct {
 	// limitMsg is the last error text that reads like a usage or rate limit; turn.completed
 	// clears it, since a turn that recovered was not stopped by the limit.
 	limitMsg string
-	input    int64
-	cached   int64
-	output   int64
-	// context is the last turn's input tokens, not a sum.
-	context int64
+	// input, cached, cacheWrite and output are the thread's running totals from the last
+	// turn.completed. They are this run's usage only on a new thread; result replaces them with
+	// the rollout's per-turn figures when it can read the rollout.
+	input      int64
+	cached     int64
+	cacheWrite int64
+	output     int64
+	// home is the CODEX_HOME to find the rollout in; empty means ~/.codex.
+	home string
 }
 
 func newParser() *parser {
@@ -99,12 +105,11 @@ func (p *parser) parseLine(line string) []harness.Event {
 		p.errorPending = false
 		p.limitMsg = ""
 		if sl.Usage != nil {
-			p.input += sl.Usage.InputTokens
-			p.cached += sl.Usage.CachedInputTokens
-			p.output += sl.Usage.OutputTokens
-			// The last turn's input is the closest Codex gets to the context size: it
-			// includes the cached part, and the turns before it are already inside it.
-			p.context = sl.Usage.InputTokens
+			// Running totals: the latest replaces the earlier, it is not added to them.
+			p.input = sl.Usage.InputTokens
+			p.cached = sl.Usage.CachedInputTokens
+			p.cacheWrite = sl.Usage.CacheWriteInputTokens
+			p.output = sl.Usage.OutputTokens
 		}
 	case "turn.failed":
 		msg := "turn failed"
@@ -196,9 +201,17 @@ func (p *parser) result(exitCode int, stderrTail []string) harness.Result {
 		FinalText:         p.lastText,
 		InputTokens:       p.input,
 		CachedInputTokens: p.cached,
+		CacheWriteTokens:  p.cacheWrite,
 		OutputTokens:      p.output,
-		ContextTokens:     p.context,
 		IsError:           p.turnFailed || p.errorPending || exitCode != 0,
+	}
+	// stdout only has the thread's running totals. The rollout has this turn's own usage and
+	// the last request's prompt size; without it the totals stand (right for a new thread) and
+	// the context size stays unknown.
+	if u, ok := sessionRolloutUsage(p.home, p.sessionID); ok {
+		res.InputTokens, res.CachedInputTokens = u.Turn.Input, u.Turn.Cached
+		res.CacheWriteTokens, res.OutputTokens = u.Turn.CacheWrite, u.Turn.Output
+		res.ContextTokens = u.Context
 	}
 	if p.lastText == "" && exitCode != 0 && len(stderrTail) > 0 {
 		res.FinalText = strings.Join(stderrTail, "\n")
