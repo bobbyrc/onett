@@ -163,6 +163,7 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse fu
 			p.CloseStdin()
 		}
 	}()
+	var skipped droppedSession
 	for m := range stream.C {
 		switch m.Type {
 		case runshim.MsgLine:
@@ -171,8 +172,10 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse fu
 				// only to rebuild the parser's state.
 				evs := parse(text)
 				if m.Offset < from {
+					skipped.note(evs)
 					continue
 				}
+				skipped.carry(evs)
 				for i, ev := range evs {
 					if i == len(evs)-1 {
 						ev.Offset = m.Next
@@ -220,6 +223,7 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 	br := bufio.NewReaderSize(f, 64<<10)
 	var out []Event
 	var off int64
+	var skipped droppedSession
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil {
@@ -231,7 +235,10 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 		next := off + int64(len(line))
 		if text := strings.TrimRight(line, "\r\n"); text != "" {
 			evs := p.ParseLine(text)
-			if off >= from {
+			if off < from {
+				skipped.note(evs)
+			} else {
+				skipped.carry(evs)
 				for i, ev := range evs {
 					if i == len(evs)-1 {
 						ev.Offset = next
@@ -242,4 +249,30 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 		}
 		off = next
 	}
+}
+
+// droppedSession keeps a session ID announced by an event that a replay or reattach dropped
+// (it precedes the resume offset), so the first event delivered afterwards announces it
+// instead. Parsers put the ID on one event only, and a consumer that missed it could not
+// resume the session.
+type droppedSession struct{ id string }
+
+// note remembers the session ID of events about to be dropped.
+func (d *droppedSession) note(evs []Event) {
+	for _, ev := range evs {
+		if ev.SessionID != "" {
+			d.id = ev.SessionID
+		}
+	}
+}
+
+// carry puts a remembered ID on the first of evs, once.
+func (d *droppedSession) carry(evs []Event) {
+	if d.id == "" || len(evs) == 0 {
+		return
+	}
+	if evs[0].SessionID == "" {
+		evs[0].SessionID = d.id
+	}
+	d.id = ""
 }
