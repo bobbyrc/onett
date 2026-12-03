@@ -99,6 +99,12 @@ type ConvStart struct {
 	Retune func(prev string) ([]byte, bool)
 	// Encode turns a prompt into the bytes written to the process's stdin.
 	Encode func(prompt string) ([]byte, error)
+	// Steer sends text to the process as another message of the turn in progress and returns
+	// ErrInputClosed when no turn is running. Nil means a steer is Encode(text) written to
+	// stdin, as for claude-code (a second user line is read at the next step). An adapter whose
+	// protocol tells a new turn from a steer sets it, because Encode is also what starts the
+	// next turn.
+	Steer func(text string) error
 	// Start starts the process with first (an encoded prompt) as its first input, keeping stdin
 	// open.
 	Start func(first []byte) (*Proc, error)
@@ -139,6 +145,7 @@ type convProc struct {
 	live   string // guarded by mu
 	proc   *Proc
 	encode func(string) ([]byte, error)
+	steer  func(string) error // nil: a steer is encode(text) written to stdin
 
 	mu       sync.Mutex
 	turn     *convTurn
@@ -225,7 +232,7 @@ func StartConvTurn(ctx context.Context, spec Spec, cs ConvStart) (Session, error
 			_ = os.WriteFile(cs.RunDir+"/"+convFingerprintFile, []byte(cs.Fingerprint), 0o600)
 			_ = os.WriteFile(cs.RunDir+"/"+convLiveFile, []byte(cs.Live), 0o600)
 		}
-		c = &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: cs.Live, proc: p, encode: cs.Encode}
+		c = &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: cs.Live, proc: p, encode: cs.Encode, steer: cs.Steer}
 		t := newConvTurn(c, spec.KeepAlive)
 		c.turn = t // before the router runs, so the first events have a turn to go to
 		convs.mu.Lock()
@@ -278,7 +285,7 @@ func reattachConv(spec Spec, cs ConvStart) *convProc {
 		return nil
 	}
 	live, _ := os.ReadFile(cs.RunDir + "/" + convLiveFile)
-	c := &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: string(live), proc: p, encode: cs.Encode}
+	c := &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: string(live), proc: p, encode: cs.Encode, steer: cs.Steer}
 	c.idle = time.AfterFunc(spec.KeepAlive, c.stopIfIdle)
 	return c
 }
@@ -483,6 +490,9 @@ func (t *convTurn) Send(text string) error {
 	case <-t.done:
 		return ErrInputClosed
 	default:
+	}
+	if t.c.steer != nil {
+		return t.c.steer(text)
 	}
 	line, err := t.c.encode(text)
 	if err != nil {
