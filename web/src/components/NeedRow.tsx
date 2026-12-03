@@ -6,6 +6,7 @@ import { shortTime } from '../lib/activity';
 import { cx, humanize } from '../lib/format';
 import { loopLabel } from '../lib/loopLabel';
 import type { Need } from '../lib/needs';
+import { needAnchor } from '../lib/verdict';
 import { formatRelative, parseTime } from '../lib/time';
 import { useTask } from '../queries';
 import type { Approval, Problem, Task } from '../types';
@@ -210,7 +211,7 @@ export function NeedRow({ need, first, now }: { need: Need; first: boolean; now:
   const task = useTask(need.kind === 'approval' ? need.approval.task_id : '').data?.task;
   const shape = need.kind === 'approval' ? approvalShape(need.approval, task, now) : problemShape(need.problem, now);
   return (
-    <div className="ov-need">
+    <div className="ov-need" id={needAnchor(need.key)}>
       <span className={`lamp lamp-${need.lamp}`} aria-hidden="true" />
       <div className="ov-need-text">
         <p className="ov-need-title">

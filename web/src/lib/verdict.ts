@@ -9,6 +9,40 @@ export interface Verdict {
   lead: string;
   /** The rest of the sentence. */
   rest: string;
+  /** Links to the needs after the first, at most four, in the order of the page. Empty with a single need. */
+  then: VerdictLink[];
+  /** How many needs follow the ones named in `then`. */
+  more: number;
+  /** Words after the links ("The line is paused…"). Empty unless the line is paused with needs. */
+  tail: string;
+}
+
+/** A jump link in the sentence: its words, and the key of the need row it scrolls to. */
+export interface VerdictLink {
+  label: string;
+  target: string;
+}
+
+/** The most needs named as links after "Then:"; the rest are counted. */
+export const MAX_THEN = 4;
+
+/** The id of a need's row on the page: the link target and the row's `id` agree through this. */
+export function needAnchor(key: string): string {
+  return `need-${key}`;
+}
+
+function linkFor(need: Need): VerdictLink {
+  const target = needAnchor(need.key);
+  if (need.kind === 'approval') return { label: `${capFirst(words(need.approval.kind))} approval on ${need.project}`, target };
+  const { problem } = need;
+  if (problem.kind === 'blocked_tasks') {
+    return { label: problem.count >= 2 ? `${problem.count} blocked on ${need.project}` : `Blocked on ${need.project}`, target };
+  }
+  if (problem.kind === 'failing_loops') {
+    const loops = problem.loops?.length ?? problem.count;
+    return { label: `${loops} ${loops === 1 ? 'loop' : 'loops'} failing on ${need.project}`, target };
+  }
+  return { label: `Goal blocked on ${need.project}`, target };
 }
 
 export interface VerdictInput {
@@ -52,7 +86,13 @@ function sentence(text: string): string {
   return /[.!?…]$/.test(text) ? text : `${text}.`;
 }
 
+type Parts = Omit<Verdict, 'then' | 'more' | 'tail'> & Partial<Pick<Verdict, 'then' | 'more' | 'tail'>>;
+
 export function verdictFor(input: VerdictInput): Verdict {
+  return { then: [], more: 0, tail: '', ...partsFor(input) };
+}
+
+function partsFor(input: VerdictInput): Parts {
   const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
   if (unreachable) {
     return {
@@ -86,7 +126,7 @@ export function verdictFor(input: VerdictInput): Verdict {
         head: 'Nothing needs you',
         lead: '',
         rest: activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`,
-      };
+        };
     }
     return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' };
   }
@@ -126,8 +166,10 @@ export function verdictFor(input: VerdictInput): Verdict {
     }
   }
 
-  const more = count >= 2 ? `Start there. ${count - 1 === 1 ? '1 more thing follows.' : `${count - 1} more things follow.`}` : '';
+  // The needs after the first are named as links, so the owner need not scroll to learn what follows.
+  const rest = count >= 2 ? [start, 'Start there.'] : [start];
+  const then = needs.slice(1, 1 + MAX_THEN).map(linkFor);
   // A paused line is part of the board's answer: say so, in the same words as the no-needs case.
-  const pausedNote = paused ? 'The line is paused: no new runs start.' : '';
-  return { lamp: top.lamp, head, lead, rest: [start, more, pausedNote].filter((part) => part !== '').join(' ') };
+  const tail = paused ? 'The line is paused: no new runs start.' : '';
+  return { lamp: top.lamp, head, lead, rest: rest.filter((part) => part !== '').join(' '), then, more: Math.max(0, count - 1 - MAX_THEN), tail };
 }
