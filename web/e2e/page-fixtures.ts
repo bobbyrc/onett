@@ -399,6 +399,91 @@ export const goalRunLogs: LogLine[] = [
   L(GOAL_RUN, 3, 'text', 'Two tasks are still queued and one is waiting on review, so I am leaving the goal as it is until #297 merges.', 58),
 ];
 
+// ---- Run detail endings: one finished run for each way a run can end ----
+// They stay out of `runs` and `tasks` so the Overview and Task shots do not change. Every run has
+// its own task, so none of them has a newer run. The /runs list adds them after `runs`.
+const endingTask = (n: number, status: Task['status'], title: string): Task => task(n, { title, status, updated_at: ago(30) });
+export const endingTasks: Task[] = [
+  endingTask(40, 'blocked', 'Publish agent screenshots into the PR body'),
+  endingTask(41, 'blocked', 'Retry a stalled run from its page'),
+  endingTask(42, 'blocked', 'Back off when the harness is rate limited'),
+  endingTask(43, 'running', 'Resume interrupted runs without using an attempt'),
+  endingTask(44, 'cancelled', 'Drop the old deploy preview'),
+  endingTask(45, 'failed', 'Split the engine tests by package'),
+];
+export const ENDING_IDS = {
+  denied: ulid(330),
+  stalled: ulid(331),
+  rateLimited: ulid(332),
+  interrupted: ulid(333),
+  cancelled: ulid(334),
+  failedLong: ulid(335),
+};
+const endingRun = (key: keyof typeof ENDING_IDS, n: number, over: Partial<Run>): Run => ({
+  id: ENDING_IDS[key],
+  task_id: endingTasks[n].id,
+  project: 'onett',
+  role: 'senior-engineer',
+  harness: 'claude',
+  model: 'claude-sonnet-5-5',
+  status: 'failed',
+  workdir: '/Users/bcraig/.local/share/onett-dogfood/data/worktrees/onett/01a1af59-fde4-72ab',
+  branch: 'onett/01a1af59-fde4-72ab-run-endings',
+  started_at: ago(95 + n * 7),
+  ended_at: ago(60 + n * 7),
+  last_output_at: ago(61 + n * 7),
+  exit_code: 1,
+  cost_usd: 0.42,
+  billing: 'metered',
+  input_tokens: 190_000,
+  output_tokens: 6_200,
+  ...over,
+});
+export const endingRuns: Run[] = [
+  endingRun('denied', 0, { status: 'denied', error: 'denied: Bash(git push origin HEAD) is not allowed. Onett pushes branches itself; the agent must not.' }),
+  endingRun('stalled', 1, { status: 'stalled', error: 'no output for 15m0s' }),
+  endingRun('rateLimited', 2, {
+    status: 'cancelled',
+    harness: 'codex',
+    model: 'gpt-5-codex',
+    exit_code: -1,
+    error: 'rate limited: You have hit your usage limit. Try again at 12:37 PM.',
+  }),
+  endingRun('interrupted', 3, { status: 'interrupted', exit_code: -1, error: 'onett restarted while this run was active' }),
+  endingRun('cancelled', 4, { status: 'cancelled', exit_code: -1 }),
+  endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)' }),
+];
+// A few hundred lines with the error in the middle, to shoot "Show in log".
+const longLines: LogLine[] = [];
+{
+  const id = ENDING_IDS.failedLong;
+  longLines.push(L(id, 1, 'prompt', 'Split the engine tests by package so each file stays under 800 lines.', 95));
+  for (let i = 0; i < 120; i++) {
+    longLines.push(L(id, 2 + i * 2, 'tool_use', `Bash: go test -run TestCase${i} ./internal/engine/`, 94 - i * 0.2, `t${i}`));
+    longLines.push(L(id, 3 + i * 2, 'tool_result', 'ok  \tgithub.com/bobbyrc/onett/internal/engine\t0.412s', 94 - i * 0.2, `t${i}`));
+  }
+  longLines.push(L(id, 300, 'error', 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)', 75));
+  for (let i = 0; i < 60; i++) longLines.push(L(id, 301 + i, 'text', `Cleaning up the worktree: step ${i + 1} of 60.`, 74 - i * 0.2));
+}
+export const endingLogs: Record<string, LogLine[]> = {
+  [ENDING_IDS.denied]: [
+    L(ENDING_IDS.denied, 1, 'prompt', 'Publish the agent screenshots from the outbox into the PR body.', 95),
+    L(ENDING_IDS.denied, 2, 'tool_use', 'Bash: git push origin HEAD', 62, 'd1'),
+    L(ENDING_IDS.denied, 3, 'denial', 'Bash(git push origin HEAD) is not allowed. Onett pushes branches itself; the agent must not.', 62),
+  ],
+  [ENDING_IDS.stalled]: [
+    L(ENDING_IDS.stalled, 1, 'prompt', 'Add a retry button to a stalled run.', 102),
+    L(ENDING_IDS.stalled, 2, 'tool_use', 'Bash: cd web && npm test', 77, 's1'),
+  ],
+  [ENDING_IDS.rateLimited]: [
+    L(ENDING_IDS.rateLimited, 1, 'prompt', 'Back off when the harness is rate limited.', 109),
+    L(ENDING_IDS.rateLimited, 2, 'text', 'Reading the shepherd loop before changing the backoff.', 75),
+  ],
+  [ENDING_IDS.interrupted]: [L(ENDING_IDS.interrupted, 1, 'prompt', 'Resume interrupted runs.', 116), L(ENDING_IDS.interrupted, 2, 'text', 'Looking at how a run ends when onett restarts.', 80)],
+  [ENDING_IDS.cancelled]: [L(ENDING_IDS.cancelled, 1, 'prompt', 'Drop the old deploy preview.', 123), L(ENDING_IDS.cancelled, 2, 'text', 'Starting on the preview cleanup.', 90)],
+  [ENDING_IDS.failedLong]: longLines,
+};
+
 const conv = (over: Partial<Conversation>): Conversation => ({
   id: IDS.chat,
   title: 'Mocked screenshots of every page',
@@ -941,6 +1026,9 @@ export const stats: Stats = {
   blocked_goals: [{ id: IDS.blockedGoal, project: 'dotfiles-and-agent-configs', title: goals[2].title, reason: 'The 1Password CLI is not installed' }],
   awaiting_owner: 2,
 };
+
+// The rate-limited ending's Run detail: onett holds its harness until 37 minutes after the frozen clock.
+export const endingStats: Stats = { ...stats, holds: [{ harness: 'codex', until: new Date(T0 + 37 * 60_000).toISOString(), hits: 1 }] };
 
 const ev = (id: number, minutes: number, type: string, message: string, over: Partial<OnettEvent> = {}): OnettEvent => ({
   id,

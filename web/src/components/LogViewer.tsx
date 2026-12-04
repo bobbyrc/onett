@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useRunLogLines } from '../runLogs';
 import { formatClock, cx } from '../lib/format';
 import { parseTime } from '../lib/time';
@@ -13,8 +13,21 @@ const AT_END_SLACK = 24;
 
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= AT_END_SLACK;
 
-/** A run's output; the paging, live stream and polling live in `useRunLogLines`. */
-export function LogViewer({ runId, active }: { runId: string; active: boolean }) {
+/** What a parent can ask of the log. */
+export interface LogViewerHandle {
+  /** Scrolls to a line, turns Follow off, marks the line and moves focus to it. */
+  scrollToSeq: (seq: number) => void;
+}
+
+/**
+ * A run's output; the paging, live stream and polling live in `useRunLogLines`. `onProblemSeq`
+ * hears the seq of the last error or denial line (undefined when there is none), so the page can
+ * offer "Show in log".
+ */
+export const LogViewer = forwardRef<LogViewerHandle, { runId: string; active: boolean; onProblemSeq?: (seq: number | undefined) => void }>(function LogViewer(
+  { runId, active, onProblemSeq },
+  ref,
+) {
   const { lines: all, loading, error } = useRunLogLines(runId, active);
   // Raw agent stream events (tool_progress heartbeats and the like) mean nothing to a reader.
   const lines = useMemo(() => all.filter((l) => !(l.kind === 'system' && isRawStreamEvent(l.text))), [all]);
@@ -25,6 +38,10 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
   const [away, setAway] = useState(false); // not at the end (only read while Follow is off)
   const [awayFrom, setAwayFrom] = useState(0); // how many lines there were when Follow turned off
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  // The line "Show in log" jumped to: marked until the reader returns to the latest line. `n`
+  // changes on every jump so asking for the same line twice still moves focus.
+  const [target, setTarget] = useState<{ seq: number; n: number } | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   // True while the page's own pin to the bottom is in flight, so its scroll event is not read as the reader's.
   const pinning = useRef(false);
@@ -73,10 +90,37 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
   };
 
   const jumpToLatest = () => {
+    setMarked(null);
     setAway(false);
     setFollow(true);
     pinToEnd();
   };
+
+  useImperativeHandle(ref, () => ({
+    scrollToSeq: (seq) => {
+      stopFollowing();
+      setAway(true);
+      setMarked(seq);
+      setTarget((t) => ({ seq, n: (t?.n ?? 0) + 1 }));
+    },
+  }));
+
+  // Once the line is marked and rendered: bring it into view and focus it.
+  useEffect(() => {
+    if (!target) return;
+    const row = bodyRef.current?.querySelector<HTMLElement>(`[data-seq="${target.seq}"]`);
+    if (!row) return;
+    row.scrollIntoView?.({ block: 'center' });
+    row.focus({ preventScroll: true });
+  }, [target]);
+
+  const problemSeq = useMemo(() => {
+    for (let i = lines.length - 1; i >= 0; i--) if (lines[i].kind === 'error' || lines[i].kind === 'denial') return lines[i].seq;
+    return undefined;
+  }, [lines]);
+  useEffect(() => {
+    onProblemSeq?.(problemSeq);
+  }, [problemSeq, onProblemSeq]);
 
   const toggleExpanded = (seq: number) => {
     // Opening a long result must not be followed by a pull to the bottom.
@@ -112,13 +156,13 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
           </p>
         ) : null}
         {lines.map((line) => (
-          <LogRow key={line.seq} line={line} expanded={expanded.has(line.seq)} onToggle={() => toggleExpanded(line.seq)} />
+          <LogRow key={line.seq} line={line} marked={marked === line.seq} expanded={expanded.has(line.seq)} onToggle={() => toggleExpanded(line.seq)} />
         ))}
       </div>
       {!follow && away ? <JumpToLatest className="log-jump" unread={Math.max(0, lines.length - awayFrom)} onClick={jumpToLatest} /> : null}
     </section>
   );
-}
+});
 
 /** The marker on a tool_use line: a small drawn chevron, in the run colour. */
 function Chevron() {
@@ -129,7 +173,7 @@ function Chevron() {
   );
 }
 
-function LogRow({ line, expanded, onToggle }: { line: LogLine; expanded: boolean; onToggle: () => void }) {
+function LogRow({ line, marked, expanded, onToggle }: { line: LogLine; marked: boolean; expanded: boolean; onToggle: () => void }) {
   const kind: LogKind = line.kind;
   const textLines = line.text.split('\n');
   // A tool call reads as "Name: main argument", as in the chat transcript; "show more" gives the full input.
@@ -150,7 +194,7 @@ function LogRow({ line, expanded, onToggle }: { line: LogLine; expanded: boolean
   const text = <pre>{shown}</pre>;
 
   return (
-    <div className={cx('log-line', `kind-${kind}`)}>
+    <div className={cx('log-line', `kind-${kind}`, marked && 'is-marked')} data-seq={line.seq} tabIndex={-1}>
       <span className="gutter">{time ? formatClock(time) : ''}</span>
       <div className="log-body">
         {kind === 'denial' ? <span className="log-denied">DENIED</span> : null}
