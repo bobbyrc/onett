@@ -73,6 +73,7 @@ export function ConfigEditor({
     setValue: (path, value) => setChanges((prev) => addChange(prev, { op: 'set', path, value })),
     clearValue: (path) => setChanges((prev) => clearChange(doc.document, prev, path)),
     focusEntry: entryKey || undefined,
+    harnessChoices: doc.harness_choices,
   };
 
   const discard = () => {

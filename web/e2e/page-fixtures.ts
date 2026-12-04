@@ -26,6 +26,7 @@ import type {
   TriggerFiring,
 } from '../src/types';
 import { config as baseConfig, configDocument as baseConfigDocument } from './fixtures';
+import { readFileSync } from 'node:fs';
 
 /** The clock the shots freeze at; every timestamp below is relative to it. */
 export const FROZEN = '2026-11-05T12:00:00Z';
@@ -1438,13 +1439,62 @@ export const config = {
   routing: { feature: 'senior-engineer', incident: 'sre' },
   projects: { onett: { name: 'onett', repo: 'bobbyrc/onett', path: '/Users/bcraig/code/onett', default_branch: 'main', policy: 'default', paused: false } },
 } as typeof baseConfig;
+// The Agents & routing group is shot from the real schema (the generated fixture), so the
+// dropdowns that name a harness or an agent are the ones a daemon sends.
+const realSchema = JSON.parse(readFileSync('src/lib/configSchema.fixture.json', 'utf8')) as typeof baseConfigDocument.schema;
+const REAL_FIELDS = realSchema.fields;
+const realField = (key: string) => (REAL_FIELDS ?? []).filter((f) => f.key === key);
 export const configDocument = {
   ...baseConfigDocument,
   path: CONFIG_PATH,
+  schema: {
+    ...baseConfigDocument.schema,
+    fields: [...(baseConfigDocument.schema.fields ?? []), ...realField('harnesses'), ...realField('agents'), ...realField('routing')],
+  },
+  harness_choices: {
+    'claude-code': {
+      models: [
+        { value: 'opus', label: 'Opus' },
+        { value: 'sonnet', label: 'Sonnet' },
+        { value: 'haiku', label: 'Haiku' },
+      ],
+      efforts: [
+        { value: 'low', label: 'Low' },
+        { value: 'medium', label: 'Medium' },
+        { value: 'high', label: 'High' },
+      ],
+      permission_modes: [
+        { value: 'plan', label: 'Plan' },
+        { value: 'acceptEdits', label: 'Accept edits' },
+      ],
+    },
+    codex: {
+      models: [
+        { value: 'gpt-6.2-sol', label: 'GPT 6.2 Sol' },
+        { value: 'gpt-6.2-mini', label: 'GPT 6.2 Mini' },
+      ],
+      efforts: [
+        { value: 'medium', label: 'Medium' },
+        { value: 'high', label: 'High' },
+        { value: 'xhigh', label: 'Extra high' },
+      ],
+      permission_modes: [
+        { value: 'workspace-write', label: 'Workspace write' },
+        { value: 'read-only', label: 'Read only' },
+      ],
+    },
+  },
   document: {
     server: { addr: '127.0.0.1:7777', data_dir: DATA_DIR },
     limits: { max_concurrent_runs: 2, stall_timeout: '15m' },
     projects: { onett: { repo: 'bobbyrc/onett', path: '/Users/bcraig/code/onett', default_branch: 'main' } },
+    harnesses: { claude: { type: 'claude-code', command: 'claude' }, codex: { type: 'codex', command: 'codex' } },
+    agents: {
+      'senior-engineer': { harness: 'claude', model: 'opus', effort: 'high', prompt: 'builtin:senior-engineer' },
+      reviewer: { harness: 'codex', model: 'gpt-6.2-sol', effort: 'xhigh', permission_mode: 'read-only', prompt: 'builtin:reviewer' },
+      scribe: { harness: 'gemini', prompt: 'builtin:scribe' },
+    },
+    routing: { feature: 'senior-engineer', review: 'reviewer', incident: 'sre' },
   },
 };
 export const configText = {

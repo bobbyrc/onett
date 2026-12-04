@@ -9,6 +9,8 @@ section/list/map of those). A `variant` is an `options` map whose fields depend 
 `type`: the page shows the fields of the selected type, so each is listed as `path[type].key`.
 A setting of type `any` is a free-form value that the page edits as a raw YAML text box, so it
 is **not covered**. `*` in a path stands for a map key (a project name) or a list element.
+A setting whose value must name an entry of another map (an agent's harness, a route's agent,
+a project's policy) is a dropdown of that map's keys, read from the document being edited.
 
 The frontend renders every node of the schema: `NodeEditor` in
 `web/src/components/config/ConfigSection.tsx` handles each type and nothing is skipped, so the
@@ -68,7 +70,7 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `harnesses.*.agy.full_access` | bool | yes |  |
 | `agents` | map | yes |  |
 | `agents.*` | section | yes |  |
-| `agents.*.harness` | string | yes |  |
+| `agents.*.harness` | string | yes | Dropdown of the keys of `harnesses` |
 | `agents.*.model` | string | yes |  |
 | `agents.*.effort` | string | yes |  |
 | `agents.*.permission_mode` | string | yes |  |
@@ -84,7 +86,7 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `agents.*.tools.*` | string | yes |  |
 | `agents.*.disabled` | bool | yes |  |
 | `routing` | map | yes |  |
-| `routing.*` | string | yes |  |
+| `routing.*` | string | yes | Dropdown of the keys of `agents` |
 | `policies` | map | yes |  |
 | `policies.*` | section | yes |  |
 | `policies.*.max_lines` | int | yes |  |
@@ -125,13 +127,13 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `projects.*.repo` | string | yes |  |
 | `projects.*.path` | string | yes |  |
 | `projects.*.default_branch` | string | yes |  |
-| `projects.*.policy` | string | yes |  |
+| `projects.*.policy` | string | yes | Dropdown of the keys of `policies` |
 | `projects.*.instructions` | string | yes |  |
 | `projects.*.env` | map | yes |  |
 | `projects.*.env.*` | string | yes |  |
 | `projects.*.agents` | map | yes |  |
 | `projects.*.agents.*` | section | yes |  |
-| `projects.*.agents.*.harness` | string | yes |  |
+| `projects.*.agents.*.harness` | string | yes | Dropdown of the keys of `harnesses` |
 | `projects.*.agents.*.model` | string | yes |  |
 | `projects.*.agents.*.effort` | string | yes |  |
 | `projects.*.agents.*.permission_mode` | string | yes |  |
@@ -147,7 +149,7 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `projects.*.agents.*.tools.*` | string | yes |  |
 | `projects.*.agents.*.disabled` | bool | yes |  |
 | `projects.*.routing` | map | yes |  |
-| `projects.*.routing.*` | string | yes |  |
+| `projects.*.routing.*` | string | yes | Dropdown of the keys of `agents` |
 | `projects.*.checks` | list | yes |  |
 | `projects.*.checks.*` | section | yes |  |
 | `projects.*.checks.*.name` | string | yes |  |
@@ -304,7 +306,7 @@ when a new `any` field appears or a gap is closed without its entry being remove
 | `channels.*.options[telegram].allowed_user_ids` | list | yes |  |
 | `channels.*.options[telegram].allowed_user_ids.*` | int | yes |  |
 | `channels.*.options[telegram].state_file` | string | yes |  |
-| `self_project` | string | yes |  |
+| `self_project` | string | yes | Dropdown of the keys of `projects` |
 
 ## Settings outside onett.yaml
 

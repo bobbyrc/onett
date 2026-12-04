@@ -285,7 +285,8 @@
         "fields": [
           {
             "key": "harness",
-            "type": "string"
+            "type": "string",
+            "ref": "harnesses"
           },
           {
             "key": "model",
@@ -360,7 +361,8 @@
       "help": "task kind → agent name",
       "item": {
         "key": "",
-        "type": "string"
+        "type": "string",
+        "ref": "agents"
       }
     },
     {
@@ -556,6 +558,7 @@
             "key": "policy",
             "type": "string",
             "help": "default \"default\"",
+            "ref": "policies",
             "default": "default"
           },
           {
@@ -582,7 +585,8 @@
               "fields": [
                 {
                   "key": "harness",
-                  "type": "string"
+                  "type": "string",
+                  "ref": "harnesses"
                 },
                 {
                   "key": "model",
@@ -657,7 +661,8 @@
             "help": "Routing overrides the global task kind → agent routing for this project.",
             "item": {
               "key": "",
-              "type": "string"
+              "type": "string",
+              "ref": "agents"
             }
           },
           {
@@ -1576,7 +1581,8 @@
     {
       "key": "self_project",
       "type": "string",
-      "help": "Self project names the project that is onett itself; factory friction is filed there."
+      "help": "Self project names the project that is onett itself; factory friction is filed there.",
+      "ref": "projects"
     }
   ]
 }

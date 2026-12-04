@@ -21,6 +21,8 @@ interface ScalarInputProps {
   invalid?: boolean;
   /** A string with fixed choices shows a dropdown. */
   enumValues?: string[];
+  /** What each enum value is called in the dropdown; the value itself when absent. */
+  enumLabel?: (value: string) => string;
   /** What the setting is when unset: shown as the placeholder, so the owner sees what leaving it empty means. */
   defaultValue?: string | number | boolean;
   onChange: (next: unknown) => void;
@@ -35,6 +37,7 @@ export function ScalarInput({
   value,
   invalid,
   enumValues,
+  enumLabel,
   defaultValue,
   onChange,
 }: ScalarInputProps) {
@@ -57,7 +60,7 @@ export function ScalarInput({
         <option value="">{hint ? `(${hint})` : '(not set)'}</option>
         {choices.map((choice) => (
           <option key={choice} value={choice}>
-            {choice}
+            {enumLabel ? enumLabel(choice) : choice}
           </option>
         ))}
       </select>

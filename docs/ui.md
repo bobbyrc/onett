@@ -812,7 +812,18 @@ Remove (Remove asks first), and a form at the end to add one. The projects map i
 it has no add form. Its place holds a muted line that links to the Add project dialog on the
 Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
 with Remove, and an Add button. A setting with fixed choices, such as a notifier's `type`, is a
-dropdown. The `options` of a notifier, channel, deploy block or observer show the fields of the
+dropdown; a harness's `type` shows each value with its name ("Claude Code (claude-code)", "Codex (codex)",
+"Antigravity (agy)", "Custom command (exec)"). A setting whose value must be the name of another entry is a
+dropdown of those names, read from the document being edited, so a harness added a moment ago and not yet
+saved is already listed: an agent's `harness`, each route in `routing` (global and a project's: an agent),
+a project's `policy`, and `self_project`. The first option is empty, "(not set)" or "(default: ...)". The
+agent routes list include built-in agents the file does not write and a project's own agents; one that is
+removed (`disabled`) is listed as "name (removed)". A current value that is not defined stays selected, with a
+note "X is not defined under harnesses" below, so a typo is not hidden. An agent's `model`, `effort` and
+`permission_mode` use the words of the harness type the agent runs on, as the Agents page's editor does
+(`harness_choices`): `model` is a text box that suggests that type's models, the other two are dropdowns
+starting "Harness default" (a text box when the harness lists none). Picking a harness of another type
+clears the three, as on the Agents page. The `options` of a notifier, channel, deploy block or observer show the fields of the
 selected `type`. A harness shows only the provider section of its own type: `claude` on a
 `claude-code` harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one,
 none on `exec` or before a type is picked. A section of another type that the file already holds

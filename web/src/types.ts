@@ -805,6 +805,8 @@ export interface SchemaNode {
   enum?: string[];
   /** Strings: the value is the NAME of an environment variable that holds a secret. */
   secret_env?: boolean;
+  /** Strings: the value names an entry of this top-level map (harnesses, agents, policies or projects). */
+  ref?: 'harnesses' | 'agents' | 'policies' | 'projects';
   /** Variants: the sibling key whose value picks the variant ("type"). */
   discriminator?: string;
   /** Variants: the options section for each value of the discriminator. */

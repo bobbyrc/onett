@@ -22,14 +22,14 @@ type Config struct {
 	Limits   Limits              `yaml:"limits" json:"limits"`
 	Harness  map[string]Harness  `yaml:"harnesses" json:"harnesses"`
 	Agents   map[string]Agent    `yaml:"agents" json:"agents"`
-	Routing  map[string]string   `yaml:"routing" json:"routing"` // task kind → agent name
+	Routing  map[string]string   `yaml:"routing" json:"routing" onett:"ref:agents"` // task kind → agent name
 	Policies map[string]Policy   `yaml:"policies" json:"policies"`
 	Projects map[string]*Project `yaml:"projects" json:"projects"`
 	Loops    Loops               `yaml:"loops" json:"loops"`
 	Notify   []Notifier          `yaml:"notify" json:"notify"`
 	Channels []Channel           `yaml:"channels" json:"channels"` // two-way links such as a Telegram bot
 	// SelfProject names the project that is onett itself; factory friction is filed there.
-	SelfProject string `yaml:"self_project" json:"self_project"`
+	SelfProject string `yaml:"self_project" json:"self_project" onett:"ref:projects"`
 
 	// Path is the file this config was loaded from (not part of the file).
 	Path string `yaml:"-" json:"path"`
@@ -227,7 +227,7 @@ func (p Price) Estimate(input, cached, output int64) float64 {
 
 // Agent is a role: which harness and model run it and with what instructions.
 type Agent struct {
-	Harness string `yaml:"harness" json:"harness"`
+	Harness string `yaml:"harness" json:"harness" onett:"ref:harnesses"`
 	Model   string `yaml:"model" json:"model,omitempty"`
 	// Effort is the reasoning effort and PermissionMode the permission mode or sandbox, each in
 	// the harness's own vocabulary (see the composer's pickers). Empty leaves the harness's
@@ -299,10 +299,10 @@ type Policy struct {
 
 type Project struct {
 	Name          string `yaml:"-" json:"name"`
-	Repo          string `yaml:"repo" json:"repo"`                     // owner/name on GitHub
-	Path          string `yaml:"path" json:"path"`                     // local clone; default <data_dir>/repos/<name>
-	DefaultBranch string `yaml:"default_branch" json:"default_branch"` // default main
-	Policy        string `yaml:"policy" json:"policy"`                 // default "default"
+	Repo          string `yaml:"repo" json:"repo"`                          // owner/name on GitHub
+	Path          string `yaml:"path" json:"path"`                          // local clone; default <data_dir>/repos/<name>
+	DefaultBranch string `yaml:"default_branch" json:"default_branch"`      // default main
+	Policy        string `yaml:"policy" json:"policy" onett:"ref:policies"` // default "default"
 	// Instructions are appended to every agent prompt for this project.
 	Instructions string            `yaml:"instructions" json:"instructions,omitempty"`
 	Env          map[string]string `yaml:"env" json:"env,omitempty"` // added to agent sessions
@@ -311,7 +311,7 @@ type Project struct {
 	// only this project has.
 	Agents map[string]Agent `yaml:"agents" json:"agents,omitempty"`
 	// Routing overrides the global task kind → agent routing for this project.
-	Routing map[string]string `yaml:"routing" json:"routing,omitempty"`
+	Routing map[string]string `yaml:"routing" json:"routing,omitempty" onett:"ref:agents"`
 	// Checks run in the worktree after the agent finishes and before onett commits and
 	// pushes (formatters, linters, fast tests). A failing check fails the attempt: the task is
 	// re-queued with the check's output, like a CI failure, without spending a CI run.

@@ -3,7 +3,7 @@
 // the file's values itself, so the page always shows what would be saved.
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { SchemaNode } from '../../types';
+import type { HarnessChoices, SchemaNode } from '../../types';
 import {
   activeVariant,
   dotted,
@@ -17,10 +17,13 @@ import {
 } from '../../lib/configDoc';
 import { cx } from '../../lib/format';
 import { showHarnessField } from '../../lib/harnessSections';
+import { harnessChangeClears } from '../../lib/agentHarness';
+import { HARNESS_WORDS, harnessTypeLabel, isHarnessTypePath } from '../../lib/configRefs';
 import { AnyInput, ScalarInput, isScalarType } from './ConfigFieldInput';
 import { EntryTest } from './EntryTest';
 import { HelpText } from './HelpText';
 import { SecretPicker } from './SecretPicker';
+import { AgentSettingInput, RefInput, isHarnessWord } from './RefInput';
 import { useAgents } from '../../queries';
 
 export interface EditContext {
@@ -36,6 +39,8 @@ export interface EditContext {
   saved?: unknown;
   /** A top-level map entry to bring into view (?entry=onett), so a link can open one project. */
   focusEntry?: string;
+  /** What each harness type offers for model, effort and permission mode (GET /config/document). */
+  harnessChoices?: Record<string, HarnessChoices>;
 }
 
 /** Messages for one path, from the last refused save. */
@@ -183,6 +188,23 @@ function SectionBlock({
   );
 }
 
+/**
+ * An agent moved to a harness of another type drops its model, effort and permission mode: they
+ * are written in the old harness's words, as on the Agents page. A pick on a harnesses entry or
+ * a project's route is not an agent's harness and clears nothing.
+ */
+function clearHarnessWords(ctx: EditContext, path: Path, next: unknown) {
+  if (path[path.length - 1] !== 'harness' || path.length < 3 || path[path.length - 3] !== 'agents') return;
+  const entry = path.slice(0, -1);
+  const from = getAt(ctx.draft, path);
+  const typeOf = (name: string): string | undefined => {
+    const type = getAt(ctx.draft, ['harnesses', name, 'type']);
+    return typeof type === 'string' ? type : undefined;
+  };
+  if (!harnessChangeClears(typeof from === 'string' ? from : undefined, typeof next === 'string' ? next : '', typeOf)) return;
+  for (const word of HARNESS_WORDS) if (getAt(ctx.draft, [...entry, word]) !== undefined) ctx.clearValue([...entry, word]);
+}
+
 /** One scalar: label, dotted path, help, the input, then the environment note and problems. */
 function FieldRow({
   node,
@@ -215,6 +237,7 @@ function FieldRow({
     }
   };
   const onChange = (next: unknown) => {
+    if (node.ref === 'harnesses') clearHarnessWords(ctx, path, next);
     if (!variantSibling || (next !== undefined && typeof next !== 'string')) {
       apply(next);
       return;
@@ -250,6 +273,10 @@ function FieldRow({
             invalid={issues.length > 0}
             onChange={onChange}
           />
+        ) : node.ref ? (
+          <RefInput target={node.ref} id={id} path={path} ctx={ctx} value={value} invalid={issues.length > 0} defaultValue={node.default} onChange={onChange} />
+        ) : node.type === 'string' && isHarnessWord(path) ? (
+          <AgentSettingInput id={id} path={path} ctx={ctx} value={value} invalid={issues.length > 0} onChange={onChange} />
         ) : (
           <ScalarInput
             id={id}
@@ -258,6 +285,7 @@ function FieldRow({
             value={value}
             invalid={issues.length > 0}
             enumValues={node.enum}
+            enumLabel={isHarnessTypePath(path) ? harnessTypeLabel : undefined}
             defaultValue={node.default}
             onChange={onChange}
           />
@@ -452,17 +480,33 @@ function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
                 <tr key={name}>
                   <td className="mono">{name}</td>
                   <td>
-                    <ScalarInput
-                      id={dotted(entryPath)}
-                      label={`${humanizeKey(singular)} ${name}`}
-                      type={item.type}
-                      value={values[name]}
-                      invalid={issues.length > 0}
-                      onChange={(next) => {
-                        if (next === undefined) ctx.clearValue(entryPath);
-                        else ctx.setValue(entryPath, next);
-                      }}
-                    />
+                    {item.ref ? (
+                      <RefInput
+                        target={item.ref}
+                        id={dotted(entryPath)}
+                        label={`${humanizeKey(singular)} ${name}`}
+                        path={entryPath}
+                        ctx={ctx}
+                        value={values[name]}
+                        invalid={issues.length > 0}
+                        onChange={(next) => {
+                          if (next === undefined) ctx.clearValue(entryPath);
+                          else ctx.setValue(entryPath, next);
+                        }}
+                      />
+                    ) : (
+                      <ScalarInput
+                        id={dotted(entryPath)}
+                        label={`${humanizeKey(singular)} ${name}`}
+                        type={item.type}
+                        value={values[name]}
+                        invalid={issues.length > 0}
+                        onChange={(next) => {
+                          if (next === undefined) ctx.clearValue(entryPath);
+                          else ctx.setValue(entryPath, next);
+                        }}
+                      />
+                    )}
                     <Issues messages={issues} />
                   </td>
                   <td>
