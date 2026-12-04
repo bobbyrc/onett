@@ -115,6 +115,27 @@ func TestCommandApprovalReplyDeadlineIsAbsoluteAndCapped(t *testing.T) {
 	}
 }
 
+func TestCommandApprovalDoesNotCallReplyWhenDeadlinePassesBeforeSend(t *testing.T) {
+	base := time.Now()
+	expires := base.Add(time.Second)
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 1 {
+			return base
+		}
+		return expires
+	}
+	reply := &fakeCommandReply{}
+	called, err := commandReplyBeforeExpiry(reply, true, expires, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called || reply.calls.Load() != 0 {
+		t.Fatalf("send called = %v, reply calls = %d; want no call", called, reply.calls.Load())
+	}
+}
+
 func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 	for _, approval := range []domain.Approval{
 		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo knownsecret123", CWD: "/repo"},

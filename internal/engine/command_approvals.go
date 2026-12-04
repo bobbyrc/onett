@@ -302,8 +302,8 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	}
 	// Use an absolute deadline so scheduling between the expiry check and timer
 	// creation cannot extend the reply capability past expires_at.
-	writeDeadline, live := commandReplyWriteDeadline(*claimed.ExpiresAt, time.Now())
-	if !live {
+	writeCalled, writeErr := commandReplyBeforeExpiry(binding.reply, decision == "approve", *claimed.ExpiresAt, e.d.Now)
+	if !writeCalled {
 		settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer settleCancel()
 		expiredAt := e.d.Now()
@@ -320,9 +320,6 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		}
 		return settled, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
-	writeCtx, cancel := context.WithDeadline(context.Background(), writeDeadline)
-	defer cancel()
-	writeErr := binding.reply.Reply(writeCtx, decision == "approve")
 	status := domain.ApprovalRejected
 	if decision == "approve" {
 		status = domain.ApprovalApproved
@@ -355,6 +352,22 @@ func commandReplyWriteDeadline(expiresAt, now time.Time) (time.Time, bool) {
 		deadline = cap
 	}
 	return deadline, now.Before(expiresAt)
+}
+
+func commandReplyBeforeExpiry(reply CommandReply, approved bool, expiresAt time.Time, now func() time.Time) (bool, error) {
+	writeDeadline, live := commandReplyWriteDeadline(expiresAt, now())
+	if !live {
+		return false, nil
+	}
+	writeCtx, cancel := context.WithDeadline(context.Background(), writeDeadline)
+	defer cancel()
+	// A context can already be expired when created if this goroutine was paused
+	// after choosing the deadline. Recheck the request clock immediately before
+	// invoking the one-shot reply handle.
+	if writeCtx.Err() != nil || !now().Before(expiresAt) {
+		return false, nil
+	}
+	return true, reply.Reply(writeCtx, approved)
 }
 
 // InvalidateCommandApproval closes a request when its owning turn or process stops.
