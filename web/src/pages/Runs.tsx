@@ -11,7 +11,7 @@ import { ProjectSelect } from '../components/ProjectSelect';
 import { RelTime } from '../components/RelTime';
 import { StatusPill } from '../components/StatusPill';
 import { runDisplayStatus, runEnding } from '../lib/runEnding';
-import { outputState } from '../lib/runbar';
+import { hasOutput, outputState } from '../lib/runbar';
 import { Table, type Column } from '../components/Table';
 import { ErrorLine } from '../components/ErrorLine';
 import { formatCost } from '../lib/format';
@@ -137,9 +137,7 @@ export function Runs() {
         const elapsed = formatDuration(elapsedMs(start, parseTime(r.ended_at), now));
         if (!isActive(r)) return elapsed;
         const { quietMs, quiet } = outputState(r, now);
-        const lastOutput = parseTime(r.last_output_at);
-        const startedAt = parseTime(r.started_at);
-        const hasOutput = !!lastOutput && !!startedAt && lastOutput > startedAt;
+        const seenOutput = hasOutput(r);
         return (
           <div className="run-task run-duration-cell">
             <span>{elapsed}</span>
@@ -147,7 +145,7 @@ export function Runs() {
               {quiet ? (
                 <span className="warn-text">quiet for {Math.floor(quietMs / 60_000)}m</span>
               ) : (
-                <>output {hasOutput && r.last_output_at ? <RelTime value={r.last_output_at} /> : 'none yet'}</>
+                <>output {seenOutput ? <RelTime value={r.last_output_at} /> : 'none yet'}</>
               )}
             </span>
           </div>

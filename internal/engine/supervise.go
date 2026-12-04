@@ -37,8 +37,11 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 	limits := e.Config().Limits
 	stall := limits.StallTimeout.Duration
 
-	var lastOutput atomic.Int64 // unix nanos of the last event, or the start time
-	seed := e.d.Now()
+	var lastOutput atomic.Int64 // unix nanos of the last real output, or the run's start time
+	seed := run.StartedAt
+	if seed.IsZero() {
+		seed = e.d.Now()
+	}
 	if ar.reattached && !run.LastOutputAt.IsZero() {
 		seed = run.LastOutputAt
 	}

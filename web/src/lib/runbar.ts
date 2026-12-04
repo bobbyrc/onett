@@ -49,6 +49,13 @@ export function runBar(started: number, lastOutput: number | null, now: number, 
 /** Output silence after which a live run counts as quiet. Shared by Overview, Runs and Run detail. */
 export const QUIET_AFTER_MS = 5 * MINUTE;
 
+/** A run's constructors seed this field with started_at; only a later timestamp means output. */
+export function hasOutput(run: Run): boolean {
+  const lastOutput = parseTime(run.last_output_at);
+  const started = parseTime(run.started_at);
+  return !!lastOutput && !!started && lastOutput > started;
+}
+
 /**
  * How long a live run has been silent, and whether that is long enough to call it quiet. Before
  * the first output the silence is counted from `started_at`. `now` is epoch milliseconds.
@@ -56,9 +63,7 @@ export const QUIET_AFTER_MS = 5 * MINUTE;
 export function outputState(run: Run, now: number): { quietMs: number; quiet: boolean } {
   const lastOutput = parseTime(run.last_output_at);
   const started = parseTime(run.started_at);
-  // New runs seed last_output_at with started_at. Treat that value as "no output yet" until
-  // actual output advances it.
-  const since = lastOutput && started && lastOutput > started ? lastOutput : started;
+  const since = hasOutput(run) ? lastOutput : started;
   const quietMs = since ? Math.max(0, now - since.getTime()) : 0;
   return { quietMs, quiet: quietMs > QUIET_AFTER_MS };
 }

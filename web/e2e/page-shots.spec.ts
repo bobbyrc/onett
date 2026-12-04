@@ -211,6 +211,7 @@ const SCENES: Scene[] = [
   { route: `/tasks/${d.IDS.task}`, variant: 'tasksDown', name: 'task_down' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
   { route: '/runs', variant: 'default', name: 'runs_all' },
+  { route: '/runs?status=cancelled', variant: 'default', name: 'runs_cancelled' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
   // second tab and the dialog.
   { route: `/triggers/${d.IDS.issueTrigger}`, variant: 'default' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { axisMinutes, axisTicks, outputState, runBar } from './runbar';
+import { axisMinutes, axisTicks, hasOutput, outputState, runBar } from './runbar';
 import type { Run } from '../types';
 
 const MIN = 60_000;
@@ -66,5 +66,6 @@ describe('outputState', () => {
   it('treats the seeded started_at last_output_at as no output yet', () => {
     expect(outputState(run(2 * MIN, 2 * MIN), now)).toEqual({ quietMs: 2 * MIN, quiet: false });
     expect(outputState(run(11 * MIN, 11 * MIN), now)).toEqual({ quietMs: 11 * MIN, quiet: true });
+    expect(hasOutput(run(11 * MIN, 11 * MIN))).toBe(false);
   });
 });

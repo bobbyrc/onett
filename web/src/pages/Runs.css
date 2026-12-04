@@ -20,6 +20,7 @@
 @media (max-width: 759px) {
   .run-duration-cell {
     flex: 1;
+    width: 100%;
     align-items: flex-end;
     min-width: 0;
     text-align: right;

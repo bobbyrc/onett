@@ -5,7 +5,7 @@ import type { Run } from '../types';
 import { isActiveRun } from '../lib/status';
 import { elapsedMs, formatDuration, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
-import { axisMinutes, axisTicks, outputState, QUIET_AFTER_MS, runBar } from '../lib/runbar';
+import { axisMinutes, axisTicks, hasOutput, outputState, QUIET_AFTER_MS, runBar } from '../lib/runbar';
 import { agentLabel } from '../lib/agentLabel';
 import { useCan } from '../auth';
 import { useCancelRun, useRun, useStats, useTask } from '../queries';
@@ -172,6 +172,7 @@ function TimeStrip({
     : runBar(start.getTime(), null, stop, scale, Infinity);
   const { quietMs, quiet: isQuiet } = outputState(run, now);
   const quiet = active && isQuiet;
+  const seenOutput = hasOutput(run);
 
   return (
     <section className={cx('run-time', !active && `run-time--${tone}`)} aria-label="Run time">
@@ -189,7 +190,7 @@ function TimeStrip({
               {quiet ? (
                 <span className="warn-text">quiet for {formatDuration(quietMs)}</span>
               ) : (
-                <>output {lastOutput ? <RelTime value={lastOutput.toISOString()} /> : 'none yet'}</>
+                <>output {seenOutput && lastOutput ? <RelTime value={lastOutput.toISOString()} /> : 'none yet'}</>
               )}
             </>
           ) : null}

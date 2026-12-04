@@ -480,7 +480,7 @@ const longLines: LogLine[] = [];
     longLines.push(L(id, 2 + i * 2, 'tool_use', `Bash: go test -run TestCase${i} ./internal/engine/`, 94 - i * 0.2, `t${i}`));
     longLines.push(L(id, 3 + i * 2, 'tool_result', 'ok  \tgithub.com/bobbyrc/onett/internal/engine\t0.412s', 94 - i * 0.2, `t${i}`));
   }
-  longLines.push(L(id, 300, 'error', 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)', 75));
+  longLines.push(L(id, 300, 'error', 'exit status 1: the sandbox could not bind 127.0.0.1:0 (operation not permitted)', 75));
   for (let i = 0; i < 60; i++) longLines.push(L(id, 301 + i, 'text', `Cleaning up the worktree: step ${i + 1} of 60.`, 74 - i * 0.2));
 }
 export const endingLogs: Record<string, LogLine[]> = {
@@ -1046,7 +1046,7 @@ export const stats: Stats = {
 };
 
 // The rate-limited ending's Run detail: onett holds its harness until 37 minutes after the frozen clock.
-export const endingStats: Stats = { ...stats, holds: [{ harness: 'codex', until: new Date(T0 + 37 * 60_000).toISOString(), hits: 1 }] };
+export const endingStats: Stats = { ...stats, holds: [{ harness: 'claude', until: new Date(T0 + 37 * 60_000).toISOString(), hits: 1 }] };
 
 const ev = (id: number, minutes: number, type: string, message: string, over: Partial<OnettEvent> = {}): OnettEvent => ({
   id,
