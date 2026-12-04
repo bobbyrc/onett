@@ -208,3 +208,71 @@ func (s *Store) DeleteChatMessageIf(ctx context.Context, id string, check func(d
 	}
 	return out, nil
 }
+
+// ConversationSummaries returns the newest run-bearing message's run and the queued-message
+// count for each of ids, in three queries however many ids there are.
+func (s *Store) ConversationSummaries(ctx context.Context, ids []string) (map[string]store.ConversationSummary, error) {
+	out := map[string]store.ConversationSummary{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	in := placeholders(len(ids))
+	args := toAny(ids)
+
+	type pair struct {
+		conv string
+		n    int
+		run  string
+	}
+	scan := func(r rowScanner) (pair, error) {
+		var p pair
+		return p, r.Scan(&p.conv, &p.n, &p.run)
+	}
+	queued, err := queryRows(ctx, s.db, scan,
+		`SELECT conversation_id, COUNT(*), '' FROM chat_messages
+		 WHERE conversation_id IN (`+in+`) AND json_extract(data, '$.queued') = 1
+		 GROUP BY conversation_id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("count queued messages: %w", err)
+	}
+	for _, p := range queued {
+		sum := out[p.conv]
+		sum.Queued = p.n
+		out[p.conv] = sum
+	}
+
+	last, err := queryRows(ctx, s.db, scan,
+		`SELECT conversation_id, 0, run_id FROM (
+		   SELECT conversation_id, json_extract(data, '$.run_id') AS run_id,
+		     ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC, id DESC) AS rn
+		   FROM chat_messages
+		   WHERE conversation_id IN (`+in+`) AND COALESCE(json_extract(data, '$.run_id'), '') != ''
+		 ) WHERE rn = 1`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("find last runs: %w", err)
+	}
+	if len(last) == 0 {
+		return out, nil
+	}
+	runIDs := make([]string, len(last))
+	for i, p := range last {
+		runIDs[i] = p.run
+	}
+	found, err := queryDocs[domain.Run](ctx, s.db,
+		"SELECT data FROM runs WHERE id IN ("+placeholders(len(runIDs))+")", toAny(runIDs)...)
+	if err != nil {
+		return nil, fmt.Errorf("load last runs: %w", err)
+	}
+	byID := make(map[string]domain.Run, len(found))
+	for _, r := range found {
+		byID[r.ID] = r
+	}
+	for _, p := range last {
+		if r, ok := byID[p.run]; ok {
+			sum := out[p.conv]
+			sum.LastRun = &r
+			out[p.conv] = sum
+		}
+	}
+	return out, nil
+}

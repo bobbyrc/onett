@@ -888,7 +888,43 @@ func (s *server) listConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.backfillTitles(r.Context(), out)
-	writeJSON(w, http.StatusOK, nonNil(out))
+	ids := make([]string, len(out))
+	for i, c := range out {
+		ids[i] = c.ID
+	}
+	sums, err := s.opts.Store.ConversationSummaries(r.Context(), ids)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	rows := make([]conversationRow, len(out))
+	for i, c := range out {
+		rows[i] = conversationRow{Conversation: c, Queued: sums[c.ID].Queued}
+		if run := sums[c.ID].LastRun; run != nil {
+			rows[i].LastTurn = &lastTurn{
+				RunID:       run.ID,
+				Status:      run.Status,
+				RateLimited: strings.HasPrefix(run.Error, "rate limited:"),
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+// conversationRow is one entry of GET /conversations: the conversation plus what a list needs to
+// say which ones want the owner without opening each.
+type conversationRow struct {
+	domain.Conversation
+	// LastTurn is the run of the newest message that has one; absent before any turn ran.
+	LastTurn *lastTurn `json:"last_turn,omitempty"`
+	// Queued counts the owner's messages held until the current run finishes.
+	Queued int `json:"queued"`
+}
+
+type lastTurn struct {
+	RunID       string           `json:"run_id"`
+	Status      domain.RunStatus `json:"status"`
+	RateLimited bool             `json:"rate_limited"` // the run's error starts "rate limited:"
 }
 
 // backfillTitles names conversations that were created untitled and never renamed, from their

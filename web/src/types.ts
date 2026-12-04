@@ -329,10 +329,23 @@ export interface Conversation {
   closed_at?: string;
   closed_by?: string;
   closed_reason?: string;
+  /** Set on the conversation a goal runs in. */
+  goal_id?: string;
   /** "operations" for the conversation the heartbeat wakes, "trigger" for a trigger's
    * conversation (its settings are not applied); empty for an ordinary chat. */
   kind?: string;
   settings?: ConversationSettings;
+  /** Only on GET /conversations: the run of the newest message that has one. */
+  last_turn?: ConversationLastTurn;
+  /** Only on GET /conversations: owner messages waiting for the current run to finish. */
+  queued?: number;
+}
+
+export interface ConversationLastTurn {
+  run_id: string;
+  status: string;
+  /** The run's error starts "rate limited:". */
+  rate_limited: boolean;
 }
 
 /** Per-conversation overrides; an empty or missing field means the role's default. */
