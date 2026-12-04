@@ -99,6 +99,7 @@ export interface Goal {
   stalled_turns?: number;
   last_turn_at?: string;
   summary?: string;
+  created_by_run?: string;
   created_at: string;
   updated_at: string;
 }

@@ -44,7 +44,14 @@ func (s *server) createGoal(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	g, err := s.opts.Controller.CreateGoal(r.Context(), domain.Goal{Project: in.Project, Title: in.Title, Body: in.Body})
+	// As createTask: only the API token is trusted to name the run it is called from.
+	var createdByRun string
+	if p, ok := principalFrom(r.Context()); ok && p.token {
+		createdByRun = r.Header.Get(RunIDHeader)
+	}
+	g, err := s.opts.Controller.CreateGoal(r.Context(), domain.Goal{
+		Project: in.Project, Title: in.Title, Body: in.Body, CreatedByRun: createdByRun,
+	})
 	if err != nil {
 		s.fail(w, err)
 		return

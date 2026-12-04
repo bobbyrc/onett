@@ -119,7 +119,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /tasks/{id}/cancel` | | 204; also closes the task agent's conversation (by `owner:<username>` or `orchestrator`) |
 | `POST /tasks/{id}/retry` | `{"note":"…"}` (optional) | 204; 403 for the agent token when a denial stopped the task or its review |
 | `GET /goals` | `?project=&status=active,blocked&limit=` | `[]Goal` |
-| `POST /goals` | `{"project","title","body"}` | `Goal` (201): active, with its own orchestrator conversation (`conversation_id`) |
+| `POST /goals` | `{"project","title","body"}` | `Goal` (201): active, with its own orchestrator conversation (`conversation_id`); with the API token, `created_by_run` is taken from the `X-Onett-Run-ID` header, as for `POST /tasks` |
 | `GET /goals/{id}` | | `{"goal":Goal,"tasks":[]Task}`: the tasks created with this `goal_id`, newest first |
 | `POST /goals/{id}/pause`, `POST /goals/{id}/resume` | | `Goal`; 409 unless the goal is active (pause) or paused or blocked (resume); resuming a blocked goal resets its turn count so a goal that hit `max_goal_turns` gets a fresh budget, except with the agent token, which resumes it with the count it has |
 | `POST /goals/{id}/done` | `{"summary":"…"}` (required) | `Goal`; notifies the owner (normal priority); 409 when already done |
