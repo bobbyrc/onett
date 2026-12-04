@@ -434,7 +434,7 @@ export const chatMessages: ChatMessage[] = [
 ];
 
 export const agentConversations: AgentConversation[] = [
-  { task_id: CHAT_TASK_ID, title: LONG_TITLE, project: 'onett', role: 'implementer', task_status: 'running', live: true, closed: false, updated_at: NOW },
+  { task_id: CHAT_TASK_ID, title: LONG_TITLE, project: 'onett', role: 'implementer', task_status: 'awaiting_approval', live: false, closed: false, updated_at: NOW },
 ];
 
 export const taskConversation: TaskConversation = {

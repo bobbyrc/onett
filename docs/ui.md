@@ -376,6 +376,17 @@ Sending creates a conversation, stores the chosen settings on it, opens it, uplo
 only then sends the message, so the first turn runs with what you picked. If storing the settings
 fails the draft stays and a retry reuses the conversation just created.
 
+**The conversation list.** Each orchestrator row has a title and a meta line: a lamp, a word, then
+how long ago. The first rule that matches wins: busy is a blinking Run Green lamp and "working"
+(no time, it is live); a last turn that hit a rate limit is Call Yellow "rate limited"; a last turn
+that failed, was denied, stalled or timed out is Stop Red "stopped with an error"; queued owner
+messages are Call Yellow "{n} waiting to send". Otherwise there is no lamp, only the time. A
+conversation the daemon started carries a muted word first: "goal", "trigger" or "heartbeat". The
+meta line stays on one line and ends in an ellipsis. The data is `last_turn`, `queued`, `goal_id`
+and `kind` from `GET /conversations`; the rules are `conversationRowState` in `lib/chatState.ts`.
+In the Agents section a task awaiting approval is Call Yellow "waiting for you" and a failed one
+is Stop Red "failed"; the other states are unchanged. A lamp never appears without its word.
+
 **Composer.** The field grows with what you type up to 40% of the screen height (`40dvh`, so the
 phone keyboard is counted), then scrolls inside itself, and shrinks again after a send. Below it,
 a 44px button reads **Send**; while a turn is running and the field is empty it reads **Stop**
@@ -809,8 +820,8 @@ scripts/pr-shots.sh after
 ```
 
 `npm run shots:chat` builds the UI and runs `web/e2e/chat-shots.spec.ts` against `vite preview`
-with the same in-browser mock as the mobile check, so no daemon is needed. It captures seventeen
-scenes (among them `chat-thread`, `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
+with the same in-browser mock as the mobile check, so no daemon is needed. It captures eighteen
+scenes (among them `chat-thread`, `chat-list-states` (one list row per state), `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
 `chat-loading`, `chat-offline` and `chat-offline-load` (the event stream is down, so a running turn
 reads "Lost contact with onett" and a conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
 `chat-empty-focus`, which click into the composer and type, or Tab to its first control) in four

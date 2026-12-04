@@ -93,6 +93,20 @@
   font-weight: 600;
 }
 
+.chat-page .conv-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-page .conv-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-page .conv-title {
   overflow: hidden;
   text-overflow: ellipsis;
