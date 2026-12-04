@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deployment } from '../types';
 import { ApiError } from '../api';
@@ -112,6 +112,43 @@ describe('Deploys loading and errors', () => {
     expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
   });
 
+  it('keeps account denial after inactive list queries are evicted', async () => {
+    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    view.unmount();
+    client.removeQueries({ queryKey: ['deployments', 'page'] });
+    expect(client.getQueryCache().find({ queryKey: ['deployments', 'denial', ''] })?.gcTime).toBe(Infinity);
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=uncached']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByText('Cannot reach onett.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('does not let a request started before denial restore rows when it finishes late', async () => {
+    let resolveAll!: (rows: Deployment[]) => void;
+    let chooseProject!: () => void;
+    api.listDeployments.mockImplementation(({ project }: { project: string }) => {
+      if (!project) return new Promise<Deployment[]>((resolve) => { resolveAll = resolve; });
+      return Promise.reject(new ApiError(403, 'forbidden'));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function SwitchProject() {
+      const navigate = useNavigate();
+      chooseProject = () => navigate('/deploys?project=onett');
+      return <Deploys />;
+    }
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<SwitchProject />} /></Routes><button onClick={() => chooseProject()}>Switch</button></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    resolveAll([row({})]);
+    await waitFor(() => expect(client.getQueryData(keys.deploymentPageList({ project: '' }))).toEqual({ kind: 'denied' }));
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
   it('does not reuse deployment data cached for another account', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -197,11 +234,13 @@ describe('Deploys loading and errors', () => {
   it('keeps deployment rows usable when project choices fail and retry independently', async () => {
     api.listDeployments.mockResolvedValue([row({})]);
     api.listProjects.mockRejectedValueOnce(new ApiError(500, 'projects down')).mockResolvedValueOnce([{ name: 'onett', repo: 'bobbyrc/onett' }]);
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('Could not load projects.')).toBeInTheDocument();
     expect(await screen.findByText('healthy')).toBeInTheDocument();
+    expect(screen.getByLabelText('Project')).toHaveValue('onett');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('option', { name: 'onett' })).toBeInTheDocument();
+    await waitFor(() => expect(api.listProjects).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText('Project')).toHaveValue('onett');
   });
 });
 

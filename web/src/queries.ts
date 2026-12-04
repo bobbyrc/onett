@@ -163,6 +163,9 @@ type DeploymentsDenial = { epoch: number; denied: boolean };
 export function useDeploymentsPage(project: string, account = '') {
   const qc = useQueryClient();
   const denialKey = ['deployments', 'denial', account] as const;
+  // The app clears the query client when the session ends. Keep this account-level marker for
+  // that whole session so query garbage collection cannot make a prior 403 disappear.
+  qc.setQueryDefaults(['deployments', 'denial'], { gcTime: Infinity });
   const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}) });
   return useQuery<DeploymentsPageResult>({
     queryKey: listKey,
