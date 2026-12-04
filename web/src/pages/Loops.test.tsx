@@ -53,10 +53,10 @@ describe('Loops settings', () => {
 
   it('keeps an invalid interval draft and names the expected duration form', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'every 12m' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Issue Intake for home' })[0]);
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '5 minutes' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration such as 30s, 5m or 1h.'));
+    await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration greater than zero, such as 30s, 5m or 1h.'));
     expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('5 minutes');
     expect(mocks.save).not.toHaveBeenCalled();
   });
@@ -92,7 +92,7 @@ describe('Loops settings', () => {
 
   it('keeps project reset limited to enabled and interval', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'every 12m' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Issue Intake for home' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
@@ -119,6 +119,27 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=self-update');
     expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('on');
+  });
+
+  it('submits an editor using the version it opened with after a document refetch', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    mocks.document = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } } };
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].version).toBe('v1');
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
+  it('keeps the refused Self-update project choice in its row with its recovery link', async () => {
+    mocks.loopRows = [{ ...row('onett', false), name: 'self_update' }];
+    mocks.save.mockRejectedValue(new Error('loops.self_update.command is required'));
+    renderPage();
+    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => within(alert).queryByRole('link', { name: 'Self-update settings' }) !== null)).toBe(true));
+    expect(screen.getAllByLabelText('Enabled').some((control) => (control as HTMLSelectElement).value === 'on')).toBe(true);
   });
 
   it('keeps the Triggers schedule read-only and links to its rules', () => {

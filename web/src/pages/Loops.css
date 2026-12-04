@@ -58,6 +58,16 @@
   border: 1px solid var(--border);
 }
 
+.loop-stale-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .loop-factory-panel h2 {
   margin: 0 0 4px;
   font-size: 18px;
@@ -84,6 +94,26 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 10px;
+}
+
+.loops-table .loop-editor-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.loops-table .loop-editor-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.loops-table .loop-editor-actions > button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .loop-editor-fields > label {
@@ -118,6 +148,11 @@
   gap: 8px;
 }
 
+.loop-inline-actions select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .loop-toggle {
   display: inline-flex;
   align-items: center;
@@ -147,6 +182,22 @@
 
   .loop-editor-actions > button {
     flex: 1 1 auto;
+  }
+
+  .loop-edit-inline,
+  .loop-inline-actions {
+    align-items: stretch;
+  }
+
+  .loop-inline-actions {
+    width: 100%;
+  }
+
+  .loop-inline-actions > select,
+  .loop-inline-actions > button,
+  .loop-inline-actions > .loop-toggle {
+    flex: 1 1 100%;
+    min-width: 0;
   }
 }
 

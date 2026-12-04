@@ -8,7 +8,7 @@ import { Empty } from '../components/Empty';
 import { ErrorLine } from '../components/ErrorLine';
 import { PageHeader } from '../components/PageHeader';
 import { RelTime } from '../components/RelTime';
-import type { LoopView, SchemaNode } from '../types';
+import type { ConfigDocument, LoopView, SchemaNode } from '../types';
 import { GLOBAL_PROJECT, loopGrid } from '../lib/loopGrid';
 import { loopLabel, loopStatusWord } from '../lib/loopLabel';
 import { formatGoDuration } from '../lib/format';
@@ -67,6 +67,10 @@ export function Loops() {
   const [projectEnabled, setProjectEnabled] = useState<EnabledChoice>('default');
   const [projectEvery, setProjectEvery] = useState('');
   const [projectEveryOverridden, setProjectEveryOverridden] = useState(false);
+  const [draftDocument, setDraftDocument] = useState<ConfigDocument | undefined>(undefined);
+  const [conflict, setConflict] = useState(false);
+  const [runtimeStale, setRuntimeStale] = useState(false);
+  const [projectErrors, setProjectErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reloading, setReloading] = useState(false);
@@ -85,37 +89,70 @@ export function Loops() {
   const selfUpdateCommand = Boolean(asRecord(loopsConfig.self_update).command);
 
   const openFactory = () => {
-    setError(''); setNotice(''); setFactoryOpen(true);
+    setDraftDocument(doc.data);
+    setError(''); setNotice(''); setConflict(false); setFactoryOpen(true);
     const settings = asRecord(loopsConfig[factoryLoop]);
     setFactoryEnabled(typeof settings.enabled === 'boolean' ? (settings.enabled ? 'on' : 'off') : 'default');
     setFactoryEvery(typeof settings.every === 'string' ? settings.every : selectedDefaults.every);
     setFactoryEveryDefault(typeof settings.every !== 'string');
   };
 
+  const loadLatest = async () => {
+    const latest = await doc.refetch();
+    if (!latest.data) return;
+    setDraftDocument(latest.data);
+    setConflict(false);
+    setError('');
+    if (projectEdit) {
+      const [project, loop] = projectEdit.split('/');
+      const enabledValue = projectLoopValue(latest.data, project, loop, 'enabled');
+      const everyValue = projectLoopValue(latest.data, project, loop, 'every');
+      setProjectEnabled(enabledValue === true ? 'on' : enabledValue === false ? 'off' : 'default');
+      setProjectEvery(typeof everyValue === 'string' ? everyValue : list.find((item) => item.project === project && item.name === loop)?.every ?? '5m');
+      setProjectEveryOverridden(typeof everyValue === 'string');
+    } else {
+      const settings = asRecord(asRecord(latest.data.document).loops);
+      const selected = asRecord(settings[factoryLoop]);
+      setFactoryEnabled(typeof selected.enabled === 'boolean' ? selected.enabled ? 'on' : 'off' : 'default');
+      setFactoryEvery(typeof selected.every === 'string' ? selected.every : builtInLoopDefaults(schema.find((item) => item.key === factoryLoop)).every);
+      setFactoryEveryDefault(typeof selected.every !== 'string');
+    }
+  };
+
   const refreshRuntime = async () => {
     setReloading(true);
     try {
       const [runtime, settings] = await Promise.all([loops.refetch(), doc.refetch()]);
-      if (runtime.isError || settings.isError) setNotice('Settings saved. Onett couldn’t reload the settings.');
+      if (runtime.isError || settings.isError) {
+        setNotice('Settings saved. Onett couldn’t reload the settings.');
+        setRuntimeStale(true);
+      } else setRuntimeStale(false);
     }
-    catch { setNotice('Settings saved. Onett couldn’t reload the settings.'); }
+    catch { setNotice('Settings saved. Onett couldn’t reload the settings.'); setRuntimeStale(true); }
     finally { setReloading(false); }
   };
 
-  const submit = async (loop: string, project: string | undefined, values: { enabled?: boolean | null; every?: string | null }, done: () => void, message: string) => {
-    if (!doc.data) return;
-    if (values.every !== undefined && values.every !== null && !validLoopDuration(values.every)) { setError('Enter a duration such as 30s, 5m or 1h.'); return; }
-    const changes = loopChanges(doc.data, loop, values, project);
+  const submit = async (loop: string, project: string | undefined, values: { enabled?: boolean | null; every?: string | null }, done: () => void, message: string, base = doc.data) => {
+    if (!base) return;
+    if (values.every !== undefined && values.every !== null && !validLoopDuration(values.every)) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
+    const changes = loopChanges(base, loop, values, project);
     if (!changes.length) { done(); return; }
     setError(''); setNotice('');
     try {
-      await save.mutateAsync({ version: doc.data.version, changes });
+      setConflict(false);
+      await save.mutateAsync({ version: base.version, changes });
       done(); setNotice(message); await refreshRuntime();
     } catch (err) {
       const failure = classifySaveFailure(err);
-      if (failure.kind === 'written-not-reloaded') setError(`Settings saved. Onett couldn’t reload the settings: ${failure.message}`);
-      else if (loop === 'self_update' && values.enabled === true) setError('Onett couldn’t save Self-update as On. Configure an update command in Config → Self-update, or choose Use built-in default.');
+      if (failure.kind === 'written-not-reloaded') {
+        setError(`Settings saved. Onett couldn’t reload the settings: ${failure.message}`);
+        setRuntimeStale(true);
+      } else if (failure.kind === 'conflict') {
+        setConflict(true);
+        setError('Settings changed while you were editing.');
+      } else if (loop === 'self_update' && values.enabled === true) setError('Onett couldn’t save Self-update as On. Configure an update command or choose a different Enabled setting.');
       else setError(failure.kind === 'problems' ? failure.problems.map((p) => p.message).join(' ') : err instanceof Error ? err.message : 'Loop settings couldn’t be saved.');
+      if (project && loop === 'self_update' && values.enabled === true) setProjectErrors((previous) => ({ ...previous, [`${project}/${loop}`]: 'Onett couldn’t save Self-update as On. Configure an update command or choose a different Enabled setting.' }));
     }
   };
 
@@ -131,12 +168,12 @@ export function Loops() {
     const overrideEnabled = projectLoopValue(doc.data, loop.project, loop.name, 'enabled');
     const overrideEvery = projectLoopValue(doc.data, loop.project, loop.name, 'every');
     const source = `Enabled ${overrideEnabled !== undefined ? 'override' : 'inherited'} · interval ${overrideEvery !== undefined ? 'override' : 'inherited'}`;
-    const savedMessage = projectEnabled !== 'default'
-      ? `Turned ${projectEnabled === 'on' ? 'on' : 'off'} ${loopLabel(loop.name)} for ${loop.project}.`
-      : projectEvery !== loop.every
-        ? `Saved a ${projectEvery} interval for ${loopLabel(loop.name)} for ${loop.project}.${loop.enabled ? '' : ' The loop is off.'}`
+    const savedMessage = projectEveryOverridden && projectEvery !== loop.every
+      ? `Saved ${loopLabel(loop.name)} for ${loop.project}. Runs every ${projectEvery}${projectEnabled === 'off' ? ' while off' : ''}.`
+      : projectEnabled !== 'default' && projectEnabled !== (loop.enabled ? 'on' : 'off')
+        ? `${loopLabel(loop.name)} for ${loop.project} is ${projectEnabled === 'on' ? 'on' : 'off'}.`
         : `Saved ${loopLabel(loop.name)} settings for ${loop.project}.`;
-    return <div className="loop-edit-inline"><span className="muted small">{source}{loop.name === 'self_update' && loop.project !== selfProject ? ' · self project only' : ''}</span>{!active ? <div className="loop-inline-actions">{loop.name === 'retro' || loop.name === 'self_update' ? <select aria-label={`Enabled for ${loopLabel(loop.name)} for ${projectLabel(loop.project)}`} value={overrideEnabled === undefined ? 'default' : overrideEnabled ? 'on' : 'off'} onChange={(event) => void submit(loop.name, loop.project, { enabled: event.target.value === 'default' ? null : event.target.value === 'on' }, () => {}, `Updated ${loopLabel(loop.name)} for ${loop.project}.`)}><option value="default">Use factory default</option><option value="on">On</option><option value="off">Off</option></select> : <label className="loop-toggle"><input type="checkbox" aria-label={`Enable ${loopLabel(loop.name)} for ${projectLabel(loop.project)}`} checked={loop.enabled} onChange={(event) => void submit(loop.name, loop.project, { enabled: event.target.checked }, () => {}, `Turned ${event.target.checked ? 'on' : 'off'} ${loopLabel(loop.name)} for ${loop.project}.`)} /> Enabled</label>}<Button variant="secondary" onClick={() => { setError(''); setProjectEdit(editKey); setProjectEnabled(overrideEnabled === true ? 'on' : overrideEnabled === false ? 'off' : 'default'); setProjectEvery(typeof overrideEvery === 'string' ? overrideEvery : loop.every); setProjectEveryOverridden(typeof overrideEvery === 'string'); }}>every {formatGoDuration(loop.every)}</Button></div> : <div className="loop-editor-fields"><label>Enabled<select value={projectEnabled} onChange={(event) => setProjectEnabled(event.target.value as EnabledChoice)}><option value="default">Use factory default</option><option value="on">On</option><option value="off">Off</option></select></label><label>Run every<input value={projectEvery} onChange={(event) => { setProjectEvery(event.target.value); setProjectEveryOverridden(true); }} placeholder="5m" /></label><div className="loop-editor-actions"><Button disabled={save.isPending} onClick={() => void submit(loop.name, loop.project, { enabled: projectEnabled === 'default' ? null : projectEnabled === 'on', every: projectEveryOverridden ? projectEvery : null }, () => setProjectEdit(null), savedMessage)}>Save</Button><Button variant="secondary" onClick={() => { setProjectEdit(null); setError(''); }}>Cancel</Button><Button variant="secondary" disabled={save.isPending} onClick={() => void submit(loop.name, loop.project, { enabled: null, every: null }, () => setProjectEdit(null), `Reset ${loopLabel(loop.name)} for ${loop.project} to factory defaults.`)}>Reset project override</Button></div><Problem text={error} /></div>}</div>;
+    return <div className="loop-edit-inline"><span className="muted small">{source}{loop.name === 'self_update' && loop.project !== selfProject ? ' · self project only' : ''}</span>{!active ? <div className="loop-inline-actions">{loop.name === 'retro' || loop.name === 'self_update' ? <select aria-label={`Enabled for ${loopLabel(loop.name)} for ${projectLabel(loop.project)}`} value={overrideEnabled === undefined ? 'default' : overrideEnabled ? 'on' : 'off'} onChange={(event) => { setProjectEnabled(event.target.value as EnabledChoice); setProjectEdit(editKey); setDraftDocument(doc.data); setProjectEvery(typeof overrideEvery === 'string' ? overrideEvery : loop.every); setProjectEveryOverridden(typeof overrideEvery === 'string'); }}><option value="default">Use factory default</option><option value="on">On</option><option value="off">Off</option></select> : <label className="loop-toggle"><input type="checkbox" aria-label={`Enable ${loopLabel(loop.name)} for ${projectLabel(loop.project)}`} checked={loop.enabled} onChange={(event) => void submit(loop.name, loop.project, { enabled: event.target.checked }, () => {}, `Turned ${event.target.checked ? 'on' : 'off'} ${loopLabel(loop.name)} for ${loop.project}.`)} /> Enabled</label>}<Button variant="secondary" onClick={() => { setError(''); setProjectEdit(editKey); setDraftDocument(doc.data); setProjectEnabled(overrideEnabled === true ? 'on' : overrideEnabled === false ? 'off' : 'default'); setProjectEvery(typeof overrideEvery === 'string' ? overrideEvery : loop.every); setProjectEveryOverridden(typeof overrideEvery === 'string'); }}>Edit <span className="sr-only">{loopLabel(loop.name)} for {projectLabel(loop.project)}</span></Button></div> : <div className="loop-editor-fields"><label>Enabled<select value={projectEnabled} onChange={(event) => setProjectEnabled(event.target.value as EnabledChoice)}><option value="default">Use factory default</option><option value="on">On</option><option value="off">Off</option></select></label><label>Run every<input value={projectEvery} onChange={(event) => { setProjectEvery(event.target.value); setProjectEveryOverridden(true); }} placeholder="For example 30s, 5m or 1h" /></label><div className="loop-editor-actions"><Button disabled={save.isPending} onClick={() => void submit(loop.name, loop.project, { enabled: projectEnabled === 'default' ? null : projectEnabled === 'on', every: projectEveryOverridden ? projectEvery : null }, () => { setProjectEdit(null); setProjectErrors((previous) => ({ ...previous, [editKey]: '' })); }, savedMessage, draftDocument ?? undefined)}>Save</Button><Button variant="secondary" onClick={() => { setProjectEdit(null); setError(''); }}>Cancel</Button><Button variant="secondary" disabled={save.isPending} onClick={() => void submit(loop.name, loop.project, { enabled: null, every: null }, () => setProjectEdit(null), `Reset ${loopLabel(loop.name)} for ${loop.project} to factory defaults.`, draftDocument ?? undefined)}>Reset project override</Button></div><Problem text={projectErrors[editKey] || error} />{conflict ? <Button variant="secondary" onClick={() => void loadLatest()}>Load latest settings</Button> : null}</div>}</div>;
   };
 
   return <>
@@ -153,14 +190,16 @@ export function Loops() {
         </select></label>
         <p className="muted small">{helpFor(selectedSchema, factoryLoop)}{factoryLoop === 'self_update' && selfUpdateCommand ? ' An update command is configured.' : ''}{factoryLoop !== 'retro' && factoryLoop !== 'self_update' ? ` Built-in enabled default: ${selectedDefaults.enabled ? 'On' : 'Off'}.` : ''}</p>
         <div className="loop-editor-fields"><label>Enabled<select value={factoryEnabled} onChange={(event) => setFactoryEnabled(event.target.value as EnabledChoice)}><option value="default">Use built-in default</option><option value="on">On</option><option value="off">Off</option></select></label><label>Run every<input value={factoryEvery} onChange={(event) => { setFactoryEvery(event.target.value); setFactoryEveryDefault(false); }} placeholder="For example 30s, 5m or 1h" /></label><p className="muted small">Built-in interval: {selectedDefaults.every}.</p><Button variant="secondary" onClick={() => { setFactoryEvery(selectedDefaults.every); setFactoryEveryDefault(true); }}>Use built-in interval</Button></div>
-        <Problem text={error} />
-        <div className="loop-editor-actions"><Button disabled={save.isPending || reloading} onClick={() => void submit(factoryLoop, undefined, { enabled: factoryEnabled === 'default' ? null : factoryEnabled === 'on', every: factoryEveryDefault ? null : factoryEvery }, () => setFactoryOpen(false), `Saved factory defaults for ${loopLabel(factoryLoop)}.`)}>Save defaults</Button><Button variant="secondary" onClick={() => { setFactoryOpen(false); setError(''); }}>Cancel</Button></div>
+      <Problem text={error} />
+      {conflict ? <Button variant="secondary" onClick={() => void loadLatest()}>Load latest settings</Button> : null}
+        <div className="loop-editor-actions"><Button disabled={save.isPending || reloading} onClick={() => void submit(factoryLoop, undefined, { enabled: factoryEnabled === 'default' ? null : factoryEnabled === 'on', every: factoryEveryDefault ? null : factoryEvery }, () => setFactoryOpen(false), `Saved factory defaults for ${loopLabel(factoryLoop)}.`, draftDocument ?? undefined)}>Save defaults</Button><Button variant="secondary" onClick={() => { setFactoryOpen(false); setError(''); }}>Cancel</Button></div>
       </>}
     </section> : null}
     {runLoop.isSuccess && runLoop.variables ? <p className="muted small" role="status">Ran {loopLabel(runLoop.variables.name)} for {projectLabel(runLoop.variables.project)}.</p> : null}
-    {loops.data !== undefined && list.length === 0 ? <><Empty>No loops are configured. They are set in <Link to="/config?section=loops">Config, under Loops</Link>.</Empty>{isOwner ? <p className="muted small">Factory defaults can still be edited above.</p> : null}</> : null}
+      {runtimeStale ? <div className="loop-stale-note"><span>Last confirmed settings. </span><Button variant="secondary" onClick={() => { setNotice(''); void refreshRuntime(); }}>Refresh settings</Button></div> : null}
+      {loops.data !== undefined && list.length === 0 ? <><Empty>No loops are configured. They are set in <Link to="/config?section=loops">Config, under Loops</Link>.</Empty>{isOwner ? <p className="muted small">Factory defaults can still be edited above.</p> : null}</> : null}
     {list.length > 0 ? <>
-      <p className="muted small loops-summary">{enabled} {enabled === 1 ? 'loop' : 'loops'} on · {list.length - enabled} off · <span className={failing > 0 ? 'danger-text' : undefined}>{failing} failing</span></p>
+      <p className="muted small loops-summary">{runtimeStale ? 'Last confirmed settings · ' : null}{enabled} {enabled === 1 ? 'loop' : 'loops'} on · {list.length - enabled} off · <span className={failing > 0 ? 'danger-text' : undefined}>{failing} failing</span></p>
       <div className="loops-body">
         <div className="loops-table-wrap"><table className="loops-table"><colgroup><col className="loops-col-name" /><col className="loops-col-project" /><col className="loops-col-status" /><col className="loops-col-schedule" /><col />{canOperate ? <col className="loops-col-action" /> : null}</colgroup><thead><tr><th>Loop</th><th>Project</th><th>Status</th><th>Schedule</th><th>Last run</th>{canOperate ? <th><span className="sr-only">Action</span></th> : null}</tr></thead>{groups.map((group) => <tbody key={group.name}>{group.loops.map((loop, i) => <tr key={loop.project}>{i === 0 ? <th scope="rowgroup" rowSpan={group.loops.length} className="loop-name"><LoopName name={group.name} />{group.name === 'triggers' ? <Link className="loop-trigger-link" to="/triggers">Manage triggers</Link> : null}</th> : null}<td>{projectLabel(loop.project)}</td><td><Status loop={loop} /></td><td><Schedule loop={loop} />{projectControls(loop)}</td><td><LastRun loop={loop} /></td>{canOperate ? <td className="loop-action">{runButton(loop)}</td> : null}</tr>)}</tbody>)}</table></div>
         <div className="loops-sheets">{groups.map((group) => <section key={group.name} className="loop-sheet"><h3 className="loop-sheet-name"><LoopName name={group.name} />{group.name === 'triggers' ? <Link className="loop-trigger-link" to="/triggers">Manage triggers</Link> : null}</h3><ul className="loop-sheet-rows">{group.loops.map((loop) => <li key={loop.project} className="loop-sheet-row"><div className="loop-sheet-main"><div className="loop-sheet-top"><span className="loop-project">{projectLabel(loop.project)}</span><Status loop={loop} /></div><div className="loop-sheet-line"><Schedule loop={loop} /></div><div className="loop-sheet-line"><LastRun loop={loop} /></div>{projectControls(loop)}</div>{canOperate ? runButton(loop) : null}</li>)}</ul></section>)}</div>
