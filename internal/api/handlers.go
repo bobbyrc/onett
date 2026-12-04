@@ -509,9 +509,8 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 func visibleApprovals(controller Controller, approvals []domain.Approval) []domain.Approval {
 	out := approvals[:0]
 	for _, approval := range approvals {
-		// Visibility only suppresses pending rows whose revoked handle has not yet
-		// been reconciled. A stale pending snapshot must stay hidden even if the
-		// concurrent reconciliation has already cleared the visibility marker.
+		// Pending command rows are visible only when their exact live reply binding
+		// exists. This also hides stale snapshots after the binding is revoked.
 		if approval.Kind != "command" || controller.CommandApprovalVisible(approval.ID, approval.Status) {
 			out = append(out, approval)
 		}

@@ -393,9 +393,8 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 
 func TestCommandApprovalSettledStatusHidesStalePendingSnapshot(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	rememberCommandApprovalStatus(env.e, domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalInvalidated})
 	if env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalPending) {
-		t.Fatal("stale pending snapshot became visible after reconciliation")
+		t.Fatal("pending row without an exact live binding was visible")
 	}
 	if !env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalInvalidated) {
 		t.Fatal("fresh terminal row should remain visible")
@@ -428,7 +427,7 @@ func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 	reply := &fakeCommandReply{}
 	registered := make(chan error, 1)
 	go func() {
-		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "insert-window", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 		registered <- err
 	}()
 	<-gate.inserted
@@ -439,15 +438,57 @@ func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 	if got, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending); err != nil || len(got) != 1 || got[0].Status != domain.ApprovalPending {
 		t.Fatalf("row during insert/binding window = %+v, %v; want pending", got, err)
 	}
+	if env.e.CommandApprovalVisible("insert-window", domain.ApprovalPending) {
+		t.Fatal("pending insert without a published binding became visible")
+	}
 	close(gate.release)
 	if err := <-registered; err != nil {
 		t.Fatal(err)
+	}
+	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
+	if err != nil || len(rows) != 1 || !env.e.CommandApprovalVisible(rows[0].ID, rows[0].Status) {
+		t.Fatalf("ready request visibility = rows %+v, err %v", rows, err)
 	}
 	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
 		t.Fatalf("expiry replies = %v, calls %d; want one decline", reply.approved, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalConcurrentInvalidationEmitsOneTerminalEvent(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+				t.Errorf("invalidate command approval: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	settled := 0
+	for _, event := range events {
+		if event.Type == domain.EvApprovalDecided {
+			settled++
+		}
+	}
+	if settled != 1 {
+		t.Fatalf("terminal events = %d, want exactly one; events %+v", settled, events)
 	}
 }
 

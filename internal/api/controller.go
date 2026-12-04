@@ -59,8 +59,8 @@ type Controller interface {
 	ReopenTaskConversation(ctx context.Context, taskID string) error
 	DecideApproval(ctx context.Context, id string, approve bool, note string) (domain.Approval, error)
 	DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error)
-	// CommandApprovalVisible is false while its revoked process-local reply has not yet been
-	// reconciled to a terminal store status.
+	// CommandApprovalVisible exposes pending command approvals only while their exact row has a
+	// live process-local reply binding. Terminal command approvals remain visible.
 	CommandApprovalVisible(id string, fetchedStatus domain.ApprovalStatus) bool
 
 	Loops(ctx context.Context) []LoopView
