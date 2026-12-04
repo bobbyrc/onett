@@ -84,6 +84,18 @@ func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 			t.Fatalf("redacted display registration error = %v, want invalid", err)
 		}
 	}
+	for _, command := range []string{
+		`curl '-'uadmin:synthetic https://example.test`,
+		`curl --'-user'=admin:synthetic https://example.test`,
+		`curl "--user"=admin:synthetic https://example.test`,
+		`curl -u'admin:synthetic' https://example.test`,
+	} {
+		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("ambiguous credential command %q error = %v, want invalid", command, err)
+		}
+	}
 }
 
 func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
@@ -119,6 +131,9 @@ func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T
 		registered <- err
 	}()
 	<-gate.inserted
+	if _, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r2", Kind: "command", Title: "cmd", Command: "echo other", CWD: "/repo"}, &fakeCommandReply{}, nil); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("duplicate registration error = %v, want conflict", err)
+	}
 	canceled, cancel := context.WithCancel(env.ctx)
 	cancel()
 	if err := env.e.InvalidateCommandApproval(canceled, "inflight-command"); err == nil {

@@ -62,7 +62,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if a.Command != command || a.CWD != cwd {
 		return domain.Approval{}, fmt.Errorf("%w: command approval command and cwd must be shown exactly", api.ErrInvalid)
 	}
-	if !safeDisplay(a.Title, 160) || !safeDisplay(a.Command, 4096) || !safeDisplay(a.CWD, 1024) || (a.Reason != "" && !safeDisplay(a.Reason, 1000)) {
+	if !safeDisplay(a.Title, 160) || !safeCommandDisplay(a.Command, 4096) || !safeCommandDisplay(a.CWD, 1024) || (a.Reason != "" && !safeDisplay(a.Reason, 1000)) {
 		return domain.Approval{}, fmt.Errorf("%w: command approval display fields are unsafe or too long", api.ErrInvalid)
 	}
 	now := e.d.Now()
@@ -81,6 +81,10 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		a.ID = hex.EncodeToString(id[:])
 	}
 	commandReplies.Lock()
+	if commandReplies.m[e][a.ID] != nil || commandReplies.registering[e][a.ID] != nil {
+		commandReplies.Unlock()
+		return domain.Approval{}, fmt.Errorf("%w: command approval id is already reserved", api.ErrConflict)
+	}
 	if commandReplies.registering[e] == nil {
 		commandReplies.registering[e] = make(map[string]*commandRegistration)
 	}
@@ -89,7 +93,9 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	commandReplies.Unlock()
 	defer func() {
 		commandReplies.Lock()
-		delete(commandReplies.registering[e], a.ID)
+		if commandReplies.registering[e][a.ID] == registration {
+			delete(commandReplies.registering[e], a.ID)
+		}
 		commandReplies.Unlock()
 	}()
 	a.Status = domain.ApprovalPending
@@ -137,6 +143,20 @@ func safeDisplay(s string, max int) bool {
 	}
 	for _, r := range s {
 		if unicode.IsControl(r) || r == 0x061c || r == 0x200e || r == 0x200f || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			return false
+		}
+	}
+	return true
+}
+
+// safeCommandDisplay admits only unquoted, shell-free ASCII argv text. Commands with
+// quoting, expansion, redirection, or escaped tokens cannot be faithfully summarized.
+func safeCommandDisplay(s string, max int) bool {
+	if !safeDisplay(s, max) {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(" _./:=+@%,-", r)) {
 			return false
 		}
 	}
