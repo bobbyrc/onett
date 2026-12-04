@@ -29,12 +29,14 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Deploys outcomes', () => {
   it('groups the rollback outcome, recorded reason and current destinations', async () => {
-    renderPage([row({ state: 'rolled_back', notes: 'Health check failed; rollback diagnostic: service did not stop.', task_id: 'task-merged', log: 'release log' })]);
+    renderPage([row({ state: 'rolled_back', notes: 'Health check failed; rollback diagnostic: service did not stop.', incident_task_id: 'task-incident', task_id: 'task-merged', log: 'release log' })]);
     const outcome = await screen.findByText('Previous release restored.');
     const cell = outcome.closest('td')!;
     expect(cell).toHaveTextContent('rolled back');
     expect(cell).toHaveTextContent('Health check failed; rollback diagnostic: service did not stop.');
     expect(screen.getByRole('link', { name: 'Open merged task' })).toHaveAttribute('href', '/tasks/task-merged');
+    expect(screen.getByRole('link', { name: 'Open incident task' })).toHaveAttribute('href', '/tasks/task-incident');
+    expect(screen.queryByText('No linked task or release log recorded.')).not.toBeInTheDocument();
     const log = screen.getByRole('button', { name: 'View release log' });
     log.focus(); fireEvent.click(log);
     expect(await screen.findByRole('dialog', { name: 'Release 1234567 log' })).toBeInTheDocument();
@@ -70,6 +72,13 @@ describe('Deploys outcomes', () => {
     expect(failed).toHaveTextContent('View release log');
     expect(failed).toHaveTextContent('Open merged task');
     expect(failed).not.toHaveTextContent('No failure details recorded.');
+  });
+
+  it('shows the missing-destination message only when no link or log exists', async () => {
+    renderPage([row({ state: 'failed', incident_task_id: 'task-incident' })]);
+    const failed = (await screen.findByText('failed')).closest('tr')!;
+    expect(failed).toHaveTextContent('Open incident task');
+    expect(failed).not.toHaveTextContent('No linked task or release log recorded.');
   });
 
   it('gives the Outcome label a fixed mobile content column', async () => {

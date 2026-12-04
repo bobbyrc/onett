@@ -533,6 +533,11 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 
 // --- deployments, signals, friction ---
 
+type deploymentListItem struct {
+	domain.Deployment
+	IncidentTaskID string `json:"incident_task_id,omitempty"`
+}
+
 func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, err := queryLimit(q, defaultLimit)
@@ -540,10 +545,25 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	out, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
+	deployments, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	out := make([]deploymentListItem, 0, len(deployments))
+	for _, d := range deployments {
+		item := deploymentListItem{Deployment: d}
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			task, err := s.opts.Store.FindTaskBySourceRef(r.Context(), d.Project, "deploy:"+d.ID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				s.fail(w, err)
+				return
+			}
+			if err == nil && task.Project == d.Project {
+				item.IncidentTaskID = task.ID
+			}
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
