@@ -138,7 +138,16 @@ async function install(page: Page) {
       }
       if (path.startsWith('/triggers/') && req.method() === 'PATCH') {
         const id = path.split('/')[2];
-        triggers = triggers.map((t) => t.id === id ? { ...t, ...req.postDataJSON() } : t);
+        const patch = req.postDataJSON();
+        triggers = triggers.map((t) => {
+          if (t.id !== id) return t;
+          const saved = { ...t, ...patch };
+          if (saved.name === 'Friday release notes' && saved.cron === '0 15 * * 5') {
+            // The fixture clock is on Thursday, and the rule uses New York time.
+            saved.next_run_at = saved.enabled ? '2026-11-06T20:00:00Z' : undefined;
+          }
+          return saved;
+        });
         return json(triggers.find((t) => t.id === id));
       }
       return route.fallback();
@@ -441,17 +450,44 @@ const SCENES: Scene[] = [
       await row('home-lab').scrollIntoViewIfNeeded();
     },
   })),
-  { name: 'j7-trigger-saved', route: '/triggers', steps: async (p) => {
-    await click('Edit Friday release notes')(p);
-    await p.getByRole('textbox', { name: 'At' }).fill('15:00');
-    await click('Save')(p);
-    await expect(p.getByRole('dialog')).toHaveCount(0);
-    await expect(p.getByText(/Friday.*15:00/).first()).toBeVisible();
-    await click('Turn off Friday release notes')(p);
-    const on = p.getByRole('button', { name: 'Turn on Friday release notes' });
-    await expect(on).toBeVisible();
-    await on.scrollIntoViewIfNeeded();
-  } },
+  ...[false, true].map((turnBackOn): Scene => ({
+    name: turnBackOn ? 'j7-trigger-saved' : 'j7-trigger-off',
+    route: '/triggers',
+    steps: async (p) => {
+      const card = p.getByRole('article').filter({
+        has: p.getByRole('heading', { name: /Friday release notes/ }),
+      });
+      const state = card.locator('.trg-rule-state');
+      const edit = card.getByRole('button', { name: 'Edit Friday release notes' });
+      const turnOff = card.getByRole('button', { name: 'Turn off Friday release notes' });
+      const turnOn = card.getByRole('button', { name: 'Turn on Friday release notes' });
+      const dialog = p.getByRole('dialog');
+      const time = dialog.getByRole('textbox', { name: 'At' });
+
+      await edit.click();
+      await expect(time).toHaveValue('16:00');
+      await time.fill('15:00');
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(card.getByText(/Friday.*15:00/)).toBeVisible();
+      await turnOff.click();
+      await expect(state).toHaveText('Off');
+      await expect(turnOn).toBeVisible();
+      if (turnBackOn) {
+        await turnOn.click();
+        await expect(state).toContainText('On');
+        await expect(turnOff).toBeVisible();
+        await p.reload();
+        await expect(state).toContainText('On');
+        await expect(turnOff).toBeVisible();
+        await edit.click();
+        await expect(time).toHaveValue('15:00');
+        await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      }
+      await expect(card.getByText(/Friday.*15:00/)).toBeVisible();
+      await card.scrollIntoViewIfNeeded();
+    },
+  })),
   { name: 'j6-add-user', route: '/users', steps: click('Add user') },
 ];
 

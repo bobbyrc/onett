@@ -49,7 +49,7 @@ end of each mocked walk.
 | **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | None for a config secret; agent and GitHub CLI sign-ins are separate | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | The Set action changes to Replace after saving | The full page is 1px wider than the 390px viewport |
 | **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | None. The form explains the selected role and shows the 12-character minimum | The role persists after reopening Users. The form has a place for the server’s refusal | Fine |
 | **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 8 to save Off and a new interval from Loops (Config, Loops, tick Enabled, Save, untick Enabled, Every, Save, return to Loops). Turning it back on takes another edit and save | None | **An unset "Enabled" box can be unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | After returning to Loops, home-lab shows Off at 12m, then OK at 12m after re-enabling. onett keeps its own On and 1m override | Config Loops is 4,175px on a phone |
-| **7b. Triggers** | Triggers page | 4 (Edit, At, Save, Turn off); Turn on is one more action | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | The edited time appears in When; disabling switches the card to Off and replaces Turn off with Turn on | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
+| **7b. Triggers** | Triggers page | 5 (Edit, At, Save, Turn off, Turn on); reopen Edit after reloading to verify the time | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | When shows the edited time. The card switches to Off with a Turn on button, then back to On with Turn off. The changes are shown on the card without a separate confirmation | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
 
 The limits walk saves three separate edits on each viewport. **Max concurrent runs** takes a
 whole number. **Run timeout** takes a duration with a unit, such as `2h`. **Daily budget USD**
@@ -72,6 +72,13 @@ Go produces both rows from the saved configuration, including the 30s Triggers i
 the conditional Retro and Self-update states. Issue Intake's `OK` reflects seeded run history.
 `Off` reflects the effective enabled setting. The walkthrough does not run or schedule a loop.
 
+The trigger walk edits **Friday release notes** from 16:00 to 15:00 New York time. It checks
+that saving closes the editor and updates **When**, then that **Turn off** shows **Off** and
+**Turn on** restores **On**. After reloading Triggers, it checks that the card is still **On**
+and reopens **Edit** to confirm **At** still reads 15:00. Both viewports exercise the same
+steps. The mock persists the rule in memory and supplies the next run time for the edited
+schedule. No firing is attempted.
+
 ### Desktop and phone evidence
 
 | Job | Desktop | Phone |
@@ -82,7 +89,7 @@ the conditional Retro and Self-update states. Issue Intake's `OK` reflects seede
 | Limits, validation, address restart and policy | [Concurrency](shots/j4-save-saved-desktop.png), [timeout](shots/j4-timeout-saved-desktop.png), [budget](shots/j4-budget-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Concurrency](shots/j4-save-saved-phone.png), [timeout](shots/j4-timeout-saved-phone.png), [budget](shots/j4-budget-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |
 | Secret presence | [Missing](shots/j5-secrets-desktop.png), [set](shots/j5-secret-set-desktop.png) | [Missing](shots/j5-secrets-phone.png), [set](shots/j5-secret-set-phone.png) |
 | User added and role changed | [Saved role](shots/j6-user-saved-desktop.png) | [Saved role](shots/j6-user-saved-phone.png) |
-| Loop and trigger schedule | [Loop off](shots/j7-loop-off-desktop.png), [back on](shots/j7-loop-saved-desktop.png), [trigger off](shots/j7-trigger-saved-desktop.png) | [Loop off](shots/j7-loop-off-phone.png), [back on](shots/j7-loop-saved-phone.png), [trigger off](shots/j7-trigger-saved-phone.png) |
+| Loop and trigger schedule | [Loop off](shots/j7-loop-off-desktop.png), [back on](shots/j7-loop-saved-desktop.png), [trigger off](shots/j7-trigger-off-desktop.png), [back on after reload](shots/j7-trigger-saved-desktop.png) | [Loop off](shots/j7-loop-off-phone.png), [back on](shots/j7-loop-saved-phone.png), [trigger off](shots/j7-trigger-off-phone.png), [back on after reload](shots/j7-trigger-saved-phone.png) |
 
 Two things hold across every job: the Config page shows the YAML key next to every label, and its
 help text is the Go doc comment of the field, so about 20 of the 160 help paragraphs name Go
