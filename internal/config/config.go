@@ -99,18 +99,18 @@ type Limits struct {
 	StallTimeout      Duration `yaml:"stall_timeout" json:"stall_timeout"`               // default 15m
 	RunTimeout        Duration `yaml:"run_timeout" json:"run_timeout"`                   // default 2h
 	MaxAttempts       int      `yaml:"max_attempts" json:"max_attempts"`                 // default 3
-	// Maximum agent spend per day in US dollars. When the limit is reached, onett stops starting
-	// task runs until the next day; 0 means no limit. Only pay-per-token task runs count. Runs
-	// covered by a flat-rate subscription and orchestrator chat do not count. Codex runs count only
-	// when you set prices for that harness.
+	// Stop starting new task runs, automatic goal turns and trigger runs once today's pay-per-token
+	// agent cost reaches this amount. Work already running can spend more. 0 means no limit. Flat-rate
+	// subscription runs and chat with the chief of staff do not count. Codex runs count only when
+	// prices are set for that harness.
 	//
 	// Implementation: subscription billing is configured on a harness; Codex needs a price because
 	// it does not report a dollar cost.
 	DailyBudgetUSD float64 `yaml:"daily_budget_usd" json:"daily_budget_usd"`
 	// MaxGoalTurns is how many orchestrator turns one goal gets before it is blocked (default 40).
 	MaxGoalTurns int `yaml:"max_goal_turns" json:"max_goal_turns"`
-	// Keeps an agent running if onett restarts, so onett can pick up the run when it starts again.
-	// Set this to false to stop agents when onett exits. Default true.
+	// Keeps an agent running if onett restarts, so onett can pick up the run when it comes back.
+	// Turn this off to stop agents when onett exits. Default true.
 	//
 	// Implementation: the onett run-shim process owns the agent and its output while onett is down.
 	RunShim *bool `yaml:"run_shim" json:"run_shim,omitempty" default:"true"`
@@ -132,34 +132,32 @@ type Harness struct {
 	// otherwise get only a small allowlist (PATH, HOME, USER, LANG, TERM, TMPDIR, ...), so
 	// secrets loaded into onett (GH_TOKEN, provider tokens) do not reach them.
 	InheritEnv []string `yaml:"inherit_env" json:"inherit_env,omitempty"`
-	// Price lets onett estimate the cost of runs whose harness reports tokens but no dollar
-	// cost (codex), so limits.daily_budget_usd counts them. With a cached-input rate it also
-	// prices a run in flight (its prompt tokens so far at that rate), so the budget counts a
-	// running run before it ends.
+	// Add rates when this harness reports token use without a dollar cost, so that usage counts
+	// toward the daily budget. A cached-input rate also lets onett estimate the cost of a run while
+	// it is in progress.
 	Price *Price `yaml:"price" json:"price,omitempty"`
 	// Choose how runs from this harness are billed: "auto" detects the billing method,
 	// "metered" means you pay per token, and "subscription" means a flat rate. Default "auto".
-	// Subscription runs do not count toward the daily spending limit.
+	// Subscription runs do not count toward the daily spending limit. Change this if runs are
+	// counted incorrectly.
 	//
 	// Implementation: "auto" uses the agent adapter's billing detection; either other value
 	// overrides it for every run.
 	Billing string `yaml:"billing" json:"billing,omitempty"`
-	// Starts agents without your personal setup for that program. For Claude Code this excludes
-	// connectors, plugins and hooks; for Codex it excludes its config.toml. Sign-in still works.
-	// Other agent types ignore this setting. Default false.
+	// Starts agents without some of your personal setup for that program. Claude Code leaves out
+	// personal connectors, plugins and hooks. Codex's standard mode ignores config.toml. With the
+	// app-server option, hooks and named MCP servers are disabled, but plugins and connectors can
+	// still load.
+	// Sign-in still works. Other agent types ignore this setting. Default false.
 	//
 	// Implementation: Claude Code starts without user settings, plugins, hooks or connectors;
 	// Codex starts without its user config, but remains signed in.
 	Isolate *bool `yaml:"isolate" json:"isolate,omitempty" default:"false"`
-	// Claude holds options that only the claude-code harness has. It is an error on any other
-	// harness type. Provider-specific settings go in a section like this one, not at the top
-	// level of the harness.
+	// Settings for Claude Code runs.
 	Claude *ClaudeOptions `yaml:"claude" json:"claude,omitempty"`
-	// Codex holds options that only the codex harness has. It is an error on any other harness
-	// type. Provider-specific settings go in a section like this one.
+	// Settings for Codex runs.
 	Codex *CodexOptions `yaml:"codex" json:"codex,omitempty"`
-	// Agy holds options that only the agy (Google Antigravity) harness has. It is an error on any
-	// other harness type.
+	// Settings for Google Antigravity runs.
 	Agy *AgyOptions `yaml:"agy" json:"agy,omitempty"`
 }
 
@@ -180,8 +178,9 @@ type CodexOptions struct {
 	// local listeners. A permission mode chosen for the conversation or the agent, or a sandbox
 	// flag already in the harness args, wins over this.
 	FullAccess bool `yaml:"full_access" json:"full_access" default:"false"`
-	// Drive Codex through `codex app-server` (JSON-RPC over stdio) instead of one `codex exec`
-	// process per turn. Off: every turn runs `codex exec`. See docs/design/codex-app-server.md.
+	// Keep one Codex process available across chat turns, so you can send follow-up messages while
+	// a turn is running and see how much context is used. If this Codex version is not supported,
+	// onett uses one process per turn instead. Default false.
 	AppServer bool `yaml:"app_server" json:"app_server" default:"false"`
 }
 
@@ -233,8 +232,8 @@ func (p Price) Estimate(input, cached, output int64) float64 {
 type Agent struct {
 	Harness string `yaml:"harness" json:"harness"`
 	Model   string `yaml:"model" json:"model,omitempty"`
-	// Choose how much reasoning this agent uses. Available values depend on the agent type; leave
-	// empty to use its default. A conversation's settings take precedence.
+	// Choose how much reasoning the agent uses, in the harness's own terms. Leave empty for its
+	// default. A conversation's setting takes precedence.
 	Effort string `yaml:"effort" json:"effort,omitempty"`
 	// Choose the agent's permission or sandbox mode. Available choices depend on the agent type;
 	// leave empty to use its default. A conversation's settings take precedence.
@@ -266,7 +265,7 @@ type Agent struct {
 }
 
 type Rule struct {
-	// Match changes by file path. Use glob patterns such as `internal/auth/**` to cover a folder.
+	// File patterns that match changed files, such as `deploy/**` or `*.sql`.
 	Paths  []string `yaml:"paths" json:"paths,omitempty"`
 	Labels []string `yaml:"labels" json:"labels,omitempty"` // any label matches
 	Kinds  []string `yaml:"kinds" json:"kinds,omitempty"`   // any task kind matches
@@ -283,8 +282,7 @@ type Gate struct {
 }
 
 type Policy struct {
-	// Sets the largest change that can remain low risk, counting added and deleted lines together.
-	// A larger change is at least medium risk.
+	// A change with more added and deleted lines than this is at least medium risk.
 	MaxLines int `yaml:"max_lines" json:"max_lines"`
 	// Set the largest number of changed files that can remain low risk. Larger changes are at least
 	// medium risk.
@@ -298,11 +296,12 @@ type Policy struct {
 	//
 	// Implementation: when Rules is unset, these extend the defaults; otherwise they extend Rules.
 	ExtraRules []Rule `yaml:"extra_rules" json:"extra_rules,omitempty"`
-	// How long a pull request waits for checks to appear after a push before onett treats it as
-	// having no CI. Default 3m.
+	// When risk rules require CI and Require checks is off, wait this long after onett first sees a
+	// new commit for checks to appear. If none appear, the policy treats the pull request as having
+	// no CI. Default 3m.
 	CIGrace Duration `yaml:"ci_grace" json:"ci_grace"`
-	// Requires checks for risk levels whose merge rules require CI. Enable this when every change
-	// in the repository must run checks. If none appear, the task blocks after 30 minutes.
+	// For risk levels whose merge rules require CI, block the task if no checks appear after 30
+	// minutes. This overrides the CI grace period. Risk levels that do not require CI are unaffected.
 	RequireChecks bool `yaml:"require_checks" json:"require_checks"`
 	// Set the merge and review requirements for low-, medium-, and high-risk changes.
 	Gates map[string]Gate `yaml:"gates" json:"gates"`

@@ -132,7 +132,7 @@
         {
           "key": "daily_budget_usd",
           "type": "float",
-          "help": "Maximum agent spend per day in US dollars. When the limit is reached, onett stops starting task runs until the next day; 0 means no limit. Only pay-per-token task runs count. Runs covered by a flat-rate subscription and orchestrator chat do not count. Codex runs count only when you set prices for that harness."
+          "help": "Stop starting new task runs, automatic goal turns and trigger runs once today's pay-per-token agent cost reaches this amount. Work already running can spend more. 0 means no limit. Flat-rate subscription runs and chat with the chief of staff do not count. Codex runs count only when prices are set for that harness."
         },
         {
           "key": "max_goal_turns",
@@ -143,7 +143,7 @@
         {
           "key": "run_shim",
           "type": "bool",
-          "help": "Keeps an agent running if onett restarts, so onett can pick up the run when it starts again. Set this to false to stop agents when onett exits. Default true.",
+          "help": "Keeps an agent running if onett restarts, so onett can pick up the run when it comes back. Turn this off to stop agents when onett exits. Default true.",
           "default": true
         }
       ]
@@ -202,7 +202,7 @@
           {
             "key": "price",
             "type": "section",
-            "help": "Price lets onett estimate the cost of runs whose harness reports tokens but no dollar cost (codex), so limits.daily_budget_usd counts them. With a cached-input rate it also prices a run in flight (its prompt tokens so far at that rate), so the budget counts a running run before it ends.",
+            "help": "Add rates when this harness reports token use without a dollar cost, so that usage counts toward the daily budget. A cached-input rate also lets onett estimate the cost of a run while it is in progress.",
             "fields": [
               {
                 "key": "input_per_mtok",
@@ -221,18 +221,18 @@
           {
             "key": "billing",
             "type": "string",
-            "help": "Choose how runs from this harness are billed: \"auto\" detects the billing method, \"metered\" means you pay per token, and \"subscription\" means a flat rate. Default \"auto\". Subscription runs do not count toward the daily spending limit."
+            "help": "Choose how runs from this harness are billed: \"auto\" detects the billing method, \"metered\" means you pay per token, and \"subscription\" means a flat rate. Default \"auto\". Subscription runs do not count toward the daily spending limit. Change this if runs are counted incorrectly."
           },
           {
             "key": "isolate",
             "type": "bool",
-            "help": "Starts agents without your personal setup for that program. For Claude Code this excludes connectors, plugins and hooks; for Codex it excludes its config.toml. Sign-in still works. Other agent types ignore this setting. Default false.",
+            "help": "Starts agents without some of your personal setup for that program. Claude Code leaves out personal connectors, plugins and hooks. Codex's standard mode ignores config.toml. With the app-server option, hooks and named MCP servers are disabled, but plugins and connectors can still load. Sign-in still works. Other agent types ignore this setting. Default false.",
             "default": false
           },
           {
             "key": "claude",
             "type": "section",
-            "help": "Claude holds options that only the claude-code harness has. It is an error on any other harness type. Provider-specific settings go in a section like this one, not at the top level of the harness.",
+            "help": "Settings for Claude Code runs.",
             "fields": [
               {
                 "key": "full_access",
@@ -245,7 +245,7 @@
           {
             "key": "codex",
             "type": "section",
-            "help": "Codex holds options that only the codex harness has. It is an error on any other harness type. Provider-specific settings go in a section like this one.",
+            "help": "Settings for Codex runs.",
             "fields": [
               {
                 "key": "full_access",
@@ -256,7 +256,7 @@
               {
                 "key": "app_server",
                 "type": "bool",
-                "help": "Drive Codex through `codex app-server` (JSON-RPC over stdio) instead of one `codex exec` process per turn. Off: every turn runs `codex exec`. See docs/design/codex-app-server.md.",
+                "help": "Keep one Codex process available across chat turns, so you can send follow-up messages while a turn is running and see how much context is used. If this Codex version is not supported, onett uses one process per turn instead. Default false.",
                 "default": false
               }
             ]
@@ -264,7 +264,7 @@
           {
             "key": "agy",
             "type": "section",
-            "help": "Agy holds options that only the agy (Google Antigravity) harness has. It is an error on any other harness type.",
+            "help": "Settings for Google Antigravity runs.",
             "fields": [
               {
                 "key": "full_access",
@@ -295,7 +295,7 @@
           {
             "key": "effort",
             "type": "string",
-            "help": "Choose how much reasoning this agent uses. Available values depend on the agent type; leave empty to use its default. A conversation's settings take precedence."
+            "help": "Choose how much reasoning the agent uses, in the harness's own terms. Leave empty for its default. A conversation's setting takes precedence."
           },
           {
             "key": "permission_mode",
@@ -375,7 +375,7 @@
           {
             "key": "max_lines",
             "type": "int",
-            "help": "Sets the largest change that can remain low risk, counting added and deleted lines together. A larger change is at least medium risk.",
+            "help": "A change with more added and deleted lines than this is at least medium risk.",
             "default": 400
           },
           {
@@ -395,7 +395,7 @@
                 {
                   "key": "paths",
                   "type": "list",
-                  "help": "Match changes by file path. Use glob patterns such as `internal/auth/**` to cover a folder.",
+                  "help": "File patterns that match changed files, such as `deploy/**` or `*.sql`.",
                   "item": {
                     "key": "",
                     "type": "string"
@@ -450,7 +450,7 @@
                 {
                   "key": "paths",
                   "type": "list",
-                  "help": "Match changes by file path. Use glob patterns such as `internal/auth/**` to cover a folder.",
+                  "help": "File patterns that match changed files, such as `deploy/**` or `*.sql`.",
                   "item": {
                     "key": "",
                     "type": "string"
@@ -497,13 +497,13 @@
           {
             "key": "ci_grace",
             "type": "duration",
-            "help": "How long a pull request waits for checks to appear after a push before onett treats it as having no CI. Default 3m.",
+            "help": "When risk rules require CI and Require checks is off, wait this long after onett first sees a new commit for checks to appear. If none appear, the policy treats the pull request as having no CI. Default 3m.",
             "default": "3m"
           },
           {
             "key": "require_checks",
             "type": "bool",
-            "help": "Requires checks for risk levels whose merge rules require CI. Enable this when every change in the repository must run checks. If none appear, the task blocks after 30 minutes."
+            "help": "For risk levels whose merge rules require CI, block the task if no checks appear after 30 minutes. This overrides the CI grace period. Risk levels that do not require CI are unaffected."
           },
           {
             "key": "gates",
@@ -593,7 +593,7 @@
                 {
                   "key": "effort",
                   "type": "string",
-                  "help": "Choose how much reasoning this agent uses. Available values depend on the agent type; leave empty to use its default. A conversation's settings take precedence."
+                  "help": "Choose how much reasoning the agent uses, in the harness's own terms. Leave empty for its default. A conversation's setting takes precedence."
                 },
                 {
                   "key": "permission_mode",

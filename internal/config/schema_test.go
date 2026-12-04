@@ -48,7 +48,7 @@ func TestSchemaHelpIsOneParagraph(t *testing.T) {
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
 	assert.Equal(t, "float", daily.Type)
 	assert.NotContains(t, daily.Help, "\n")
-	assert.Contains(t, daily.Help, "orchestrator chat do not count")
+	assert.Contains(t, daily.Help, "chat with the chief of staff do not count")
 }
 
 func TestSchemaHasNoInternalFieldsAndValidTypes(t *testing.T) {
@@ -93,7 +93,7 @@ func TestSchemaHelpStartsWithYAMLKeyNotGoField(t *testing.T) {
 func TestSchemaHelpNamesKeyWithUnderscoresAsSpaces(t *testing.T) {
 	limits := schemaField(t, Schema().Fields, "limits")
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
-	assert.True(t, strings.HasPrefix(daily.Help, "Maximum agent spend per day"), daily.Help)
+	assert.True(t, strings.HasPrefix(daily.Help, "Stop starting new task runs"), daily.Help)
 	assert.NotContains(t, daily.Help, "DailyBudgetUSD")
 }
 
@@ -122,7 +122,8 @@ func TestSchemaHelpUsesOwnerLanguage(t *testing.T) {
 	walk(Schema())
 
 	// Examples and identifiers that are useful in the file remain valid help.
-	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "internal/auth/**")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "deploy/**")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "*.sql")
 	assert.Contains(t, schemaAt(t, "notify", "*", "options").Variants["exec"].Fields[0].Help, "ONETT_NOTIFY_TITLE")
 }
 
