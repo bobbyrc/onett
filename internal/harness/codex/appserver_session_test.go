@@ -753,7 +753,7 @@ func TestAppServerDroppedAndUnknownNotifications(t *testing.T) {
 		assert.Empty(t, evs, l)
 		assert.Empty(t, reply, l)
 	}
-	assert.JSONEq(t, `{"rateLimits":{}}`, string(s.limits))
+	assert.Equal(t, rateSnapshot{}, s.limits)
 
 	long := `{"method":"brand/new","params":{"x":"` + strings.Repeat("y", 2000) + `"}}`
 	evs, _ := s.respond(long, false)
