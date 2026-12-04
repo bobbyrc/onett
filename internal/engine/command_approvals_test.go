@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -43,13 +42,10 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	reply := &fakeCommandReply{}
 	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{
 		Project: "demo", RunID: "run-1", Kind: "command", Title: "Run command",
-		Command: "go test ./... --token-value secretvalue123", CWD: "/repo", Reason: "agent requested permission",
-	}, reply, []string{"ACCESS_TOKEN=secretvalue123"})
+		Command: "go test ./...", CWD: "/repo", Reason: "agent requested permission",
+	}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if strings.Contains(a.Command, "secretvalue123") || !strings.Contains(a.Command, "***") {
-		t.Fatalf("stored command was not redacted: %q", a.Command)
 	}
 	if got, err := env.e.DecideApproval(env.ctx, a.ID, true, ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("generic decision = %v (%+v), want not found", err, got)
@@ -63,6 +59,19 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	}
 	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("second decision error = %v, want conflict", err)
+	}
+}
+
+func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
+	for _, approval := range []domain.Approval{
+		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo knownsecret123", CWD: "/repo"},
+		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo/knownsecret123"},
+	} {
+		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+		_, err := env.e.RegisterCommandApproval(env.ctx, approval, &fakeCommandReply{}, []string{"ACCESS_TOKEN=knownsecret123"})
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Fatalf("redacted display registration error = %v, want invalid", err)
+		}
 	}
 }
 
@@ -131,6 +140,26 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 	}
 	if live.calls.Load() != 1 {
 		t.Fatalf("expired request best-effort decline calls = %d, want 1", live.calls.Load())
+	}
+}
+
+func TestCommandApprovalRevokesReplyWhenInvalidationStoreUpdateFails(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo"}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(env.ctx)
+	cancel()
+	if err := env.e.InvalidateCommandApproval(canceled, a.ID); err == nil {
+		t.Fatal("invalidation with a canceled context unexpectedly succeeded")
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after failed invalidation = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls = %d, want zero", got)
 	}
 }
 

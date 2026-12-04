@@ -26,7 +26,7 @@ func TestCommandDecisionRequiresOwnerSessionAndStrictBody(t *testing.T) {
 		})
 	}
 	owner := withCookie(x.newUserSession(t, "owner", domain.RoleOwner))
-	for _, body := range []string{`{}`, `{"decision":"approve","extra":true}`, `{"decision":"accept"}`} {
+	for _, body := range []string{`{}`, `{"decision":"approve","extra":true}`, `{"decision":"accept"}`, `{"decision":"decline","decision":"approve"}`, `{"Decision":"approve"}`, `{"decision":"approve","Decision":"decline"}`} {
 		rec := x.authReq(t, http.MethodPost, path, body, owner)
 		require.Equal(t, http.StatusBadRequest, rec.Code, body)
 	}

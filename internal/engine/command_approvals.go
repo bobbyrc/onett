@@ -20,8 +20,9 @@ type CommandReply interface {
 }
 
 type commandReplyBinding struct {
-	mu    sync.Mutex
-	reply CommandReply
+	mu      sync.Mutex
+	reply   CommandReply
+	revoked bool
 }
 
 func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
@@ -41,7 +42,8 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if reply == nil || a.Kind != "command" || a.RunID == "" || a.Project == "" {
 		return domain.Approval{}, fmt.Errorf("%w: incomplete command approval", api.ErrInvalid)
 	}
-	for _, text := range []string{a.Title, a.Command, a.CWD, a.Reason} {
+	command, cwd := a.Command, a.CWD
+	for _, text := range []string{a.Title, command, cwd, a.Reason} {
 		if commandCredentialPattern.MatchString(text) {
 			return domain.Approval{}, fmt.Errorf("%w: command approval contains credential-like text", api.ErrInvalid)
 		}
@@ -50,6 +52,9 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	a.Command = redactSecrets(a.Command, secretEnv)
 	a.CWD = redactSecrets(a.CWD, secretEnv)
 	a.Reason = redactSecrets(a.Reason, secretEnv)
+	if a.Command != command || a.CWD != cwd {
+		return domain.Approval{}, fmt.Errorf("%w: command approval command and cwd must be shown exactly", api.ErrInvalid)
+	}
 	if !safeDisplay(a.Title, 160) || !safeDisplay(a.Command, 4096) || !safeDisplay(a.CWD, 1024) || (a.Reason != "" && !safeDisplay(a.Reason, 1000)) {
 		return domain.Approval{}, fmt.Errorf("%w: command approval display fields are unsafe or too long", api.ErrInvalid)
 	}
@@ -117,6 +122,9 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	}
 	binding.mu.Lock()
 	defer binding.mu.Unlock()
+	if binding.revoked {
+		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
+	}
 	expired := false
 	claimed, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
@@ -181,11 +189,6 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 
 // InvalidateCommandApproval closes a request when its owning turn or process stops.
 func (e *Engine) InvalidateCommandApproval(ctx context.Context, id string) error {
-	b := commandReply(e, id)
-	if b != nil {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-	}
 	return e.invalidateCommand(ctx, id, domain.ApprovalInvalidated)
 }
 
@@ -203,6 +206,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		if b != nil {
 			b.mu.Lock()
 		}
+		won := false
 		updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 			if x.Status != domain.ApprovalPending {
 				return nil
@@ -210,11 +214,13 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			now := e.d.Now()
 			x.Status = domain.ApprovalExpired
 			x.DecidedAt = &now
+			won = true
 			return nil
 		})
 		if b != nil {
-			deleteCommandReply(e, a.ID)
-			if updateErr == nil && updated.Status == domain.ApprovalExpired {
+			if updateErr == nil && won {
+				b.revoked = true
+				deleteCommandReply(e, a.ID)
 				writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				_ = b.reply.Reply(writeCtx, false)
 				cancel()
@@ -224,7 +230,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		if updateErr != nil {
 			return updateErr
 		}
-		if updated.Status == domain.ApprovalExpired {
+		if updateErr == nil && won {
 			e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval expired", updated)
 		}
 	}
@@ -232,6 +238,15 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 }
 
 func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain.ApprovalStatus) error {
+	// Revoke the process-local capability before touching storage. A failed update must not
+	// leave a live reply handle that can be used after the integration has invalidated it.
+	b := commandReply(e, id)
+	if b != nil {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.revoked = true
+		deleteCommandReply(e, id)
+	}
 	updated, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
 			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
@@ -247,7 +262,6 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 	if err != nil {
 		return err
 	}
-	deleteCommandReply(e, id)
 	e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval settled", updated)
 	err = nil
 	return err

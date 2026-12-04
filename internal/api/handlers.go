@@ -536,14 +536,12 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Decision string `json:"decision"`
-	}
-	if err := readJSON(w, r, &body); err != nil {
+	decision, err := readCommandDecision(w, r)
+	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	if body.Decision != "approve" && body.Decision != "decline" {
+	if decision != "approve" && decision != "decline" {
 		writeErrorMsg(w, http.StatusBadRequest, "decision must be approve or decline")
 		return
 	}
@@ -552,7 +550,7 @@ func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
 	if p.user.Username != "" {
 		actor = "owner:" + p.user.Username
 	}
-	a, err := s.opts.Controller.DecideCommandApproval(r.Context(), chi.URLParam(r, "id"), body.Decision, actor)
+	a, err := s.opts.Controller.DecideCommandApproval(r.Context(), chi.URLParam(r, "id"), decision, actor)
 	if err != nil {
 		s.fail(w, err)
 		return
