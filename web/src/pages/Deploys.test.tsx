@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Deployment } from '../types';
+
+const api = vi.hoisted(() => ({ listDeployments: vi.fn() }));
+vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
+import { Deploys } from './Deploys';
+
+const row = (overrides: Partial<Deployment>): Deployment => ({
+  id: 'dep1', project: 'onett', ref: '1234567890abcdef', provider_id: 'local', state: 'healthy',
+  started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...overrides,
+});
+
+function renderPage(rows: Deployment[]) {
+  api.listDeployments.mockResolvedValue(rows);
+  return render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/deploys']}>
+        <Routes><Route path="/deploys" element={<Deploys />} /><Route path="/tasks/:id" element={<div>Task page</div>} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe('Deploys outcomes', () => {
+  it('groups the rollback outcome, recorded reason and current destinations', async () => {
+    renderPage([row({ state: 'rolled_back', notes: 'Health check failed; rollback diagnostic: service did not stop.', task_id: 'task-merged', log: 'release log' })]);
+    const outcome = await screen.findByText('Previous release restored.');
+    const cell = outcome.closest('td')!;
+    expect(cell).toHaveTextContent('rolled back');
+    expect(cell).toHaveTextContent('Health check failed; rollback diagnostic: service did not stop.');
+    expect(screen.getByRole('link', { name: 'Open merged task' })).toHaveAttribute('href', '/tasks/task-merged');
+    const log = screen.getByRole('button', { name: 'View release log' });
+    log.focus(); fireEvent.click(log);
+    expect(await screen.findByRole('dialog', { name: 'Release 1234567 log' })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(log);
+  });
+
+  it('keeps healthy status and explains failure rows without notes or destinations', async () => {
+    renderPage([
+      row({ id: 'healthy', ref: 'abcdef123456', state: 'healthy', log: 'ok' }),
+      row({ id: 'failed', ref: 'fedcba654321', state: 'failed' }),
+    ]);
+    expect(await screen.findByText('healthy')).toBeTruthy();
+    const healthy = screen.getByText('healthy').closest('tr')!;
+    expect(healthy).toHaveTextContent('View release log');
+    expect(healthy).not.toHaveTextContent('No failure details recorded.');
+    const failed = screen.getByText('failed').closest('tr')!;
+    expect(failed).toHaveTextContent('No failure details recorded.');
+    expect(failed).toHaveTextContent('No linked task or release log recorded.');
+  });
+});
