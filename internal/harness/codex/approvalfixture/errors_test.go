@@ -44,12 +44,6 @@ func TestApprovalFixtureFailsOnReplyWhenTranscriptUnavailable(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-		}
-	})
 	lines := make(chan string, 16)
 	go func() {
 		s := bufio.NewScanner(stdout)
@@ -58,15 +52,31 @@ func TestApprovalFixtureFailsOnReplyWhenTranscriptUnavailable(t *testing.T) {
 		}
 		close(lines)
 	}()
+	waited := false
+	t.Cleanup(func() {
+		if !waited {
+			_ = cmd.Process.Kill()
+			for range lines {
+			}
+			_ = cmd.Wait()
+		}
+	})
 	_, _ = fmt.Fprintln(stdin, `{"id":1,"method":"thread/start"}`)
 	_, _ = fmt.Fprintln(stdin, `{"id":2,"method":"turn/start"}`)
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
 	for {
 		select {
-		case line := <-lines:
+		case line, ok := <-lines:
+			if !ok {
+				err := cmd.Wait()
+				waited = true
+				t.Fatalf("fixture exited before emitting approval request: %v", err)
+			}
 			if strings.Contains(line, `"method":"item/commandExecution/requestApproval"`) {
 				goto requestSeen
 			}
-		case <-time.After(5 * time.Second):
+		case <-deadline.C:
 			t.Fatal("fixture did not emit approval request")
 		}
 	}
@@ -79,17 +89,22 @@ requestSeen:
 		t.Fatal(err)
 	}
 	_, _ = fmt.Fprintln(stdin, `{"id":0,"result":{"decision":"accept"}}`)
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	// Drain stdout before Wait: Wait closes StdoutPipe and can discard buffered output.
+	closed := false
 	select {
-	case err := <-done:
-		if err == nil {
-			t.Fatal("fixture succeeded despite reply transcript failure")
-		}
-	case <-time.After(5 * time.Second):
+	case _, ok := <-lines:
+		closed = !ok
+	case <-deadline.C:
 		t.Fatal("fixture did not fail immediately after reply transcript failure")
 	}
-	cmd.Process = nil
+	if !closed {
+		for range lines {
+		}
+	}
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("fixture succeeded despite reply transcript failure")
+	}
+	waited = true
 	for line := range lines {
 		if strings.Contains(line, `"status":"completed"`) {
 			t.Fatalf("reported success without recording exact reply: %s", line)
