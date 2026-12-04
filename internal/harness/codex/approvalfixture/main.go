@@ -117,13 +117,15 @@ func (f *fixture) serve(in io.Reader) error {
 			f.turnStarted = true
 			f.send(map[string]any{"id": msg.ID, "result": map[string]any{"turn": map[string]any{"id": f.turnID, "status": "inProgress"}}})
 			f.send(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": f.threadID, "turn": map[string]string{"id": f.turnID}}})
-			f.sendApproval()
+			if err := f.sendApproval(); err != nil {
+				return err
+			}
 		}
 	}
 	return s.Err()
 }
 
-func (f *fixture) sendApproval() {
+func (f *fixture) sendApproval() error {
 	request := map[string]any{
 		"id": json.RawMessage(requestID), "method": "item/commandExecution/requestApproval",
 		"params": map[string]any{
@@ -139,12 +141,14 @@ func (f *fixture) sendApproval() {
 	_ = json.Unmarshal(requestRaw, &envelope)
 	f.requestID = envelope.ID
 	f.requestSent = true
-	f.appendTranscript(requestRaw)
+	if err := f.appendTranscript(requestRaw); err != nil {
+		return err
+	}
 	if err := f.writeSummary(); err != nil {
-		f.transcriptErr = err
-		return
+		return fmt.Errorf("publish approval baseline: %w", err)
 	}
 	f.sendRaw(requestRaw)
+	return nil
 }
 
 func (f *fixture) recordResponse(line []byte) error {
@@ -157,8 +161,10 @@ func (f *fixture) recordResponse(line []byte) error {
 	if json.Unmarshal(line, &response) != nil || !f.requestSent || len(response.ID) == 0 || string(response.ID) != string(f.requestID) {
 		return nil
 	}
+	if err := f.appendTranscript(line); err != nil {
+		return err
+	}
 	f.replyCount++
-	f.appendTranscript(line)
 	now, err := f.currentTime()
 	if err != nil {
 		return err
@@ -224,18 +230,19 @@ func (f *fixture) completeTurn(accepted bool) {
 	}})
 }
 
-func (f *fixture) appendTranscript(line []byte) {
+func (f *fixture) appendTranscript(line []byte) error {
 	file, err := os.OpenFile(filepath.Join(f.dir, "transcript.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		f.transcriptErr = err
-		return
+		return fmt.Errorf("open fixture transcript: %w", err)
 	}
 	if _, err = file.Write(append(append([]byte(nil), line...), '\n')); err != nil {
-		f.transcriptErr = err
+		_ = file.Close()
+		return fmt.Errorf("append fixture transcript: %w", err)
 	}
-	if err = file.Close(); err != nil && f.transcriptErr == nil {
-		f.transcriptErr = err
+	if err = file.Close(); err != nil {
+		return fmt.Errorf("close fixture transcript: %w", err)
 	}
+	return nil
 }
 
 func (f *fixture) writeSummary() error {
