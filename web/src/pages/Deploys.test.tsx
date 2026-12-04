@@ -36,6 +36,9 @@ describe('Deploys outcomes', () => {
     expect(cell).toHaveTextContent('Health check failed; rollback diagnostic: service did not stop.');
     expect(screen.getByRole('link', { name: 'Open merged task' })).toHaveAttribute('href', '/tasks/task-merged');
     expect(screen.getByRole('link', { name: 'Open incident task' })).toHaveAttribute('href', '/tasks/task-incident');
+    expect([...cell.querySelectorAll('button, a')].map((el) => el.textContent)).toEqual([
+      'View release log', 'Open incident task', 'Open merged task',
+    ]);
     expect(screen.queryByText('No linked task or release log recorded.')).not.toBeInTheDocument();
     const log = screen.getByRole('button', { name: 'View release log' });
     log.focus(); fireEvent.click(log);

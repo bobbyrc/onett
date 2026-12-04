@@ -41,7 +41,7 @@ func TestListDeploymentsLinksMatchingIncidentTask(t *testing.T) {
 	_, err = x.st.UpdateDeployment(ctx, "historical", func(d *domain.Deployment) error { d.TaskID = merged.ID; return nil })
 	require.NoError(t, err)
 
-	rec := x.call(t, http.MethodGet, "/api/v1/deployments?project=onett", "")
+	rec := x.call(t, http.MethodGet, "/api/v1/deployments", "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	var rows []map[string]any
 	decode(t, rec, &rows)

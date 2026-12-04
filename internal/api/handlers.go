@@ -550,18 +550,22 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	failed := make([]domain.Deployment, 0, len(deployments))
+	for _, d := range deployments {
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			failed = append(failed, d)
+		}
+	}
+	incidents, err := s.opts.Store.FindIncidentTaskIDs(r.Context(), failed)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	out := make([]deploymentListItem, 0, len(deployments))
 	for _, d := range deployments {
 		item := deploymentListItem{Deployment: d}
 		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
-			task, err := s.opts.Store.FindTaskBySourceRef(r.Context(), d.Project, "deploy:"+d.ID)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				s.fail(w, err)
-				return
-			}
-			if err == nil && task.Project == d.Project {
-				item.IncidentTaskID = task.ID
-			}
+			item.IncidentTaskID = incidents[d.Project+"\x00deploy:"+d.ID]
 		}
 		out = append(out, item)
 	}
