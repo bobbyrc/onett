@@ -179,6 +179,7 @@ const SCENES: Scene[] = [
     if (!route) throw new Error(`page-shots: no fixture id for route ${r}; add it to PARAMS`);
     return { route, variant: 'default' as Variant };
   }),
+  { route: '/deploys', variant: 'default', name: 'deploys_release_log', press: 'View release log' },
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
   // Extra shots for data shapes and empty states the plain routes do not show.
@@ -264,7 +265,7 @@ for (const vp of VIEWPORTS) {
           else await expect(page.getByText(/Loading/)).toHaveCount(0);
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
-            await page.getByRole('button', { name: scene.press, exact: true }).click();
+            await page.getByRole('button', { name: scene.press, exact: true }).first().click();
             await page.getByRole('dialog').waitFor();
           }
           if (scene.name === 'projects_add_repository_picker') {

@@ -170,6 +170,17 @@ for (const vp of VIEWPORTS) {
       });
     }
 
+    test('deploy release log opens by keyboard and Escape restores focus', async ({ page }) => {
+      await open(page, '/deploys');
+      const trigger = page.getByRole('button', { name: 'View release log' }).first();
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Release 0123456 log' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    });
+
     // Stacked cards: a title cell with a second line (the task's kind and origin) must sit under
     // the title at full card width, not squeeze into a column beside it.
     test('tasks: the title cell stacks its meta line under the title', async ({ page }) => {
