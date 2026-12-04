@@ -248,6 +248,36 @@ func TestLoopShepherdCancelsClosedPR(t *testing.T) {
 	}
 }
 
+func TestLoopShepherdSkipsArchivedTaskAfterProjectNameReuse(t *testing.T) {
+	env, task := lpShepherdEnv(t, lpNotesFile)
+	oldIdentity, err := env.st.GetProjectIdentity(env.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.fake.PRs[task.PRNumber].State = "merged"
+	if err := env.st.ReconcileProjects(env.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.st.ReconcileProjects(env.ctx, []domain.ProjectIdentity{{
+		Name: "demo", Repo: env.e.Config().Projects["demo"].Repo, Path: env.e.Config().Projects["demo"].Path,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	newIdentity, err := env.st.GetProjectIdentity(env.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newIdentity.ID == oldIdentity.ID {
+		t.Fatal("re-added project reused archived identity")
+	}
+
+	env.run(loopPRShepherd)
+
+	if got := env.task(task.ID); got.Status != domain.TaskReview {
+		t.Fatalf("archived task status = %s, want review unchanged", got.Status)
+	}
+}
+
 func TestLoopShepherdWithoutPRBlocks(t *testing.T) {
 	env, _ := lpShepherdEnv(t, lpNotesFile)
 	orphan, err := env.st.CreateTask(env.ctx, domain.Task{

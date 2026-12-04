@@ -57,14 +57,19 @@ func (e *mergeUnconfirmedError) Unwrap() error { return e.err }
 // shepherdLoop moves each task in review or awaiting_approval through CI, review, policy and
 // merge. Each task is handled on its own, and one task's error does not stop the others.
 func (e *Engine) shepherdLoop(ctx context.Context, p *config.Project) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return fmt.Errorf("pr shepherd: project identity: %w", err)
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		return fmt.Errorf("pr shepherd: scm: %w", err)
 	}
 	tasks, err := e.d.Store.ListTasks(ctx, store.TaskFilter{
-		Project:  p.Name,
-		Statuses: shepherdStatuses,
-		Limit:    1000,
+		Project:   p.Name,
+		ProjectID: identity.ID,
+		Statuses:  shepherdStatuses,
+		Limit:     1000,
 	})
 	if err != nil {
 		return fmt.Errorf("pr shepherd: list tasks: %w", err)
