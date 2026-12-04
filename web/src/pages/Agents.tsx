@@ -22,7 +22,7 @@ import {
   type AgentEntry,
 } from '../lib/agentChanges';
 import { useAgents, useConfigDocument, useSaveConfigDocument } from '../queries';
-import type { AgentView, ConfigChange } from '../types';
+import type { AgentView, ConfigChange, Harness } from '../types';
 
 type Editing = { mode: 'new' } | { mode: 'edit'; agent: AgentView };
 
@@ -39,6 +39,7 @@ export function Agents() {
 
   const doc = owner ? configDoc.data : undefined;
   const fileAgents: Record<string, AgentEntry> = (doc?.document as { agents?: Record<string, AgentEntry> } | undefined)?.agents ?? {};
+  const fileHarnesses = (doc?.document as { harnesses?: Record<string, Harness> } | undefined)?.harnesses ?? {};
   const routing = fileRouting(doc?.document, doc?.default_routing);
   const apply = (name: string, changes: ConfigChange[]) => {
     if (!doc) return;
@@ -67,6 +68,7 @@ export function Agents() {
     if (!owner) return undefined;
     return {
       busy: !doc || save.isPending,
+      onCheckAgain: () => void agents.refetch(),
       removeNote: ((refs) => (refs.length > 0 ? routeDropNote(refs) : undefined))(routesNaming(agent.name, routing)),
       onEdit: () => setEditing({ mode: 'edit', agent }),
       onRemove: () => apply(agent.name, removeChanges(agent, fileAgents, routing)),
@@ -102,6 +104,7 @@ export function Agents() {
           initial={editing.mode === 'edit' ? editForm(editing.agent) : blankForm()}
           existing={all}
           fileAgents={fileAgents}
+          fileHarnesses={fileHarnesses}
           version={doc.version}
           harnessChoices={doc.harness_choices}
           onDone={() => setEditing(null)}

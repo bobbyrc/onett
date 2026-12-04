@@ -4,12 +4,16 @@
 // clears the old harness's values.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { fireEvent } from '@testing-library/dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HarnessChoices } from '../types';
+import { ConfigApiError } from '../api';
+
+const saveMutate = vi.hoisted(() => vi.fn());
 
 vi.mock('../queries', () => ({
-  useConfig: () => ({ data: { harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' } } } }),
-  useSaveConfigDocument: () => ({ mutate: vi.fn(), isPending: false }),
+  useConfig: () => ({ data: { harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' }, __new__: { type: 'exec' } } } }),
+  useSaveConfigDocument: () => ({ mutate: saveMutate, isPending: false }),
 }));
 
 import { AgentEditor } from './AgentEditor';
@@ -40,13 +44,14 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
+  saveMutate.mockReset();
 });
 
-function mount() {
+function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  const initial = { ...blankForm(), name: 'chief-of-staff', harness: 'claude', model: 'opus', effort: 'high', permissionMode: 'auto' };
+  const initial = { ...blankForm(), name: 'chief-of-staff', harness, model: harness === 'codex' ? 'gpt-6.2-sol' : 'opus', effort: harness === 'codex' ? 'xhigh' : 'high', permissionMode: harness === 'codex' ? 'read-only' : 'auto', ...settings };
   act(() =>
     root!.render(
       <AgentEditor
@@ -54,6 +59,7 @@ function mount() {
         initial={initial}
         existing={[]}
         fileAgents={{}}
+        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' }, __new__: { type: 'exec' } }}
         version="v1"
         harnessChoices={choices}
         onDone={() => {}}
@@ -93,7 +99,7 @@ describe('AgentEditor harness choices', () => {
 
   it("switches to the codex harness's values and clears Claude's", () => {
     mount();
-    pick(control('Harness') as HTMLSelectElement, 'codex');
+    pick(control('Harness') as HTMLSelectElement, 'harness:codex');
     expect(control('Model').value).toBe('');
     expect(control('Effort').value).toBe('');
     expect(optionTexts(control('Effort'))).toEqual(['Harness default', 'Extra high']);
@@ -104,8 +110,140 @@ describe('AgentEditor harness choices', () => {
 
   it('falls back to text fields for a harness that lists nothing', () => {
     mount();
-    pick(control('Harness') as HTMLSelectElement, 'mine');
+    pick(control('Harness') as HTMLSelectElement, 'harness:mine');
     expect(control('Effort').tagName).toBe('INPUT');
     expect(control('Model').hasAttribute('list')).toBe(false);
+  });
+
+  it('saves a new Codex app-server harness and role in one config document request', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    const appServer = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Keep one Codex process per chat'))!.querySelector('input')!;
+    act(() => appServer.click());
+    expect(control('Name').value).toBe('codex-app-server');
+    expect(optionTexts(control('Effort'))).toContain('Extra high');
+
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).toHaveBeenCalledTimes(1);
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toEqual([
+      { op: 'set', path: ['harnesses', 'codex-app-server'], value: { type: 'codex', codex: { full_access: false, app_server: true } } },
+      expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-app-server' }) }),
+    ]);
+  });
+
+  it('restores Codex settings after switching draft type away and back before saving', () => {
+    mount('codex');
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    pick(type, 'codex');
+    expect(control('Permission mode').value).toBe('read-only');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', permission_mode: 'read-only' }) }));
+  });
+
+  it('canceling new harness creation restores the prior harness settings', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    expect(control('Model').value).toBe('');
+    act(() => (host.querySelector('button[type="button"]') as HTMLButtonElement).click());
+    expect((control('Harness') as HTMLSelectElement).value).toBe('harness:claude');
+    expect(control('Model').value).toBe('opus');
+    expect(control('Effort').value).toBe('high');
+    expect(control('Permission mode').value).toBe('auto');
+    expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
+  });
+
+  it('restores prior settings when selecting the original harness from the open draft', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    pick(control('Harness') as HTMLSelectElement, 'harness:claude');
+    expect(control('Model').value).toBe('opus');
+    expect(control('Effort').value).toBe('high');
+    expect(control('Permission mode').value).toBe('auto');
+    expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
+  });
+
+  it('shows a refused harness type beside Runs on while preserving the draft', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const options = saveMutate.mock.calls[0][1];
+    act(() => options.onError(new ConfigApiError(422, 'invalid', [{ path: 'harnesses.codex-2.type', message: 'invalid type' }])));
+    expect(host.querySelector('[aria-label="New harness"]')).not.toBeNull();
+    expect(control('Name').value).toBe('codex-2');
+    const typeField = [...host.querySelectorAll('label.field-control')].find((label) => label.querySelector('.field-label')?.textContent === 'Runs on')!;
+    expect(typeField.textContent).toContain('invalid type');
+  });
+
+  it('checks collisions against the versioned document harnesses, including built-ins', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'codex' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named codex already exists');
+  });
+
+  it('rejects a document harness name missing from the running config snapshot', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'team' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named team already exists');
+  });
+
+  it('keeps an edited harness name when its options change', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'team-codex' } }));
+    const appServer = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Keep one Codex process per chat'))!.querySelector('input')!;
+    act(() => appServer.click());
+    expect(control('Name').value).toBe('team-codex');
+  });
+
+  it('preserves role settings for a same-type new harness and unrelated edits on cancel', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'claude-code');
+    expect(control('Model').value).toBe('opus');
+    expect(control('Effort').value).toBe('high');
+    act(() => fireEvent.change(control('Title'), { target: { value: 'Updated title' } }));
+    act(() => [...host.querySelectorAll('button')].find((button) => button.textContent === 'Cancel new harness')!.click());
+    expect(control('Title').value).toBe('Updated title');
+    expect(control('Model').value).toBe('opus');
+  });
+
+  it('keeps a real __new__ harness distinct from the create action', () => {
+    mount();
+    const select = control('Harness') as HTMLSelectElement;
+    pick(select, 'harness:__new__');
+    expect(select.value).toBe('harness:__new__');
+    expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
+  });
+
+  it('blocks duplicate and invalid harness names before saving', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'codex' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named codex already exists');
+
+    act(() => fireEvent.change(control('Name'), { target: { value: 'Bad_Name' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(host.textContent).toContain('Use lower-case letters, digits and dashes only.');
+    expect(saveMutate).not.toHaveBeenCalled();
   });
 });

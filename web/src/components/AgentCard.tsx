@@ -6,6 +6,7 @@ import { AgentSaveFailure } from './AgentSaveFailure';
 import { agentLabel } from '../lib/agentLabel';
 import { reflowPrompt } from '../lib/reflowPrompt';
 import { Button } from './Button';
+import { Callout } from './Callout';
 
 /** The first lines of a prompt shown before "Show full prompt". */
 const PREVIEW_LINES = 8;
@@ -23,6 +24,7 @@ export interface AgentControls {
   onRemove: () => void;
   onReset: () => void;
   onRestore: () => void;
+  onCheckAgain?: () => void;
 }
 
 /** The badge text: a removed agent says so whatever its origin. */
@@ -88,6 +90,20 @@ export function AgentCard({
       <p className="agent-runs-with muted small">
         {agent.harness} ({agent.harness_type}) · {agent.model || 'harness default model'}
       </p>
+      {!agent.harness_cli_found ? (
+        <Callout tone="info" title="Harness unavailable">
+          <p>
+            {agent.harness_type === 'claude-code'
+              ? 'onett cannot find the claude program on this machine. Install Claude Code, sign in as the user that runs onett, then check again.'
+              : agent.harness_type === 'codex'
+                ? 'onett cannot find the codex program on this machine. Install Codex, run codex login as the user that runs onett, then check again.'
+                : agent.harness_type === 'agy'
+                  ? 'onett cannot find the agy program on this machine. Install Antigravity and sign in as the user that runs onett, then check again.'
+                  : 'onett cannot find the configured program on this machine. Install it and check again.'}
+          </p>
+          {controls?.onCheckAgain ? <Button onClick={controls.onCheckAgain}>Check again</Button> : null}
+        </Callout>
+      ) : null}
       <dl className="kv">
         <dt>Effort</dt>
         <dd>{agent.effort || 'harness default'}</dd>
