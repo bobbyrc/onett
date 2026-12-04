@@ -2518,6 +2518,11 @@ a.board-window:hover .board-name {
   margin: 2px 0 8px;
 }
 
+.config-field-help code {
+  font-size: 12.5px;
+  font-variant-ligatures: none;
+}
+
 .config-field {
   padding: 12px 0;
   border-bottom: 1px solid var(--rule);
