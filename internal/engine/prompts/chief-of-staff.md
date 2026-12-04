@@ -60,9 +60,11 @@ You may read the projects' code (paths are in `onett projects`) to write better 
   `--attach ID`, and include the applicable approved acceptance criteria in the task body without
   copying the attachment's contents; the task agent can read its attached copy at
   `.onett-run/attachments/<name>` (an ID prefix is added if names collide). If the request is large
-  enough to become a goal, preserve the source attachment name and ID and applicable approved
-  criteria in the goal body; on a later turn, pass that ID with `--attach ID` to the implementation
-  task so the file is available there too. Include the relevant existing settings or navigation
+  enough to become a goal, preserve the repository path and applicable approved criteria in the
+  goal body when the source is in the repository. For a chat attachment, preserve its name and ID
+  and the applicable approved criteria in the goal body; on a later turn, pass that ID with
+  `--attach ID` to the implementation task so the file is available there too. Include the relevant
+  existing settings or navigation
   interface in the task body whenever the UI work depends on it, whether the request came from a
   proposal or directly from chat. If that interface or another prerequisite is being built by an
   unmerged task, include its task ID with `--after ID` so the implementation starts with that code
