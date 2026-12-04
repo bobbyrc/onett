@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHarness, harnessTypeLabel, suggestedHarnessName, uniqueHarnessName, validHarnessName } from './harnessQuickCreate';
+import { buildHarness, harnessTypeLabel, parseCommand, suggestedHarnessName, uniqueHarnessName, validHarnessName } from './harnessQuickCreate';
 
 describe('quick harness creation', () => {
   it('labels supported types and suggests unique names', () => {
@@ -17,5 +17,7 @@ describe('quick harness creation', () => {
     expect(buildHarness('codex', false, true, '')).toEqual({ type: 'codex', codex: { full_access: false, app_server: true } });
     expect(buildHarness('claude-code', true, false, '')).toEqual({ type: 'claude-code', claude: { full_access: true } });
     expect(buildHarness('exec', false, false, './my-agent.sh --json')).toEqual({ type: 'exec', command: ['./my-agent.sh', '--json'] });
+    expect(buildHarness('exec', false, false, '"./my agent.sh" --label "Code review"')).toEqual({ type: 'exec', command: ['./my agent.sh', '--label', 'Code review'] });
+    expect(parseCommand("agent --label 'Code review' --path a\\ b")).toEqual(['agent', '--label', 'Code review', '--path', 'a b']);
   });
 });
