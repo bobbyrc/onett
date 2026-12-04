@@ -352,13 +352,15 @@ the run, because a restarted daemon reads them to recover output.
 **Reattaching after a restart.** At shutdown the daemon lets go of a task run's agent instead of
 killing it (`Detacher`), and leaves the run and its task `running`. The run stores what a new
 daemon needs: `stream_offset` (where in the shim's log to read next, saved after every flush of
-the run log, so a line is never skipped and a hard stop repeats at most one batch), `last_output_at`,
+the run log, so a line is never skipped and a hard stop repeats at most one batch),
+`last_output_at`, `last_activity_at` (the watchdog baseline, which ignores synthetic silence notices),
 `deadline_at` (started + `run_timeout`, absolute) and the workspace's `start_sha` and `remote_sha`.
 On start, `recover` looks at each run still `running`: if its shim is alive (`status.json`, then a
 dial) it replays the agent's output through the harness's parser, drops the events before the
 stored offset, and supervises the run again with the stall clock seeded from the stored
-`last_output_at` and the timeout from `deadline_at`. Cancel, stall and timeout reach the agent
-through the shim's `signal`. The run then finishes through the same code as any other
+`last_activity_at` (or `last_output_at` for older rows) and the timeout from `deadline_at`.
+Cancel, stall and timeout reach the agent through the shim's `signal`. The run then finishes through
+the same code as any other
 (`settleTask`); setup owed after the agent (`setup_owed` on the run) and the owner messages the run
 claimed (found by their run id) are restored first. If the shim is gone (reboot, shim crash), the
 run ends `interrupted`, not `failed`, and its task is re-queued with the attempt given back, so

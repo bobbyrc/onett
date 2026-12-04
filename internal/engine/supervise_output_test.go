@@ -31,9 +31,19 @@ func TestSuperviseSyntheticSilenceDoesNotAdvanceLastOutputAt(t *testing.T) {
 		}
 		run = runs[0]
 		lines, err := env.e.d.Store.ListRunLogs(context.Background(), run.ID, 0, 10)
-		return err == nil && len(lines) > 0
+		return err == nil && len(lines) > 0 && lines[len(lines)-1].Text == "No output for 2m" && !run.LastActivityAt.IsZero()
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Equal(t, run.StartedAt, run.LastOutputAt)
+	require.Equal(t, run.LastActivityAt, watchdogBaseline(run, true, run.LastActivityAt.Add(time.Minute)))
+}
+
+func TestWatchdogBaselineSurvivesReattachAfterSyntheticOutput(t *testing.T) {
+	started := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	supervised := started.Add(30 * time.Minute)
+	run := domain.Run{StartedAt: started, LastOutputAt: started, LastActivityAt: supervised}
+
+	require.Equal(t, supervised, watchdogBaseline(run, true, supervised.Add(time.Hour)))
+	require.Equal(t, supervised, watchdogBaseline(run, false, supervised))
 }
 
 func TestSuperviseRealOutputAdvancesLastOutputAt(t *testing.T) {

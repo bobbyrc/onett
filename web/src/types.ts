@@ -188,6 +188,7 @@ export interface Run {
   started_at: string;
   ended_at?: string;
   last_output_at: string;
+  last_activity_at?: string;
   exit_code: number;
   cost_usd: number;
   cost_estimated?: boolean;

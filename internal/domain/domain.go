@@ -179,6 +179,7 @@ type Run struct {
 	StartedAt      time.Time  `json:"started_at"`
 	EndedAt        *time.Time `json:"ended_at,omitempty"`
 	LastOutputAt   time.Time  `json:"last_output_at"`
+	LastActivityAt time.Time  `json:"last_activity_at,omitempty"`
 	ExitCode       int        `json:"exit_code"`
 	CostUSD        float64    `json:"cost_usd"`
 	// CostEstimated: CostUSD was computed from tokens and the configured price, not reported.
