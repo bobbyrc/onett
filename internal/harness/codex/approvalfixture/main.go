@@ -26,6 +26,7 @@ type fixture struct {
 	out           io.Writer
 	dir           string
 	requestID     json.RawMessage
+	requestSent   bool
 	replyCount    int
 	markerMade    bool
 	transcriptErr error
@@ -124,6 +125,7 @@ func (f *fixture) sendApproval() {
 	}
 	_ = json.Unmarshal(requestRaw, &envelope)
 	f.requestID = envelope.ID
+	f.requestSent = true
 	f.appendTranscript(requestRaw)
 	f.sendRaw(requestRaw)
 }
@@ -135,12 +137,13 @@ func (f *fixture) recordResponse(line []byte) {
 			Decision string `json:"decision"`
 		} `json:"result"`
 	}
-	if json.Unmarshal(line, &response) != nil || string(response.ID) != string(f.requestID) {
+	if json.Unmarshal(line, &response) != nil || !f.requestSent || len(response.ID) == 0 || string(response.ID) != string(f.requestID) {
 		return
 	}
 	f.replyCount++
 	f.appendTranscript(line)
-	if response.Result.Decision == "accept" && f.now < f.expiresAt && f.replyCount == 1 {
+	accepted := response.Result.Decision == "accept" && f.now < f.expiresAt && f.replyCount == 1
+	if accepted {
 		file, err := os.OpenFile(filepath.Join(f.dir, "accepted.marker"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err == nil {
 			_, _ = file.WriteString("accepted\n")
@@ -149,16 +152,16 @@ func (f *fixture) recordResponse(line []byte) {
 		}
 	}
 	if f.replyCount == 1 {
-		f.completeTurn(response.Result.Decision)
+		f.completeTurn(accepted)
 	}
 }
 
-func (f *fixture) completeTurn(decision string) {
+func (f *fixture) completeTurn(accepted bool) {
 	f.send(map[string]any{"method": "serverRequest/resolved", "params": map[string]any{
-		"threadId": f.threadID, "requestId": requestID,
+		"threadId": f.threadID, "requestId": json.RawMessage(requestID),
 	}})
 	status := "declined"
-	if decision == "accept" {
+	if accepted {
 		status = "completed"
 	}
 	f.send(map[string]any{"method": "item/completed", "params": map[string]any{

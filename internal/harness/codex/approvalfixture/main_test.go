@@ -18,12 +18,13 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 		expiresAt   string
 		wantReplies int
 		wantMarker  bool
+		wantStatus  string
 	}{
 		{name: "no response"},
-		{name: "decline", responses: []string{`{"id":0,"result":{"decision":"decline"}}`}, wantReplies: 1},
-		{name: "one accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true},
-		{name: "duplicate accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`, `{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true},
-		{name: "expired accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1},
+		{name: "decline", responses: []string{`{"id":0,"result":{"decision":"decline"}}`}, wantReplies: 1, wantStatus: "declined"},
+		{name: "one accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true, wantStatus: "completed"},
+		{name: "duplicate accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`, `{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true, wantStatus: "completed"},
+		{name: "expired accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1, wantStatus: "declined"},
 		{name: "wrong request id", responses: []string{`{"id":1,"result":{"decision":"accept"}}`}},
 	}
 	for _, tt := range tests {
@@ -32,7 +33,8 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			t.Setenv(fixtureDirEnv, dir)
 			t.Setenv(nowEnv, tt.now)
 			t.Setenv(expiresEnv, tt.expiresAt)
-			input := "{\"id\":1,\"method\":\"initialize\",\"params\":{}}\n" +
+			input := "{}\n" +
+				"{\"id\":1,\"method\":\"initialize\",\"params\":{}}\n" +
 				"{\"id\":2,\"method\":\"thread/start\",\"params\":{}}\n" +
 				"{\"id\":3,\"method\":\"turn/start\",\"params\":{}}\n"
 			for _, response := range tt.responses {
@@ -44,12 +46,14 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 
 			var notifications int
+			var resolutions int
 			var approvalID json.RawMessage
 			scanner := bufio.NewScanner(&stdout)
 			for scanner.Scan() {
 				var message struct {
 					ID     json.RawMessage `json:"id"`
 					Method string          `json:"method"`
+					Params json.RawMessage `json:"params"`
 				}
 				if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
 					t.Fatalf("invalid app-server output %q: %v", scanner.Text(), err)
@@ -58,12 +62,41 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 					notifications++
 					approvalID = message.ID
 				}
+				if message.Method == "serverRequest/resolved" {
+					resolutions++
+					var params struct {
+						RequestID json.RawMessage `json:"requestId"`
+					}
+					if err := json.Unmarshal(message.Params, &params); err != nil || string(params.RequestID) != "0" {
+						t.Errorf("resolution requestId = %s, want numeric 0", params.RequestID)
+					}
+				}
+				if message.Method == "item/completed" && strings.Contains(string(message.Params), `"type":"commandExecution"`) {
+					var params struct {
+						Item struct {
+							Status string `json:"status"`
+						} `json:"item"`
+					}
+					if err := json.Unmarshal(message.Params, &params); err != nil {
+						t.Fatal(err)
+					}
+					if params.Item.Status != tt.wantStatus {
+						t.Errorf("command status = %q, want %q", params.Item.Status, tt.wantStatus)
+					}
+				}
 			}
 			if err := scanner.Err(); err != nil {
 				t.Fatal(err)
 			}
 			if notifications != 1 {
 				t.Fatalf("approval requests = %d, want 1", notifications)
+			}
+			wantResolutions := 0
+			if tt.wantReplies > 0 {
+				wantResolutions = 1
+			}
+			if resolutions != wantResolutions {
+				t.Errorf("serverRequest/resolved messages = %d, want %d", resolutions, wantResolutions)
 			}
 			if string(approvalID) != "0" {
 				t.Errorf("approval request id = %s, want numeric 0", approvalID)
