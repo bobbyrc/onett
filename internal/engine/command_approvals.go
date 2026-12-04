@@ -302,7 +302,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	}
 	// Use an absolute deadline so scheduling between the expiry check and timer
 	// creation cannot extend the reply capability past expires_at.
-	writeDeadline, live := commandReplyWriteDeadline(*claimed.ExpiresAt, e.d.Now(), time.Now())
+	writeDeadline, live := commandReplyWriteDeadline(*claimed.ExpiresAt, time.Now())
 	if !live {
 		settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer settleCancel()
@@ -349,13 +349,12 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	return settled, nil
 }
 
-func commandReplyWriteDeadline(expiresAt, appNow, realNow time.Time) (time.Time, bool) {
-	remaining := expiresAt.Sub(appNow)
-	deadline := realNow.Add(remaining)
-	if cap := realNow.Add(2 * time.Second); cap.Before(deadline) {
+func commandReplyWriteDeadline(expiresAt, now time.Time) (time.Time, bool) {
+	deadline := expiresAt
+	if cap := now.Add(2 * time.Second); cap.Before(deadline) {
 		deadline = cap
 	}
-	return deadline, remaining > 0
+	return deadline, now.Before(expiresAt)
 }
 
 // InvalidateCommandApproval closes a request when its owning turn or process stops.

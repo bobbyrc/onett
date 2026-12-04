@@ -91,19 +91,18 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 func TestCommandApprovalReplyDeadlineIsAbsoluteAndCapped(t *testing.T) {
 	now := time.Now()
 	expires := now.Add(1500 * time.Millisecond)
-	realNow := time.Now()
-	deadline, live := commandReplyWriteDeadline(expires, now, realNow)
-	if !live || !deadline.Equal(realNow.Add(1500*time.Millisecond)) {
-		t.Fatalf("deadline = %v, live %v; want %v, true", deadline, live, realNow.Add(1500*time.Millisecond))
+	deadline, live := commandReplyWriteDeadline(expires, now)
+	if !live || !deadline.Equal(expires) {
+		t.Fatalf("deadline = %v, live %v; want persisted expiry %v, true", deadline, live, expires)
 	}
 
-	deadline, live = commandReplyWriteDeadline(now.Add(-time.Nanosecond), now, realNow)
+	deadline, live = commandReplyWriteDeadline(now.Add(-time.Nanosecond), now)
 	if live {
 		t.Fatal("expired request remained eligible for a reply")
 	}
-	deadline, live = commandReplyWriteDeadline(now.Add(10*time.Second), now, realNow)
-	if !live || !deadline.Equal(realNow.Add(2*time.Second)) {
-		t.Fatalf("capped deadline = %v, live %v; want %v, true", deadline, live, realNow.Add(2*time.Second))
+	deadline, live = commandReplyWriteDeadline(now.Add(10*time.Second), now)
+	if !live || !deadline.Equal(now.Add(2*time.Second)) {
+		t.Fatalf("capped deadline = %v, live %v; want %v, true", deadline, live, now.Add(2*time.Second))
 	}
 }
 
