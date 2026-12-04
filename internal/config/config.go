@@ -99,9 +99,10 @@ type Limits struct {
 	StallTimeout      Duration `yaml:"stall_timeout" json:"stall_timeout"`               // default 15m
 	RunTimeout        Duration `yaml:"run_timeout" json:"run_timeout"`                   // default 2h
 	MaxAttempts       int      `yaml:"max_attempts" json:"max_attempts"`                 // default 3
-	// Once today's metered agent cost reaches this amount, onett stops starting new task runs,
-	// automatic goal turns and trigger runs. Work already running can spend more. Chat with the chief
-	// of staff can still start, but its metered cost counts toward the threshold. 0 means no limit.
+	// Once today's metered agent cost reaches this amount, onett stops starting new task runs and
+	// pauses automatic goal turns and trigger runs. Work already running can spend past this amount.
+	// Chat with the chief of staff can still start, and its metered cost counts toward the amount
+	// that pauses new automatic work. 0 means no limit.
 	// Flat-rate subscription runs do not count. Codex runs count only when prices are set for that
 	// harness.
 	//

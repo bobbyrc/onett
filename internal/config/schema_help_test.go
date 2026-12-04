@@ -47,7 +47,7 @@ func TestSchemaHelpExamplesMatchConfigBehavior(t *testing.T) {
 		contains []string
 	}{
 		{[]string{"limits", "run_shim"}, []string{"pick up the run when it comes back", "Turn this off"}},
-		{[]string{"limits", "daily_budget_usd"}, []string{"automatic goal turns and trigger runs", "Work already running can spend more", "Chat with the chief of staff can still start", "its metered cost counts toward the threshold", "Flat-rate subscription runs do not count"}},
+		{[]string{"limits", "daily_budget_usd"}, []string{"automatic goal turns and trigger runs", "Work already running can spend past this amount", "Chat with the chief of staff can still start", "its metered cost counts toward the amount", "pauses new automatic work", "Flat-rate subscription runs do not count"}},
 		{[]string{"harnesses", "*", "billing"}, []string{"metered", "subscription", "Change this if runs are counted incorrectly"}},
 		{[]string{"harnesses", "*", "isolate"}, []string{"Claude Code", "app-server option", "plugins and connectors can still load"}},
 		{[]string{"harnesses", "*", "codex", "app_server"}, []string{"one Codex process available across chat turns", "If this Codex version is not supported"}},

@@ -49,7 +49,7 @@ func TestSchemaHelpIsOneParagraph(t *testing.T) {
 	assert.Equal(t, "float", daily.Type)
 	assert.NotContains(t, daily.Help, "\n")
 	assert.Contains(t, daily.Help, "Chat with the chief of staff can still start")
-	assert.Contains(t, daily.Help, "its metered cost counts toward the threshold")
+	assert.Contains(t, daily.Help, "its metered cost counts toward the amount that pauses new automatic work")
 }
 
 func TestSchemaHasNoInternalFieldsAndValidTypes(t *testing.T) {
