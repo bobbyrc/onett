@@ -1,0 +1,40 @@
+.deploy-outcome {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.deploy-outcome p {
+  margin: 0;
+}
+
+.deploy-destinations {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+@media (max-width: 759px) {
+  .table td:has(.deploy-outcome) {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: start;
+    justify-content: initial;
+  }
+
+  .table td:has(.deploy-outcome)::before {
+    content: attr(data-label);
+  }
+
+  .deploy-outcome {
+    min-width: 0;
+  }
+
+  .deploy-destinations {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
