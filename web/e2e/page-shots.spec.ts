@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -137,7 +137,7 @@ async function install(page: Page, variant: Variant) {
     const url = new URL(req.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
     if (req.method() !== 'GET') return route.fallback();
-    if (variant === 'overviewDown' && path !== '/auth/state') return route.abort('connectionrefused');
+    if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
     // The Overview lists stay pending for good; the page is shot while it waits.
     if (variant === 'overviewLoading' && /^\/(projects|problems|approvals|stats|control)(\/|$)/.test(path)) return new Promise<void>(() => {});
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
@@ -204,6 +204,9 @@ const SCENES: Scene[] = [
   { route: '/', variant: 'overviewDown', name: 'overview_down' },
   { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
   { route: '/tasks', variant: 'emptyTasks', name: 'tasks_empty' },
+  // Tasks pages while onett does not answer: the first-load lines, not the raw "Failed to fetch".
+  { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },
+  { route: `/tasks/${d.IDS.task}`, variant: 'tasksDown', name: 'task_down' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
   // second tab and the dialog.
