@@ -2021,6 +2021,25 @@ a.board-window:hover .board-name {
   flex: 1 1 200px;
 }
 
+.harness-quick-create {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+
+.harness-quick-create h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.harness-quick-create p {
+  margin: 0;
+}
+
 @media (max-width: 720px) {
   .agent-compare {
     grid-template-columns: minmax(0, 1fr);

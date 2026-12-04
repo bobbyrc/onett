@@ -781,14 +781,18 @@ the customised one (stacked on a phone). Enabled agents come first; removed ones
 before Remove which routes go with it and which agent each kind then uses; Remove drops those routes
 in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
 "New agent", which opens a sheet with name (refused when taken), description, harness (the
-configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
+configured harnesses, labelled by type, plus **New harness…**), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
 `builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
 words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
 box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
 other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
 a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
 harness of another type clears the three, since the old harness's values mean nothing to the new
-one (Codex has no `opus`). "Start from" copies another agent's settings
+one (Codex has no `opus`). **New harness…** opens a form for Claude Code, Codex, Antigravity or a
+command you supply. It shows only that type's options; a Codex harness can enable app server and
+full access. Its editable name is unique by default, and the form saves the harness and role in one
+config change. Cancel restores the prior harness selection. A card whose CLI is missing says which
+program onett could not find and offers **Check again**. "Start from" copies another agent's settings
 into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
 switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
 for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,

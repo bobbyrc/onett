@@ -4,12 +4,16 @@
 // clears the old harness's values.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { fireEvent } from '@testing-library/dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { HarnessChoices } from '../types';
+import { ConfigApiError } from '../api';
+
+const saveMutate = vi.hoisted(() => vi.fn());
 
 vi.mock('../queries', () => ({
   useConfig: () => ({ data: { harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' } } } }),
-  useSaveConfigDocument: () => ({ mutate: vi.fn(), isPending: false }),
+  useSaveConfigDocument: () => ({ mutate: saveMutate, isPending: false }),
 }));
 
 import { AgentEditor } from './AgentEditor';
@@ -40,6 +44,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   host?.remove();
+  saveMutate.mockReset();
 });
 
 function mount() {
@@ -107,5 +112,68 @@ describe('AgentEditor harness choices', () => {
     pick(control('Harness') as HTMLSelectElement, 'mine');
     expect(control('Effort').tagName).toBe('INPUT');
     expect(control('Model').hasAttribute('list')).toBe(false);
+  });
+
+  it('saves a new Codex app-server harness and role in one config document request', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    const appServer = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Keep one Codex process per chat'))!.querySelector('input')!;
+    act(() => appServer.click());
+    expect(control('Name').value).toBe('codex-app-server');
+    expect(optionTexts(control('Effort'))).toContain('Extra high');
+
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).toHaveBeenCalledTimes(1);
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toEqual([
+      { op: 'set', path: ['harnesses', 'codex-app-server'], value: { type: 'codex', codex: { full_access: false, app_server: true } } },
+      expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-app-server' }) }),
+    ]);
+  });
+
+  it('canceling new harness creation restores the previous harness', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    act(() => (host.querySelector('button[type="button"]') as HTMLButtonElement).click());
+    expect((control('Harness') as HTMLSelectElement).value).toBe('claude');
+    expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
+  });
+
+  it('keeps the harness draft open when the combined save is refused', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const options = saveMutate.mock.calls[0][1];
+    act(() => options.onError(new ConfigApiError(422, 'invalid', [{ path: 'harnesses.codex-2.type', message: 'invalid type' }])));
+    expect(host.querySelector('[aria-label="New harness"]')).not.toBeNull();
+    expect(control('Name').value).toBe('codex-2');
+    expect(host.textContent).toContain('harnesses.codex-2.type');
+  });
+
+  it('keeps an edited harness name when its options change', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'team-codex' } }));
+    const appServer = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Keep one Codex process per chat'))!.querySelector('input')!;
+    act(() => appServer.click());
+    expect(control('Name').value).toBe('team-codex');
+  });
+
+  it('blocks duplicate and invalid harness names before saving', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'codex' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named codex already exists');
+
+    act(() => fireEvent.change(control('Name'), { target: { value: 'Bad_Name' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(host.textContent).toContain('Use lower-case letters, digits and dashes only.');
+    expect(saveMutate).not.toHaveBeenCalled();
   });
 });
