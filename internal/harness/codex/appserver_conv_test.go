@@ -301,12 +301,15 @@ func TestAppServerFallsBackToExec(t *testing.T) {
 	}
 }
 
-func TestAppServerOneShotRunsStayOnExec(t *testing.T) {
-	r := execFallbackRunner(t, "0.172.0", nil)
+func TestAppServerOneShotRunsStayOnExecWhenTheFlagIsOff(t *testing.T) {
+	r := execFallbackRunner(t, "0.172.0", func(c *harness.Config) { c.AppServer = false })
 	sess, err := r.Start(context.Background(), harness.Spec{RunID: "one-shot", Workdir: t.TempDir(), Prompt: "hi"})
 	require.NoError(t, err)
-	res, _ := finish(t, sess)
+	res, evs := finish(t, sess)
 	assert.Equal(t, "OK", res.FinalText)
+	for _, ev := range evs {
+		assert.NotContains(t, ev.Text, "using codex exec", "a flag that is off needs no notice")
+	}
 }
 
 // Behind the run shim: onett letting go of the process, as at a restart, and the next turn

@@ -213,7 +213,9 @@ func StartConvTurn(ctx context.Context, spec Spec, cs ConvStart) (Session, error
 					convs.remove(spec.ConversationID, c)
 					continue
 				}
-				if len(pre) > 0 && cs.RunDir != "" {
+				// Also when Retune sent nothing (Codex retunes in place): the file must say what the
+				// process runs now, or a restarted onett would retune it again.
+				if cs.RunDir != "" {
 					_ = os.WriteFile(cs.RunDir+"/"+convLiveFile, []byte(cs.Live), 0o600)
 				}
 				return t.watch(ctx), nil

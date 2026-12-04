@@ -13,6 +13,10 @@
 //	wrongid  the server's active turn id differs from the one it announced, so a steer is refused
 //	         with "expected active turn id"
 //
+//	[approve] the server asks to run a command (item/commandExecution/requestApproval) and ends the
+//	          turn with "approval: <decision>" once it is answered
+//	[hold]   the turn stays open until the file named by HoldFileEnv exists, then ends at once
+//
 // Any other prompt ends at once. A turn's final text reports what the process saw:
 // "pid=<pid> turn=<n> thread=<id> prompt=<text> model=<m> effort=<e> sandbox=<policy json>".
 // If PidFileEnv names a file, a slow turn also starts a `sleep` child and writes its pid there,
@@ -29,6 +33,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // EnvVar is set to "1" in the harness's environment to make a test binary act as the fake.
@@ -36,6 +41,9 @@ const EnvVar = "ONETT_CODEX_TEST_APPSERVER"
 
 // PidFileEnv names the file the slow turn writes its child's pid to.
 const PidFileEnv = "ONETT_CODEX_TEST_APPSERVER_PIDFILE"
+
+// HoldFileEnv names the file whose existence ends a "hold" turn.
+const HoldFileEnv = "ONETT_CODEX_TEST_APPSERVER_HOLDFILE"
 
 // Version is what `--version` prints, so the version guard passes.
 const Version = "codex-cli 0.172.0"
@@ -69,7 +77,7 @@ type server struct {
 	active string // the turn the server will accept a steer for, "" when none
 	// announced is the turn id the client was told; held is how the current turn is waiting.
 	announced string
-	hold      string // "", "slow", "race" or "wrongid"
+	hold      string // "", "slow", "race", "wrongid" or "approve"
 	prompt    string
 }
 
@@ -100,8 +108,12 @@ func (s *server) notify(method string, params any) {
 
 func (s *server) handle(line []byte) {
 	var r request
-	if json.Unmarshal(line, &r) != nil || r.Method == "" {
-		return // a response or noise: the fake sends no requests
+	if json.Unmarshal(line, &r) != nil {
+		return
+	}
+	if r.Method == "" {
+		s.answered(line)
+		return
 	}
 	switch r.Method {
 	case "initialize":
@@ -151,6 +163,14 @@ func (s *server) turnStart(r request) {
 	case strings.Contains(prompt, "slow"):
 		s.hold = "slow"
 		s.spawnChild()
+	case strings.Contains(prompt, "[approve]"):
+		s.hold = "approve"
+		s.send(map[string]any{"id": 900, "method": "item/commandExecution/requestApproval", "params": map[string]any{
+			"threadId": s.thread, "turnId": id, "itemId": "cmd-1", "command": "rm -rf /tmp/scratch", "cwd": "/work",
+		}})
+	case strings.Contains(prompt, "[hold]"):
+		s.hold = "hold"
+		go s.waitForHoldFile(final)
 	case strings.Contains(prompt, "race"):
 		s.hold = "race"
 		s.active = "" // the server's turn is over; the client has not been told
@@ -184,6 +204,32 @@ func (s *server) turnSteer(r request) {
 			text = p.Input[0].Text
 		}
 		s.finish("steered: " + text)
+	}
+}
+
+// answered handles the client's answer to the fake's one server request.
+func (s *server) answered(line []byte) {
+	var resp struct {
+		ID     json.RawMessage `json:"id"`
+		Result struct {
+			Decision string `json:"decision"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(line, &resp) != nil || string(resp.ID) != "900" || s.hold != "approve" {
+		return
+	}
+	s.finish("approval: " + resp.Result.Decision)
+}
+
+// waitForHoldFile ends a held turn when the test creates the hold file.
+func (s *server) waitForHoldFile(final string) {
+	path := os.Getenv(HoldFileEnv)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			s.finish(final)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }
 

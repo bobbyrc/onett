@@ -272,6 +272,21 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `e2e-results/screenshots/${vp.name}/chat-composer-attachments.png` });
     });
 
+    // The chip under the turn that created a goal carries a long title and two links: it wraps
+    // inside the screen and the page gets no wider.
+    test('chat: a goal chip with a long title wraps without overflow', async ({ page }) => {
+      await open(page, `/chat/${CONV_ID}`);
+      const chip = page.locator('.tr-chip', { hasText: 'Goal:' });
+      await expect(chip).toBeVisible();
+      await expect(chip.getByRole('link', { name: 'open goal' })).toBeVisible();
+      await expect(chip.getByRole('link', { name: 'conversation' })).toBeVisible();
+      const vw = page.viewportSize()!.width;
+      const box = (await chip.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(vw);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
+    });
+
     // A long title in a stacked card must wrap whole (or end in an ellipsis), never be cut mid-word
     // by the cell: every title line sits inside its cell and the cell hides no overflow.
     test('stacked cards wrap long titles instead of clipping them', async ({ page }) => {

@@ -61,11 +61,21 @@ type runner struct {
 }
 
 // Start runs one codex exec session, or resumes one. The prompt is written to stdin. A chat
-// conversation turn runs on a long-lived `codex app-server` instead when codex.app_server is on
-// and the install can take it (useAppServer); otherwise it takes this exec path unchanged.
+// conversation turn runs on a long-lived `codex app-server` instead, and any other run on a
+// one-turn app-server process, when codex.app_server is on and the install can take it
+// (useAppServer); otherwise it takes this exec path unchanged.
 func (r *runner) Start(ctx context.Context, spec harness.Spec) (harness.Session, error) {
-	if spec.ConversationID != "" && spec.KeepAlive > 0 && r.cfg.AppServer {
+	conv := spec.ConversationID != "" && spec.KeepAlive > 0
+	oneShot := spec.ConversationID == ""
+	if (conv || oneShot) && r.cfg.AppServer {
 		use, why := r.useAppServer(ctx, spec)
+		if use && oneShot && len(spec.Images) > 0 {
+			// The app-server client sends text only; exec carries the images.
+			use, why = false, "images are attached, which a codex app-server run does not carry; using codex exec"
+		}
+		if use && oneShot {
+			return r.startAppServerRun(ctx, spec)
+		}
 		if use {
 			return r.startAppServerTurn(ctx, spec)
 		}
@@ -91,6 +101,9 @@ func (r *runner) startExec(ctx context.Context, spec harness.Spec) (harness.Sess
 
 // Reattach resumes the session that Start began for spec, if its shim is still running.
 func (r *runner) Reattach(ctx context.Context, spec harness.Spec, from int64) (harness.Session, error) {
+	if r.isAppServerRun(spec) {
+		return r.reattachAppServerRun(ctx, spec, from)
+	}
 	ps, proc := r.procSpec(spec)
 	p, err := harness.ReattachProcess(ctx, ps, from)
 	if err != nil {
@@ -102,6 +115,9 @@ func (r *runner) Reattach(ctx context.Context, spec harness.Spec, from int64) (h
 
 // ReplayLog returns the output a dead shim's log holds from offset from on.
 func (r *runner) ReplayLog(spec harness.Spec, from int64) ([]harness.Event, error) {
+	if r.isAppServerRun(spec) {
+		return r.replayAppServerRun(spec, from)
+	}
 	ps, _ := r.procSpec(spec)
 	return harness.ReplayProcessLog(ps, from)
 }

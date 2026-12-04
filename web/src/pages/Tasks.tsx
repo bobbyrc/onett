@@ -19,6 +19,7 @@ import { cx, safeHref } from '../lib/format';
 import { groupTasks, queueLabel } from '../lib/taskGroups';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
+import { taskWhy } from '../lib/taskWhy';
 
 /** The statuses shown by default: everything the factory is still moving. */
 const ACTIVE = ['queued', 'running', 'review', 'awaiting_approval', 'merged', 'deploying', 'blocked'];
@@ -50,6 +51,7 @@ function makeColumns(paused: string[]): Column<Task>[] {
       wide: true,
       cell: (t) => {
         const source = taskSourceLabel(t);
+        const why = taskWhy(t);
         return (
           <div className="cell-stack">
             <Link to={`/tasks/${t.id}`}>{t.title}</Link>
@@ -57,6 +59,11 @@ function makeColumns(paused: string[]): Column<Task>[] {
               <span className="tag">{t.kind}</span> {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
               {source.ref ? ` · ${source.ref}` : ''}
             </div>
+            {why ? (
+              <div className="task-why" title={why}>
+                {why}
+              </div>
+            ) : null}
           </div>
         );
       },

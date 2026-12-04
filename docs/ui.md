@@ -481,7 +481,14 @@ divider ("New session") where a retry started a new session; a run with no recor
 labelled "Task (prompt not recorded)". A run that did not succeed ends with a "turn stopped" note
 (below), because a stalled or denied run has no last words of its own. Lines of the live run arrive as `run.log` events, so tool
 rows appear as they happen. When an orchestrator turn created tasks, a chip under that turn shows
-each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links.
+each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links. A turn
+that created a goal gets a goal chip beside them: the lamp, "Goal: {title}", the status word, and
+"open goal" (`/goals/:id`) and "conversation" (`/chat/:conversation_id`) links. It matches the goal's
+`created_by_run` to the turn's run. Active is a green lamp that does not blink, paused a grey one,
+blocked red and done the grey of finished work. A goal's own thread adds "goal {title}" to its
+header sub line, linked to the goal (on a phone, the second row ends in "goal ›"). The divider for a
+turn the daemon started names its source: "Goal check-in", "Heartbeat check" (the operations
+conversation), "Trigger fired", or "Automatic follow-up: tasks finished" for an ordinary chat.
 
 While a run is live a line shows "Working · 3m 41s · output 2s ago" with a link to the run and a
 **Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has
@@ -556,10 +563,14 @@ button. `goal.updated` events refresh both.
 **Tasks** (`/tasks`) — filter bar: project select, status chips (multi-select; default
 "active" = queued, running, review, awaiting_approval, merged, deploying, blocked), kind
 select, an Order select (Pickup order, the default, or Newest created), text search (client-side
-over title). In pickup order the table is split into sections: Running now (oldest start first);
-In review, CI or deploy; Queued, in the order they will start, each with its place beside the
+over title). In pickup order the table is split into sections: Needs you (N), first, with blocked
+tasks and then tasks awaiting approval, each in the server's order; Running now (oldest start
+first); In review, CI or deploy (review, merged and deploying); Queued, in the order they will start, each with its place beside the
 status ("#1 next", "#2", plus "#N in project" when the project's own count differs); Waiting on
-other tasks (says what for); Blocked; and Finished, collapsed. "New task" opens a modal: project, kind,
+other tasks (says what for); and Finished, collapsed. A blocked or awaiting-approval row, in any
+order, has a line under the kind and source saying why: the blocked cause, else the first line
+of the blocked reason ("No reason was recorded." when there is neither), or "Waiting for your
+merge approval." It is one line with an ellipsis on a desktop and two at most on a phone. "New task" opens a modal: project, kind,
 title, body (textarea, Markdown), role (optional; lists agents), priority (number). Table
 columns: status, title (with kind tag and source muted under it), project, role, risk, PR
 (#123 link), attempts (`1/3`), updated.
