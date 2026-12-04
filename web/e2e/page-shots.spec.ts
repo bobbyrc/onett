@@ -305,7 +305,8 @@ for (const vp of VIEWPORTS) {
             await expect(page.getByText('Discord channel', { exact: true })).toBeVisible();
             await expect(page.getByText('ntfy notifier', { exact: true })).toBeVisible();
             await expect(page.getByText('Log notifier', { exact: true })).toBeVisible();
-            await expect(page.getByRole('button', { name: 'Add channel', exact: true })).toHaveCount(3);
+            await expect(page.getByRole('button', { name: 'Add channel', exact: true })).toHaveCount(1);
+            await expect(page.getByRole('button', { name: 'Add allowed user id', exact: true })).toHaveCount(2);
             await expect(page.getByRole('button', { name: 'Add notifier', exact: true })).toHaveCount(1);
             await expect(page.locator('input[type="password"]')).toHaveCount(0);
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);

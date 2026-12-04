@@ -603,7 +603,11 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
   const items = Array.isArray(value) ? value : [];
   const item: SchemaNode = node.item ?? { key: node.key, type: 'any' };
   const singular = singularize(node.key).replace(/_/g, ' ');
-  const entryKind = path[0] === 'channels' ? 'channel' : path[0] === 'notify' ? 'notifier' : singular;
+  const entryKind = path.length === 1 && path[0] === 'channels'
+    ? 'channel'
+    : path.length === 1 && path[0] === 'notify'
+      ? 'notifier'
+      : singular;
   const scalar = isScalarType(item.type);
 
   const add = () => {
