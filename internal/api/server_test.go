@@ -56,7 +56,8 @@ type fakeCtl struct {
 	chatAtts      []string
 	reloadCalls   int
 	// projectPaused maps a project to its runtime pause owner ("owner") when set.
-	projectPaused map[string]string
+	projectPaused   map[string]string
+	hiddenApprovals map[string]bool
 }
 
 func (f *fakeCtl) note(name string) error {
@@ -106,6 +107,14 @@ func (f *fakeCtl) DecideApproval(_ context.Context, id string, approve bool, not
 		status = domain.ApprovalApproved
 	}
 	return domain.Approval{ID: id, Status: status, Note: note}, nil
+}
+
+func (f *fakeCtl) DecideCommandApproval(_ context.Context, id, decision, actor string) (domain.Approval, error) {
+	return domain.Approval{ID: id, Kind: "command", Status: domain.ApprovalApproved, DecidedBy: actor}, nil
+}
+
+func (f *fakeCtl) CommandApprovalVisible(approval domain.Approval) bool {
+	return !f.hiddenApprovals[approval.ID]
 }
 
 func (f *fakeCtl) Loops(context.Context) []LoopView {
