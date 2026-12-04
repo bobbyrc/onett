@@ -18,7 +18,7 @@ const (
 	fixtureDirEnv = "ONETT_APPROVAL_FIXTURE_DIR"
 	nowEnv        = "ONETT_APPROVAL_FIXTURE_NOW_UNIX"
 	expiresEnv    = "ONETT_APPROVAL_FIXTURE_EXPIRES_AT_UNIX"
-	requestID     = "approval-fixture-1"
+	requestID     = "0"
 	version       = "codex-cli 0.172.0"
 )
 
@@ -111,7 +111,7 @@ func (f *fixture) serve(in io.Reader) {
 
 func (f *fixture) sendApproval() {
 	request := map[string]any{
-		"id": requestID, "method": "item/commandExecution/requestApproval",
+		"id": json.RawMessage(requestID), "method": "item/commandExecution/requestApproval",
 		"params": map[string]any{
 			"kind": "command", "threadId": f.threadID, "turnId": f.turnID,
 			"itemId": "approval-fixture-command", "command": "printf approved > approval-marker",
@@ -191,7 +191,7 @@ func (f *fixture) appendTranscript(line []byte) {
 func (f *fixture) writeSummary() error {
 	return writeJSON(filepath.Join(f.dir, "summary.json"), map[string]any{
 		"reply_count": f.replyCount, "marker_created": f.markerMade,
-		"request_id": requestID, "expires_at_unix": f.expiresAt, "now_unix": f.now,
+		"request_id": json.RawMessage(requestID), "expires_at_unix": f.expiresAt, "now_unix": f.now,
 	})
 }
 

@@ -20,11 +20,11 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 		wantMarker  bool
 	}{
 		{name: "no response"},
-		{name: "decline", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"decline"}}`}, wantReplies: 1},
-		{name: "one accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true},
-		{name: "duplicate accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`, `{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true},
-		{name: "expired accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1},
-		{name: "wrong request id", responses: []string{`{"id":"another-request","result":{"decision":"accept"}}`}},
+		{name: "decline", responses: []string{`{"id":0,"result":{"decision":"decline"}}`}, wantReplies: 1},
+		{name: "one accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true},
+		{name: "duplicate accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`, `{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true},
+		{name: "expired accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1},
+		{name: "wrong request id", responses: []string{`{"id":1,"result":{"decision":"accept"}}`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,16 +44,19 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 
 			var notifications int
+			var approvalID json.RawMessage
 			scanner := bufio.NewScanner(&stdout)
 			for scanner.Scan() {
 				var message struct {
-					Method string `json:"method"`
+					ID     json.RawMessage `json:"id"`
+					Method string          `json:"method"`
 				}
 				if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
 					t.Fatalf("invalid app-server output %q: %v", scanner.Text(), err)
 				}
 				if message.Method == "item/commandExecution/requestApproval" {
 					notifications++
+					approvalID = message.ID
 				}
 			}
 			if err := scanner.Err(); err != nil {
@@ -61,6 +64,9 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 			if notifications != 1 {
 				t.Fatalf("approval requests = %d, want 1", notifications)
+			}
+			if string(approvalID) != "0" {
+				t.Errorf("approval request id = %s, want numeric 0", approvalID)
 			}
 
 			var summary struct {
@@ -86,12 +92,24 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, response := range tt.responses {
-				if strings.Contains(response, "another-request") {
+			for i, response := range tt.responses {
+				if strings.Contains(response, `"id":1`) {
+					if strings.Contains(string(transcript), response) {
+						t.Errorf("transcript unexpectedly recorded non-matching response %q", response)
+					}
 					continue
 				}
-				if !strings.Contains(string(transcript), response) {
-					t.Errorf("transcript %q does not contain exact response %q", transcript, response)
+				if earlier := strings.Index(strings.Join(tt.responses[:i], "\n"), response); earlier >= 0 {
+					continue
+				}
+				want := 0
+				for _, candidate := range tt.responses {
+					if candidate == response {
+						want++
+					}
+				}
+				if got := strings.Count(string(transcript), response); got != want {
+					t.Errorf("transcript records exact response %q %d times, want %d", response, got, want)
 				}
 			}
 		})
