@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { cx, formatCacheHit, formatCost, formatTokens, shortId } from '../lib/format';
 import { isActiveRun } from '../lib/status';
 import { elapsedMs, formatDuration, parseTime } from '../lib/time';
@@ -7,19 +7,24 @@ import { useNow } from '../lib/clock';
 import { axisMinutes, axisTicks, runBar } from '../lib/runbar';
 import { agentLabel } from '../lib/agentLabel';
 import { useCan } from '../auth';
-import { useCancelRun, useRun, useTask } from '../queries';
+import { useCancelRun, useRun, useStats, useTask } from '../queries';
+import { runDisplayStatus, runEnding } from '../lib/runEnding';
 import { Button } from '../components/Button';
-import { Callout } from '../components/Callout';
 import { ErrorLine } from '../components/ErrorLine';
 import { IdChip } from '../components/IdChip';
-import { LogViewer } from '../components/LogViewer';
+import { LogViewer, type LogViewerHandle } from '../components/LogViewer';
 import { NotFound, isNotFound } from '../components/NotFound';
 import { RelTime } from '../components/RelTime';
+import { RunEnding } from '../components/RunEnding';
+import { RetryTaskControl } from '../components/TaskActions';
 import { StatusPill } from '../components/StatusPill';
 import './RunDetail.css';
 
 /** Output silence after which the time bar draws its yellow quiet part (same rule as Overview). */
 const QUIET_AFTER_MS = 5 * 60_000;
+
+/** Task statuses Task detail offers Retry for. */
+const RETRYABLE = ['blocked', 'failed', 'cancelled'];
 
 export function RunDetail() {
   const { id = '' } = useParams();
@@ -28,6 +33,10 @@ export function RunDetail() {
   const cancel = useCancelRun(id);
   const now = useNow();
   const canOperate = useCan('operate');
+  const stats = useStats();
+  const logRef = useRef<LogViewerHandle>(null);
+  const [problemSeq, setProblemSeq] = useState<number | undefined>();
+  const onProblemSeq = useCallback((seq: number | undefined) => setProblemSeq(seq), []);
 
   if (run.isError) return isNotFound(run.error) ? <NotFound what="run" /> : <ErrorLine error={run.error} />;
   if (!run.data) return <p className="muted">Loading run…</p>;
@@ -37,6 +46,12 @@ export function RunDetail() {
   const start = parseTime(r.started_at);
   const end = parseTime(r.ended_at);
   const lastOutput = parseTime(r.last_output_at);
+  const holdUntil = stats.data?.holds.find((h) => h.harness === r.harness)?.until;
+  const ending = runEnding(r, { holdUntil, now });
+  // A run the task has already moved past: the next step is that newer run, not a retry.
+  const newer = (task.data?.runs ?? [])
+    .filter((x) => x.id !== r.id && (parseTime(x.started_at)?.getTime() ?? 0) > (start?.getTime() ?? 0))
+    .sort((a, b) => (parseTime(b.started_at)?.getTime() ?? 0) - (parseTime(a.started_at)?.getTime() ?? 0))[0];
   const title = [agentLabel(r.role), r.project].filter(Boolean).join(' · ');
 
   return (
@@ -44,7 +59,7 @@ export function RunDetail() {
       <header className="page-header run-header">
         <div className="run-heading">
           <h1>
-            {title} <StatusPill kind="run" status={r.status} />
+            {title} <StatusPill kind="run" status={runDisplayStatus(r)} />
           </h1>
           <p className="run-sub muted">
             {r.harness}
@@ -74,8 +89,28 @@ export function RunDetail() {
       </header>
       <ErrorLine error={cancel.error} />
 
+      {ending ? (
+        <RunEnding
+          ending={ending}
+          error={r.error}
+          actions={
+            <>
+              {problemSeq !== undefined ? (
+                <button type="button" className="link-button" onClick={() => logRef.current?.scrollToSeq(problemSeq)}>
+                  Show in log
+                </button>
+              ) : null}
+              {r.task_id && newer ? <Link to={`/runs/${newer.id}`}>Newest run</Link> : null}
+              {r.task_id && !newer && task.data && RETRYABLE.includes(task.data.task.status) ? <RetryTaskControl taskId={r.task_id} /> : null}
+              {r.task_id ? <Link to={`/tasks/${r.task_id}`}>Open task</Link> : null}
+              {!r.task_id && r.conversation_id ? <Link to={`/chat/${r.conversation_id}`}>Open conversation</Link> : null}
+            </>
+          }
+        />
+      ) : null}
+
       {start ? (
-        <TimeStrip status={r.status} start={start} end={end} lastOutput={lastOutput} now={now} />
+        <TimeStrip tone={ending?.tone ?? 'done'} active={active} start={start} end={end} lastOutput={lastOutput} now={now} />
       ) : null}
 
       <dl className="run-facts">
@@ -104,31 +139,30 @@ export function RunDetail() {
         </dl>
       </details>
 
-      {r.error ? <Callout title="Error">{r.error}</Callout> : null}
-
-      <LogViewer runId={r.id} active={active} />
+      <LogViewer ref={logRef} runId={r.id} active={active} onProblemSeq={onProblemSeq} />
     </div>
   );
 }
 
 /**
  * The run's bar on its own time axis. A live run is drawn to its elapsed time, green up to the
- * last output and yellow after a quiet spell. A finished run is one solid bar in its end colour.
+ * last output and yellow after a quiet spell. A finished run is one solid bar in its ending's colour.
  */
 function TimeStrip({
-  status,
+  tone,
+  active,
   start,
   end,
   lastOutput,
   now,
 }: {
-  status: string;
+  tone: 'done' | 'stop' | 'call' | 'off';
+  active: boolean;
   start: Date;
   end: Date | null;
   lastOutput: Date | null;
   now: number;
 }) {
-  const active = isActiveRun(status);
   const stop = active || !end ? now : end.getTime();
   const elapsed = Math.max(0, stop - start.getTime());
   const scale = axisMinutes(elapsed);
@@ -139,7 +173,7 @@ function TimeStrip({
   const quiet = active && quietMs > QUIET_AFTER_MS;
 
   return (
-    <section className={cx('run-time', !active && `run-time--${endTone(status)}`)} aria-label="Run time">
+    <section className={cx('run-time', !active && `run-time--${tone}`)} aria-label="Run time">
       <div className="run-time-head">
         <div className="run-time-ticks" aria-hidden="true">
           {axisTicks(scale).map((tick) => (
@@ -166,13 +200,6 @@ function TimeStrip({
       </div>
     </section>
   );
-}
-
-/** Which lamp colour a finished run's bar takes: stopped runs red, cancelled grey, the rest done grey. */
-function endTone(status: string): 'stop' | 'off' | 'done' {
-  if (status === 'cancelled') return 'off';
-  if (status === 'succeeded') return 'done';
-  return 'stop';
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

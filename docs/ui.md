@@ -53,7 +53,8 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
   queued and cancelled off; running (blinking), review, merged and deploying run green;
   awaiting_approval call yellow; done done-green; blocked and failed stop red. Runs:
   starting/running run (blinking), succeeded done, failed/stalled/timed_out/denied stop,
-  cancelled off, interrupted (onett restarted; the task resumes) call yellow. Deployments: pending/deploying/verifying run, healthy done, failed/rolled_back
+  cancelled off, interrupted (onett restarted; the task resumes) call yellow, rate limited (a
+  cancelled run that hit its harness's rate limit) call yellow. Deployments: pending/deploying/verifying run, healthy done, failed/rolled_back
   stop. The tone names in `src/lib/status.ts` are unchanged; the stylesheet maps them to lamps.
 - **RiskBadge**: condensed caps on one fixed ramp, the same everywhere: low outlined, medium on
   call yellow, high on stop red, unrated as quiet muted text.
@@ -614,14 +615,14 @@ why, and a Back to tasks button instead.
 
 **Run detail** (`/runs/:id`) — header: "role · project" with the StatusPill, and Cancel run on
 the right while the run is active (operators only). Under it, muted: harness · model, then the
-task title as a link and "Open conversation" (`/chat/task/:taskId`). Then the time strip, the run's bar on its own axis: the same bar as the
+task title as a link and "Open conversation" (`/chat/task/:taskId`). Then, when the run has ended, the ending note (below), and the time strip, the run's bar on its own axis: the same bar as the
 Overview's live runs, drawn to the run's elapsed time, green up to the last output and yellow
 after 5 minutes without output. The axis ticks sit above it, and at the right of the ticks the
 elapsed time with "output 4s ago" or "quiet for 7m". A finished run is one solid bar and no
 yellow: grey when it succeeded, red when it stopped itself (failed, stalled, timed out, denied),
-light grey when cancelled. Under the strip, a row of facts (label above value): branch, cost,
+light grey when cancelled, yellow when it was rate limited or interrupted. Under the strip, a row of facts (label above value): branch, cost,
 tokens, started, duration, and exit code once the run has ended. "More" expands workdir, session
-ID and run ID. A run's error shows in a red callout above the log. The log takes the rest of the
+ID and run ID. The log takes the rest of the
 screen (at least 360px on a desktop; 60% of the screen height on a phone). Its toolbar has "Log",
 the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Follow
 comes from where you scroll: within 24px of the end it is on, and scrolling up from the end turns
@@ -636,6 +637,22 @@ collapsed to 3 lines with "show more"; `denial` on a red-tinted line with a "DEN
 the text; `prompt` (what onett gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner) a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter is 64px (52px on a
 phone). Logs load from `/runs/:id/logs` and then append `run.log` events for this run,
 deduplicated by `seq`.
+The ending note sits directly under the header, above the time strip, and says why the run ended
+in a plain sentence: a 10px lamp, the word in the section-label face, then the sentence (no
+"Error." callout). Failed, stalled, timed out and denied are stop red; rate limited and
+interrupted call yellow; cancelled grey; succeeded done-green, where the sentence is the run's
+summary, clamped to 3 lines (a succeeded run with no summary has no note). A rate-limited run
+(the server stores it as `cancelled` with a `rate limited:` error; the pill and bar say "rate
+limited") names the harness and, while onett holds it, when a new run can start. Under the
+sentence the raw error shows in mono, clamped to 3 lines with "Show full error" / "Show less"
+(not for an interrupted or succeeded run). The wording comes from `src/lib/runEnding.ts`, which
+the Runs list shares for its pill. Actions sit on the right, and under the text on a phone, in
+this order: **Show in log** (when the log has an `error` or `denial` line) scrolls the log to
+the last one, turns Follow off, marks the line with a 2px stop-red left rule that stays until
+you jump to the latest line, and moves focus to it; **Retry**, the Task detail control with its
+optional note, when the run has a task whose status is blocked, failed or cancelled and you can
+operate; **Newest run**, in place of Retry, when the task already holds a run that started after
+this one; **Open task**; and **Open conversation** for a chat run.
 An ID the server does not know shows "Run not found", one line saying why, and a Back to runs
 button instead.
 

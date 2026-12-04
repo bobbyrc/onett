@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -52,7 +52,7 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     case 'auth':
       return a === 'state' ? { setup_required: false, user: variant === 'viewer' ? d.viewer : d.owner } : undefined;
     case 'stats':
-      return d.stats;
+      return variant === 'rateLimited' ? d.endingStats : d.stats;
     case 'users':
       return d.users;
     case 'secrets':
@@ -63,8 +63,8 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
       if (!a) return variant === 'emptyTasks' ? [] : byStatus(d.tasks);
       if (b === 'conversation') return d.taskConversation;
       return {
-        task: [...d.tasks, d.gaveUpTask, d.cancelledTask, d.lastAttemptTask].find((t) => t.id === a) ?? d.tasks[0],
-        runs: d.runs.filter((r) => r.task_id === a),
+        task: [...d.tasks, d.gaveUpTask, d.cancelledTask, d.lastAttemptTask, ...d.endingTasks].find((t) => t.id === a) ?? d.tasks[0],
+        runs: [...d.runs, ...d.endingRuns].filter((r) => r.task_id === a),
         approvals: d.approvals.filter((x) => x.task_id === a),
         children: a === d.IDS.task ? d.tasks.slice(6, 8) : [],
       };
@@ -79,9 +79,9 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     case 'trigger-firings':
       return variant === 'emptyTriggers' ? [] : d.triggerFirings;
     case 'runs':
-      if (!a) return variant === 'emptyRuns' ? [] : byStatus(d.runs);
-      if (b === 'logs') return a === d.IDS.chatRun ? d.chatRunLogs : a === d.IDS.goalRun ? d.goalRunLogs : d.runLogs;
-      return d.runs.find((r) => r.id === a) ?? d.runs[0];
+      if (!a) return variant === 'emptyRuns' ? [] : byStatus([...d.runs, ...d.endingRuns]);
+      if (b === 'logs') return d.endingLogs[a] ?? (a === d.IDS.chatRun ? d.chatRunLogs : a === d.IDS.goalRun ? d.goalRunLogs : d.runLogs);
+      return [...d.runs, ...d.endingRuns].find((r) => r.id === a) ?? d.runs[0];
     case 'problems':
       return d.problems;
     case 'approvals':
@@ -185,6 +185,13 @@ const SCENES: Scene[] = [
   { route: `/tasks/${d.IDS.cancelledTask}`, variant: 'default', name: 'task_detail_cancelled' },
   { route: `/tasks/${d.IDS.lastAttemptTask}`, variant: 'default', name: 'task_detail_last_attempt' },
   { route: `/runs/${d.IDS.chatRun}`, variant: 'default' },
+  // Run detail: how each run ended. The rate-limited scene answers /stats with a hold on its harness.
+  { route: `/runs/${d.ENDING_IDS.denied}`, variant: 'default', name: 'run_ending_denied' },
+  { route: `/runs/${d.ENDING_IDS.stalled}`, variant: 'default', name: 'run_ending_stalled' },
+  { route: `/runs/${d.ENDING_IDS.rateLimited}`, variant: 'rateLimited', name: 'run_ending_rate_limited' },
+  { route: `/runs/${d.ENDING_IDS.interrupted}`, variant: 'default', name: 'run_ending_interrupted' },
+  { route: `/runs/${d.ENDING_IDS.cancelled}`, variant: 'default', name: 'run_ending_cancelled' },
+  { route: `/runs/${d.ENDING_IDS.failedLong}`, variant: 'default', name: 'run_ending_failed_long' },
   { route: `/chat/${d.IDS.goalChat}`, variant: 'default' },
   { route: `/goals/${d.IDS.doneGoal}`, variant: 'default' },
   { route: '/', variant: 'oneProject', name: 'overview_one_project' },

@@ -54,28 +54,30 @@ export function clockTime(d: Date): string {
 
 /**
  * The note's one sentence. `agent` is "orchestrator" or the task agent's role in lower case;
- * `harness` is the CLI that hit the limit. `now` (ms) only matters for a rate limit.
+ * `harness` is the CLI that hit the limit. `now` (ms) only matters for a rate limit. `unit` is
+ * what ended: a chat "turn" (the default) or a whole "run".
  */
 export function stopSentence(
   cause: StopCause,
-  o: { agent: string; harness?: string; holdUntil?: string; now: number },
+  o: { agent: string; harness?: string; holdUntil?: string; now: number; unit?: 'turn' | 'run' },
 ): string {
+  const unit = o.unit ?? 'turn';
   switch (cause) {
     case 'rate_limited': {
       const who = o.harness || 'The harness';
       const until = o.holdUntil ? new Date(o.holdUntil) : undefined;
       if (!until || Number.isNaN(until.getTime())) return `${who} hit its rate limit. Try again later.`;
       const left = until.getTime() - o.now;
-      if (left <= 0) return `${who} hit its rate limit. onett can start a new turn now.`;
-      return `${who} hit its rate limit. onett can start a new turn at ${clockTime(until)} (in ${inWords(left)}).`;
+      if (left <= 0) return `${who} hit its rate limit. onett can start a new ${unit} now.`;
+      return `${who} hit its rate limit. onett can start a new ${unit} at ${clockTime(until)} (in ${inWords(left)}).`;
     }
     case 'failed':
       return `The ${o.agent} stopped with an error.`;
     case 'stalled':
-      return `The ${o.agent} stopped answering, so onett ended the turn.`;
+      return `The ${o.agent} stopped answering, so onett ended the ${unit}.`;
     case 'timed_out':
-      return 'The turn ran past its time limit, so onett ended it.';
+      return `The ${unit} ran past its time limit, so onett ended it.`;
     case 'denied':
-      return 'A tool call was denied, so the turn stopped.';
+      return `A tool call was denied, so the ${unit} stopped.`;
   }
 }

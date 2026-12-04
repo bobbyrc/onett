@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Callout } from './Callout';
 
 /** Text clamped to about three lines. The toggle appears only when the text really overflows, which is measured. */
-function Clamped({ text, className, more, less }: { text: string; className: string; more: string; less: string }) {
+export function Clamped({ text, className, more, less }: { text: string; className: string; more: string; less: string }) {
   const body = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
