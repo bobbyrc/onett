@@ -16,7 +16,7 @@ const DOC = {
   self_project: 'onett',
   harnesses: { claude: { type: 'claude-code', claude: { full_access: true } } },
   routing: { feature: 'senior-engineer' },
-  policies: { default: { require_checks: true, extra_rules: [{ risk: 'high', reason: 'release pipeline', paths: ['deploy/**'] }] } },
+  policies: { default: { require_checks: true, gates: { high: { auto_merge: true, require_review: true, require_ci: true } }, extra_rules: [{ risk: 'high', reason: 'release pipeline', paths: ['deploy/**'] }] } },
   projects: {
     onett: {
       repo: 'bobbyrc/onett',
@@ -187,6 +187,10 @@ const click = (name: string | RegExp) => async (page: Page) => {
   await page.getByRole('button', { name, exact: typeof name === 'string' }).first().click();
 };
 
+function configField(page: Page, path: string) {
+  return page.locator('.config-field').filter({ has: page.getByText(path, { exact: true }) });
+}
+
 async function saveConfig(p: Page) {
   await click('Save')(p);
   await expect(p.getByText('Saved and reloaded.', { exact: true })).toBeVisible();
@@ -328,12 +332,15 @@ const SCENES: Scene[] = [
     await restart.scrollIntoViewIfNeeded();
   } },
   { name: 'j4-policy-saved', route: '/config?section=policies', steps: async (p) => {
-    const risk = p.getByLabel(/^Risk/).first();
-    await risk.fill('medium');
+    const gate = configField(p, 'policies.default.gates.high.auto_merge').getByRole('checkbox', { name: 'Auto merge' });
+    await expect(gate).toBeChecked();
+    await gate.uncheck();
     await saveConfig(p);
     await p.reload();
-    await expect(risk).toHaveValue('medium');
-    await risk.scrollIntoViewIfNeeded();
+    await expect(gate).not.toBeChecked();
+    await expect(configField(p, 'policies.default.gates.high.require_review').getByRole('checkbox', { name: 'Require review' })).toBeChecked();
+    await expect(configField(p, 'policies.default.gates.high.require_ci').getByRole('checkbox', { name: 'Require ci' })).toBeChecked();
+    await gate.scrollIntoViewIfNeeded();
   } },
   { name: 'j5-secret-set', route: '/config?mode=secrets', steps: async (p) => {
     await click('Set')(p);
@@ -355,16 +362,43 @@ const SCENES: Scene[] = [
     await expect(row.getByRole('combobox')).toHaveValue('viewer');
     await row.scrollIntoViewIfNeeded();
   } },
-  { name: 'j7-loop-saved', route: '/config?section=loops', steps: async (p) => {
-    const group = p.getByText('Prod watch', { exact: true }).first().locator('..');
-    await group.getByRole('checkbox', { name: /^Enabled/ }).check();
-    await group.getByLabel(/^Every/).fill('12m');
-    await saveConfig(p);
-    await p.goto('/loops');
-    const schedule = p.getByText('every 12m', { exact: true }).filter({ visible: true }).first();
-    await expect(schedule).toBeVisible();
-    await schedule.scrollIntoViewIfNeeded();
-  } },
+  ...[false, true].map((turnBackOn): Scene => ({
+    name: turnBackOn ? 'j7-loop-saved' : 'j7-loop-off', route: '/loops', steps: async (p) => {
+      const row = (project: string) => p.locator('tbody, .loop-sheet')
+        .filter({ hasText: 'issue_intake' }).filter({ visible: true })
+        .locator('tr, li').filter({ has: p.getByText(project, { exact: true }) });
+      await expect(row('home-lab')).toContainText('OK');
+      await expect(row('home-lab')).toContainText('every 5m');
+
+      await p.goto('/config?section=loops');
+      const enabled = configField(p, 'loops.issue_intake.enabled').getByRole('checkbox', { name: 'Enabled' });
+      const every = configField(p, 'loops.issue_intake.every').getByRole('textbox', { name: 'Every' });
+      // Unset is drawn unchecked despite inheriting On. Save explicit On before switching Off.
+      await expect(enabled).not.toBeChecked();
+      await enabled.check();
+      await saveConfig(p);
+      await enabled.uncheck();
+      await every.fill('12m');
+      await saveConfig(p);
+
+      await p.goto('/loops');
+      await expect(row('home-lab')).toContainText('Off');
+      await expect(row('home-lab')).toContainText('every 12m');
+      await expect(row('onett')).toContainText('OK');
+      await expect(row('onett')).toContainText('every 1m');
+      if (turnBackOn) {
+        await p.goto('/config?section=loops');
+        await enabled.check();
+        await saveConfig(p);
+        await p.goto('/loops');
+        await expect(row('home-lab')).toContainText('OK');
+        await expect(row('home-lab')).toContainText('every 12m');
+        await expect(row('onett')).toContainText('OK');
+        await expect(row('onett')).toContainText('every 1m');
+      }
+      await row('home-lab').scrollIntoViewIfNeeded();
+    },
+  })),
   { name: 'j7-trigger-saved', route: '/triggers', steps: async (p) => {
     await click('Edit Friday release notes')(p);
     await p.getByRole('textbox', { name: 'At' }).fill('15:00');
