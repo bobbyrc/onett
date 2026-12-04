@@ -101,7 +101,7 @@ func TestSchemaHelpUsesOwnerLanguage(t *testing.T) {
 	// These are Go field or helper names, not terms people need to configure onett.
 	implementationNames := []string{
 		"RunShimOn", "IsolateOn", "DailyBudgetUSD", "MaxLines", "MaxFiles", "CIGrace",
-		"RequireChecks", "PermissionMode", "CachedInputPerMTok",
+		"RequireChecks", "PermissionMode", "CachedInputPerMTok", "Billing", "Effort",
 	}
 	var walk func(SchemaNode)
 	walk = func(n SchemaNode) {
@@ -124,6 +124,15 @@ func TestSchemaHelpUsesOwnerLanguage(t *testing.T) {
 	// Examples and identifiers that are useful in the file remain valid help.
 	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "internal/auth/**")
 	assert.Contains(t, schemaAt(t, "notify", "*", "options").Variants["exec"].Fields[0].Help, "ONETT_NOTIFY_TITLE")
+}
+
+func TestPolicyHelpDescribesEffectiveRulesAndChecks(t *testing.T) {
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "removes all built-in")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "Extra rules still apply")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "path rules they contain")
+	assert.Contains(t, schemaAt(t, "policies", "*", "require_checks").Help, "risk levels whose merge rules require CI")
+	assert.Contains(t, schemaAt(t, "loops", "self_update", "enabled").Help, "command is configured or inferred")
+	assert.Contains(t, schemaAt(t, "loops", "self_update", "enabled").Help, "Set this to false")
 }
 
 func TestSchemaHelpShowsOnlyTheFirstCommentParagraph(t *testing.T) {

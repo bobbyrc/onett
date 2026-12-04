@@ -143,7 +143,7 @@
         {
           "key": "run_shim",
           "type": "bool",
-          "help": "Keep each agent run going if onett restarts, so onett can pick the run up when it starts again. Turn this off to run agents directly as child processes. Default true.",
+          "help": "Keeps an agent running if onett restarts, so onett can pick up the run when it starts again. Set this to false to stop agents when onett exits. Default true.",
           "default": true
         }
       ]
@@ -221,12 +221,12 @@
           {
             "key": "billing",
             "type": "string",
-            "help": "Choose how runs from this agent type are billed: \"auto\" detects the billing method, \"metered\" means you pay per token, and \"subscription\" means a flat rate. Default \"auto\". Subscription runs do not count toward the daily spending limit."
+            "help": "Choose how runs from this harness are billed: \"auto\" detects the billing method, \"metered\" means you pay per token, and \"subscription\" means a flat rate. Default \"auto\". Subscription runs do not count toward the daily spending limit."
           },
           {
             "key": "isolate",
             "type": "bool",
-            "help": "Start agents without your personal CLI settings and extensions. This applies to Claude Code and Codex; other agent types ignore it. Leave false to use your usual CLI setup. Default false.",
+            "help": "Starts agents without your personal setup for that program. For Claude Code this excludes connectors, plugins and hooks; for Codex it excludes its config.toml. Sign-in still works. Other agent types ignore this setting. Default false.",
             "default": false
           },
           {
@@ -375,7 +375,7 @@
           {
             "key": "max_lines",
             "type": "int",
-            "help": "Set the largest change size that can remain low risk, counting added and removed lines together. Larger changes are at least medium risk.",
+            "help": "Sets the largest change that can remain low risk, counting added and deleted lines together. A larger change is at least medium risk.",
             "default": 400
           },
           {
@@ -387,7 +387,7 @@
           {
             "key": "rules",
             "type": "list",
-            "help": "Choose the rules to use instead of the built-in rules. An empty list turns off path-based rules.",
+            "help": "Chooses the rules to use instead of the built-in rules. An empty list removes all built-in rules, including rules that match labels, task kinds or sources. Extra rules still apply, including any path rules they contain.",
             "item": {
               "key": "",
               "type": "section",
@@ -497,13 +497,13 @@
           {
             "key": "ci_grace",
             "type": "duration",
-            "help": "Wait this long after a push for checks to appear before treating the PR as having no CI. Default 3m.",
+            "help": "How long a pull request waits for checks to appear after a push before onett treats it as having no CI. Default 3m.",
             "default": "3m"
           },
           {
             "key": "require_checks",
             "type": "bool",
-            "help": "Require a CI check before a change can merge. Enable this for repositories where every change must run checks. If no checks appear, the task blocks after 30 minutes."
+            "help": "Requires checks for risk levels whose merge rules require CI. Enable this when every change in the repository must run checks. If none appear, the task blocks after 30 minutes."
           },
           {
             "key": "gates",
@@ -1022,11 +1022,12 @@
               {
                 "key": "self_update",
                 "type": "section",
-                "help": "Update onett to the latest release of its own project after that release has been healthy on staging for the time set below. Off by default; applies only to the project named in self_project.",
+                "help": "Updates onett to its latest release after that release has been healthy on staging for the time set below. Applies only to the project named in self_project when enabled.",
                 "fields": [
                   {
                     "key": "enabled",
-                    "type": "bool"
+                    "type": "bool",
+                    "help": "When an update command is configured or inferred, onett updates itself by default. Set this to false to turn self-updates off."
                   },
                   {
                     "key": "every",
@@ -1269,11 +1270,12 @@
         {
           "key": "self_update",
           "type": "section",
-          "help": "Update onett to the latest release of its own project after that release has been healthy on staging for the time set below. Off by default; applies only to the project named in self_project.",
+          "help": "Updates onett to its latest release after that release has been healthy on staging for the time set below. Applies only to the project named in self_project when enabled.",
           "fields": [
             {
               "key": "enabled",
-              "type": "bool"
+              "type": "bool",
+              "help": "When an update command is configured or inferred, onett updates itself by default. Set this to false to turn self-updates off."
             },
             {
               "key": "every",

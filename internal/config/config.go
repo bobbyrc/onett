@@ -109,8 +109,8 @@ type Limits struct {
 	DailyBudgetUSD float64 `yaml:"daily_budget_usd" json:"daily_budget_usd"`
 	// MaxGoalTurns is how many orchestrator turns one goal gets before it is blocked (default 40).
 	MaxGoalTurns int `yaml:"max_goal_turns" json:"max_goal_turns"`
-	// Keep each agent run going if onett restarts, so onett can pick the run up when it starts
-	// again. Turn this off to run agents directly as child processes. Default true.
+	// Keeps an agent running if onett restarts, so onett can pick up the run when it starts again.
+	// Set this to false to stop agents when onett exits. Default true.
 	//
 	// Implementation: the onett run-shim process owns the agent and its output while onett is down.
 	RunShim *bool `yaml:"run_shim" json:"run_shim,omitempty" default:"true"`
@@ -137,19 +137,19 @@ type Harness struct {
 	// prices a run in flight (its prompt tokens so far at that rate), so the budget counts a
 	// running run before it ends.
 	Price *Price `yaml:"price" json:"price,omitempty"`
-	// Choose how runs from this agent type are billed: "auto" detects the billing method,
+	// Choose how runs from this harness are billed: "auto" detects the billing method,
 	// "metered" means you pay per token, and "subscription" means a flat rate. Default "auto".
 	// Subscription runs do not count toward the daily spending limit.
 	//
 	// Implementation: "auto" uses the agent adapter's billing detection; either other value
 	// overrides it for every run.
 	Billing string `yaml:"billing" json:"billing,omitempty"`
-	// Start agents without your personal CLI settings and extensions. This applies to Claude Code
-	// and Codex; other agent types ignore it. Leave false to use your usual CLI setup. Default
-	// false.
+	// Starts agents without your personal setup for that program. For Claude Code this excludes
+	// connectors, plugins and hooks; for Codex it excludes its config.toml. Sign-in still works.
+	// Other agent types ignore this setting. Default false.
 	//
 	// Implementation: Claude Code starts without user settings, plugins, hooks or connectors;
-	// Codex starts without its user config, but remains signed in. IsolateOn reads this setting.
+	// Codex starts without its user config, but remains signed in.
 	Isolate *bool `yaml:"isolate" json:"isolate,omitempty" default:"false"`
 	// Claude holds options that only the claude-code harness has. It is an error on any other
 	// harness type. Provider-specific settings go in a section like this one, not at the top
@@ -283,25 +283,26 @@ type Gate struct {
 }
 
 type Policy struct {
-	// Set the largest change size that can remain low risk, counting added and removed lines
-	// together. Larger changes are at least medium risk.
+	// Sets the largest change that can remain low risk, counting added and deleted lines together.
+	// A larger change is at least medium risk.
 	MaxLines int `yaml:"max_lines" json:"max_lines"`
 	// Set the largest number of changed files that can remain low risk. Larger changes are at least
 	// medium risk.
 	MaxFiles int `yaml:"max_files" json:"max_files"`
-	// Choose the rules to use instead of the built-in rules. An empty list turns off path-based
-	// rules.
+	// Chooses the rules to use instead of the built-in rules. An empty list removes all built-in
+	// rules, including rules that match labels, task kinds or sources. Extra rules still apply,
+	// including any path rules they contain.
 	Rules []Rule `yaml:"rules" json:"rules"`
 	// Add these rules alongside the selected rules. Use this to keep the built-in protections while
 	// adding project-specific rules.
 	//
 	// Implementation: when Rules is unset, these extend the defaults; otherwise they extend Rules.
 	ExtraRules []Rule `yaml:"extra_rules" json:"extra_rules,omitempty"`
-	// Wait this long after a push for checks to appear before treating the PR as having no CI.
-	// Default 3m.
+	// How long a pull request waits for checks to appear after a push before onett treats it as
+	// having no CI. Default 3m.
 	CIGrace Duration `yaml:"ci_grace" json:"ci_grace"`
-	// Require a CI check before a change can merge. Enable this for repositories where every
-	// change must run checks. If no checks appear, the task blocks after 30 minutes.
+	// Requires checks for risk levels whose merge rules require CI. Enable this when every change
+	// in the repository must run checks. If none appear, the task blocks after 30 minutes.
 	RequireChecks bool `yaml:"require_checks" json:"require_checks"`
 	// Set the merge and review requirements for low-, medium-, and high-risk changes.
 	Gates map[string]Gate `yaml:"gates" json:"gates"`
@@ -406,9 +407,8 @@ type Loops struct {
 	} `yaml:"retro" json:"retro"`
 	// ExecIntake runs each project's intake sources. Default every 1m.
 	ExecIntake Loop `yaml:"exec_intake" json:"exec_intake"`
-	// Update onett to the latest release of its own project after that release has been healthy on
-	// staging for the time set below. Off by default; applies only to the project named in
-	// self_project.
+	// Updates onett to its latest release after that release has been healthy on staging for the
+	// time set below. Applies only to the project named in self_project when enabled.
 	SelfUpdate struct {
 		Loop       `yaml:",inline"`
 		MinHealthy Duration `yaml:"min_healthy" json:"min_healthy"` // default 10m
