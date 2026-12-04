@@ -20,3 +20,9 @@ type Bus interface {
 	// Subscribe returns a channel of events published after the call, and a cancel func.
 	Subscribe() (<-chan domain.Event, func())
 }
+
+// ConditionalPublisher supports events whose eligibility can change while they wait for
+// the bus to publish. The eligibility check runs under the bus publication lock.
+type ConditionalPublisher interface {
+	PublishIf(ctx context.Context, e domain.Event, eligible func() bool) (domain.Event, bool, error)
+}

@@ -47,16 +47,26 @@ func isLive(typ string) bool {
 // publishes could be delivered out of ID order, and a subscriber that skips IDs at or below
 // the last one it sent (see the SSE handler) would silently drop the earlier event.
 func (b *MemBus) Publish(ctx context.Context, e domain.Event) (domain.Event, error) {
+	created, _, err := b.PublishIf(ctx, e, nil)
+	return created, err
+}
+
+// PublishIf checks eligible while holding the publication lock, immediately before the
+// event is persisted and delivered. It returns published=false when eligible rejects it.
+func (b *MemBus) PublishIf(ctx context.Context, e domain.Event, eligible func() bool) (domain.Event, bool, error) {
 	if e.Time.IsZero() {
 		e.Time = time.Now().UTC()
 	}
 
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if eligible != nil && !eligible() {
+		return domain.Event{}, false, nil
+	}
 	if !isLive(e.Type) {
 		saved, err := b.st.AppendEvent(ctx, e)
 		if err != nil {
-			return domain.Event{}, fmt.Errorf("publish %s: %w", e.Type, err)
+			return domain.Event{}, false, fmt.Errorf("publish %s: %w", e.Type, err)
 		}
 		e = saved
 	}
@@ -69,7 +79,7 @@ func (b *MemBus) Publish(ctx context.Context, e domain.Event) (domain.Event, err
 			delete(b.subs, ch)
 		}
 	}
-	return e, nil
+	return e, true, nil
 }
 
 // Emit marshals v into Data and publishes the event. Errors are logged, not returned.
