@@ -2455,7 +2455,7 @@ a.board-window:hover .board-name {
 .users-form-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 12px;
 }
 

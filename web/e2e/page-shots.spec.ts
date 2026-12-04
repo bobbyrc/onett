@@ -279,9 +279,15 @@ for (const vp of VIEWPORTS) {
               const role = page.locator('form.users-add select');
               await expect(role).toHaveValue('operator');
               await expect(role.locator('option').first()).toHaveAttribute('value', 'viewer');
+              await expect(role.locator('option').first()).toHaveText('Viewer');
               await expect(role.locator('option').nth(1)).toHaveAttribute('value', 'operator');
+              await expect(role.locator('option').nth(1)).toHaveText('Operator');
               await expect(role.locator('option').nth(2)).toHaveAttribute('value', 'owner');
+              await expect(role.locator('option').nth(2)).toHaveText('Owner');
               await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Operator — also approves merges, retries and cancels tasks, chats');
+              await role.selectOption('viewer');
+              await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Viewer — reads operational data and can change their own password');
+              await role.selectOption('operator');
               await expect(page.locator('form.users-add input[name="password"]')).toHaveAttribute('type', 'password');
               await expect(page.getByText('At least 12 characters.')).toBeVisible();
             }

@@ -10,8 +10,13 @@ import { useCreateUser, useDeleteUser, useSetUserPassword, useSetUserRole, useUs
 import type { Role, User } from '../types';
 
 const ROLES: Role[] = ['viewer', 'operator', 'owner'];
+const ROLE_NAMES: Record<Role, string> = {
+  viewer: 'Viewer',
+  operator: 'Operator',
+  owner: 'Owner',
+};
 const ROLE_LABELS: Record<Role, string> = {
-  viewer: 'Viewer — reads everything, changes nothing',
+  viewer: 'Viewer — reads operational data and can change their own password',
   operator: 'Operator — also approves merges, retries and cancels tasks, chats',
   owner: 'Owner — also changes settings, users and triggers',
 };
@@ -221,7 +226,7 @@ export function Users() {
               <select value={newRole} onChange={(event) => setNewRole(event.target.value as Role)}>
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
-                    {ROLE_LABELS[role]}
+                    {ROLE_NAMES[role]}
                   </option>
                 ))}
               </select>
