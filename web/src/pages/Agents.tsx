@@ -67,6 +67,7 @@ export function Agents() {
     if (!owner) return undefined;
     return {
       busy: !doc || save.isPending,
+      onCheckAgain: () => void agents.refetch(),
       removeNote: ((refs) => (refs.length > 0 ? routeDropNote(refs) : undefined))(routesNaming(agent.name, routing)),
       onEdit: () => setEditing({ mode: 'edit', agent }),
       onRemove: () => apply(agent.name, removeChanges(agent, fileAgents, routing)),

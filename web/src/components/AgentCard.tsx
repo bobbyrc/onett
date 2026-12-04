@@ -6,6 +6,7 @@ import { AgentSaveFailure } from './AgentSaveFailure';
 import { agentLabel } from '../lib/agentLabel';
 import { reflowPrompt } from '../lib/reflowPrompt';
 import { Button } from './Button';
+import { Callout } from './Callout';
 
 /** The first lines of a prompt shown before "Show full prompt". */
 const PREVIEW_LINES = 8;
@@ -36,6 +37,7 @@ export interface AgentControls {
   onRemove: () => void;
   onReset: () => void;
   onRestore: () => void;
+  onCheckAgain?: () => void;
 }
 
 /** The badge text: a removed agent says so whatever its origin. */
@@ -111,9 +113,10 @@ export function AgentCard({
             </p>
             <p className="agent-diagnostic"><strong>{commandCheck}</strong></p>
             {commandCheck === 'Command missing' ? (
-              <p className="agent-diagnostic agent-diagnostic-note">
-                Ask the onett administrator to check the harness command on the daemon host.
-              </p>
+              <Callout tone="info" title="Harness unavailable">
+                <p>onett cannot find the configured command for this harness on this machine. Check the harness command and PATH, then check again.</p>
+                {controls?.onCheckAgain ? <Button onClick={controls.onCheckAgain}>Check again</Button> : null}
+              </Callout>
             ) : null}
           </>
         ) : null}
