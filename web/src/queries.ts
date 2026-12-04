@@ -209,7 +209,9 @@ export function useDeploymentsPage(project: string, account = '') {
           }, { kind: 'denied' });
           return { kind: 'denied' };
         }
-        if (currentDenial.denied) return { kind: 'denied' };
+        // Keep this filter's recoverable failure in React Query. The account-level denial
+        // remains the visible state until a current request succeeds, after which this error
+        // can be shown with its retry action instead of leaving a blank denied marker.
         throw error;
       }
     },

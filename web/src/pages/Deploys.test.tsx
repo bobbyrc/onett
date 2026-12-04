@@ -187,6 +187,37 @@ describe('Deploys loading and errors', () => {
     view.unmount();
   });
 
+  it('shows a selected filter failure after access recovers on another filter', async () => {
+    let resolveOnett!: (rows: Deployment[]) => void;
+    let allRequests = 0;
+    api.listDeployments.mockImplementation(({ project }: { project: string }) => {
+      if (!project) return Promise.reject(++allRequests === 1 ? new ApiError(403, 'forbidden') : new ApiError(500, 'boom'));
+      if (project === 'onett') return new Promise<Deployment[]>((resolve) => { resolveOnett = resolve; });
+      return Promise.reject(new ApiError(500, 'boom'));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function SwitchProject() {
+      const navigate = useNavigate();
+      return <><Deploys /><button onClick={() => navigate('/deploys?project=onett')}>Onett</button><button onClick={() => navigate('/deploys?project=other')}>Other</button><button onClick={() => navigate('/deploys')}>All projects</button></>;
+    }
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<SwitchProject />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Onett' }));
+    await waitFor(() => expect(resolveOnett).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(4));
+    expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
+    resolveOnett([row({ id: 'fresh', state: 'deploying' })]);
+    await waitFor(() => expect(client.getQueryData(['deployments', 'denial', '', getAuthSessionGeneration()])).toEqual({ epoch: 1, denied: false }));
+    expect(await screen.findByText('Could not load deploys.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+    view.unmount();
+  });
+
   it('keeps account denial after inactive list queries are evicted', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
