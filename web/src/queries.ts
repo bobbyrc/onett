@@ -156,17 +156,40 @@ export function useDeployments(project: string, account = '') {
   });
 }
 
-/** A denied result is cached for this page's scope so a later failed poll cannot reveal old rows. */
+/** Rows or a denial marker cached for a project filter on the Deploys page. */
 export type DeploymentsPageResult = { kind: 'rows'; rows: Deployment[] } | { kind: 'denied' };
+type DeploymentsDenial = { epoch: number; denied: boolean };
 
 export function useDeploymentsPage(project: string, account = '') {
+  const qc = useQueryClient();
+  const denialKey = ['deployments', 'denial', account] as const;
+  const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}) });
   return useQuery<DeploymentsPageResult>({
-    queryKey: keys.deploymentPageList({ project, ...(account ? { account } : {}) }),
+    queryKey: listKey,
     queryFn: async () => {
+      const denial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
       try {
-        return { kind: 'rows', rows: await api.listDeployments({ project, limit: DEPLOYMENT_LIMIT }) };
+        const rows = await api.listDeployments({ project, limit: DEPLOYMENT_LIMIT });
+        // A request that began before a denial cannot restore data after it, even if it finishes
+        // later. The endpoint authorizes before applying its project filter, so denial is scoped
+        // to the account and clears every filter's cached result.
+        const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
+        if (currentDenial.epoch !== denial.epoch) return { kind: 'denied' };
+        if (currentDenial.denied) qc.setQueryData<DeploymentsDenial>(denialKey, { ...currentDenial, denied: false });
+        return { kind: 'rows', rows };
       } catch (error) {
-        if (error instanceof ApiError && error.status === 403) return { kind: 'denied' };
+        if (error instanceof ApiError && error.status === 403) {
+          const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? denial;
+          qc.setQueryData<DeploymentsDenial>(denialKey, { epoch: currentDenial.epoch + 1, denied: true });
+          qc.setQueriesData<DeploymentsPageResult>({
+            queryKey: ['deployments', 'page'],
+            predicate: (query) => {
+              const filters = query.queryKey[2] as { account?: string; project?: string } | undefined;
+              return (filters?.account ?? '') === account;
+            },
+          }, { kind: 'denied' });
+          return { kind: 'denied' };
+        }
         throw error;
       }
     },
