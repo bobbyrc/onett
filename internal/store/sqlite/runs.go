@@ -53,6 +53,12 @@ func (s *Store) ListRuns(ctx context.Context, f store.RunFilter) ([]domain.Run, 
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
 	}
+	if f.ConversationID != "" {
+		c.add("json_extract(data, '$.conversation_id') = ?", f.ConversationID)
+	}
+	if f.SessionID != "" {
+		c.add("json_extract(data, '$.session_id') = ?", f.SessionID)
+	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))
 	}

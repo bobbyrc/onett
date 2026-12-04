@@ -11,6 +11,7 @@ import type {
   Conversation,
   Deployment,
   Friction,
+  GithubReposResponse,
   Goal,
   LogLine,
   LoopView,
@@ -26,6 +27,7 @@ import type {
   TriggerFiring,
 } from '../src/types';
 import { config as baseConfig, configDocument as baseConfigDocument } from './fixtures';
+import configSchema from '../src/lib/configSchema.fixture.json' with { type: 'json' };
 
 /** The clock the shots freeze at; every timestamp below is relative to it. */
 export const FROZEN = '2026-11-05T12:00:00Z';
@@ -1030,6 +1032,16 @@ export const projects: ProjectView[] = [
   proj('home-lab', { counts: { queued: 0, running: 1, review: 0, awaiting_approval: 0, blocked: 0 } }),
 ];
 
+export const githubRepos: GithubReposResponse = {
+  gh: { signed_in: true, user: 'bobbyrc', host: 'github.com' },
+  repos: [
+    { full_name: 'bobbyrc/onett', private: false, description: 'A self-hosted software factory for coding agents.', default_branch: 'main', pushed_at: ago(18), project: 'onett' },
+    { full_name: 'bobbyrc/retro-diffusion', private: true, description: 'Tools for generating pixel art sprites.', default_branch: 'main', pushed_at: ago(95), project: null },
+    { full_name: 'bobbyrc/home-lab', private: true, description: 'Infrastructure and service configuration for the home lab.', default_branch: 'main', pushed_at: ago(2 * DAY), project: 'home-lab' },
+    { full_name: 'bobbyrc/tiny-weather', private: false, description: 'A small weather dashboard built with Go and React.', default_branch: 'main', pushed_at: ago(5 * DAY), project: null },
+  ],
+};
+
 export const stats: Stats = {
   tasks_by_status: { queued: 4, running: 2, review: 1, awaiting_approval: 1, blocked: 1, failed: 1, done: 83, merged: 1 },
   active_runs: 2,
@@ -1458,6 +1470,7 @@ export const config = {
 } as typeof baseConfig;
 export const configDocument = {
   ...baseConfigDocument,
+  schema: configSchema,
   path: CONFIG_PATH,
   document: {
     server: { addr: '127.0.0.1:7777', data_dir: DATA_DIR },

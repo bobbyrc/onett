@@ -59,6 +59,8 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
       return { secrets: d.secrets };
     case 'projects':
       return variant === 'oneProject' ? d.oneProject : d.projects;
+    case 'github':
+      return a === 'repos' ? d.githubRepos : undefined;
     case 'tasks':
       if (!a) return variant === 'emptyTasks' ? [] : byStatus(d.tasks);
       if (b === 'conversation') return d.taskConversation;
@@ -222,6 +224,7 @@ const SCENES: Scene[] = [
   { route: '/triggers', variant: 'default', name: 'triggers_new', press: 'New trigger' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_schedule', press: 'Edit Weekday dependency check' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_issue', press: 'Edit Bug reports' },
+  { route: '/projects?add=1', variant: 'default', name: 'projects_add_repository_picker' },
 ];
 
 const fileName = (s: Scene) =>
@@ -246,6 +249,9 @@ for (const vp of VIEWPORTS) {
         test(fileName(scene), async ({ page }) => {
           await page.clock.setFixedTime(new Date(d.FROZEN));
           await install(page, scene.variant);
+          if (scene.route === '/config') {
+            expect(d.configDocument.schema.fields?.map((field) => field.key)).toHaveLength(12);
+          }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
@@ -264,6 +270,11 @@ for (const vp of VIEWPORTS) {
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).click();
             await page.getByRole('dialog').waitFor();
+          }
+          if (scene.name === 'projects_add_repository_picker') {
+            await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();
+            await expect(page.getByRole('button', { name: /bobbyrc\/retro-diffusion/ })).toBeVisible();
+            await expect(page.getByText('added as home-lab')).toBeVisible();
           }
           await page.addStyleTag({
             content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}',

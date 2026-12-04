@@ -317,6 +317,10 @@ children of onett and a restart ends them. And the environment is fixed when a p
 starts, so `ONETT_RUN_ID` names the run of the turn that started it, and a task created in a
 later turn is attributed to that earlier run. `ONETT_CONVERSATION_ID` does not change.
 
+When the chief of staff changes harnesses, Onett keeps the conversation and its message history.
+If the saved session ID belongs to a different harness, the next turn starts a fresh agent
+session. The new agent sees the new prompt, and the earlier messages remain visible in Onett.
+
 #### Run shim (`limits.run_shim`, on by default)
 
 Lets the daemon restart without killing running agents. Unless `run_shim: false`,
