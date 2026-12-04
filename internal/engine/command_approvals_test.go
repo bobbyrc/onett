@@ -227,6 +227,9 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	}
 	invalidated := make(chan error, 1)
 	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
+	if err := <-invalidated; err != nil {
+		t.Fatal(err)
+	}
 	if _, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("decision after invalidation = %v, want conflict", err)
 	}
@@ -234,9 +237,6 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 		t.Fatalf("reply calls before publication release = %d, want zero", reply.calls.Load())
 	}
 	close(gate.release)
-	if err := <-invalidated; err != nil {
-		t.Fatal(err)
-	}
 	if err := <-registered; !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("registration error = %v, want conflict after invalidation", err)
 	}
@@ -244,6 +244,30 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	if err != nil || len(ordered) != 2 || ordered[0].Type != domain.EvCommandApprovalRequested || ordered[1].Type != domain.EvApprovalDecided {
 		t.Fatalf("events after invalidation = %+v, %v; want requested then terminal", ordered, err)
 	}
+}
+
+func TestCommandApprovalReadinessTransitionSharesRevocationLock(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	binding := &commandReplyBinding{reply: &fakeCommandReply{}}
+	registration := &commandRegistration{revokedCh: make(chan struct{})}
+	commandReplies.Lock()
+	commandReplies.m[env.e] = map[string]*commandReplyBinding{"readiness-transition": binding}
+	commandReplies.registering[env.e] = map[string]*commandRegistration{"readiness-transition": registration}
+	if !publishCommandReplyReadinessLocked(env.e, "readiness-transition", binding, registration, nil) || !binding.ready {
+		commandReplies.Unlock()
+		t.Fatal("live registration did not become ready")
+	}
+	// Force revocation at the final readiness boundary. This is the interleaving
+	// that an unlock/check/write gap would allow; the transition must observe it.
+	binding.ready = false
+	if publishCommandReplyReadinessLocked(env.e, "readiness-transition", binding, registration, func() {
+		revokeCommandReplyLocked(env.e, "readiness-transition")
+	}) || binding.ready {
+		commandReplies.Unlock()
+		t.Fatal("registration revoked at readiness boundary became ready")
+	}
+	commandReplies.Unlock()
+	deleteCommandReply(env.e, "readiness-transition")
 }
 
 func TestCommandApprovalExpiredWhileEventDeliveryBlockedIsNotVisibleOrActionable(t *testing.T) {
