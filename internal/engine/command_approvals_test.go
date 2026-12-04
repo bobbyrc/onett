@@ -87,6 +87,9 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || reply.calls.Load() != 1 {
 		t.Fatalf("decision = %+v, reply calls %d", decided, reply.calls.Load())
 	}
+	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
+		t.Fatal("consumed command approval remains visible through a stale pending snapshot")
+	}
 	if len(reply.approved) != 1 || !reply.approved[0] {
 		t.Fatalf("reply decisions = %v, want [approve]", reply.approved)
 	}
@@ -197,6 +200,20 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	}
 	if reply.calls.Load() != 0 {
 		t.Fatalf("reply calls = %d, want zero", reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalReadinessAndRevocationAreOneTransition(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	binding := &commandReplyBinding{reply: &fakeCommandReply{}}
+	registration := &commandRegistration{revokedCh: make(chan struct{}), revoked: true}
+	commandReplies.Lock()
+	commandReplies.m[env.e] = map[string]*commandReplyBinding{"readiness-race": binding}
+	commandReplies.registering[env.e] = map[string]*commandRegistration{"readiness-race": registration}
+	ready := markCommandReplyReadyLocked(env.e, "readiness-race", binding, registration)
+	commandReplies.Unlock()
+	if ready || binding.ready {
+		t.Fatalf("ready transition = %v, binding.ready = %v; revoked registration must stay unclaimable", ready, binding.ready)
 	}
 }
 

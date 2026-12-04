@@ -143,13 +143,12 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	// cannot pass the readiness transition while publication is in flight.
 	data, _ := json.Marshal(created)
 	commandReplies.Lock()
-	if binding.revoked || registration.revoked {
+	if !markCommandReplyReadyLocked(e, created.ID, binding, registration) {
 		commandReplies.Unlock()
 		binding.mu.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
-	binding.ready = true
 	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
 		binding.ready = false
 		binding.revoked = true
@@ -162,6 +161,16 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	commandReplies.Unlock()
 	binding.mu.Unlock()
 	return created, nil
+}
+
+// markCommandReplyReadyLocked makes readiness and revocation one registry transition.
+// commandReplies must be locked by the caller.
+func markCommandReplyReadyLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration) bool {
+	if commandReplies.m[e][id] != binding || commandReplies.registering[e][id] != registration || binding.revoked || registration.revoked {
+		return false
+	}
+	binding.ready = true
+	return true
 }
 
 // cleanupRevokedRegistration settles a row after its process-local reply capability was
@@ -281,6 +290,9 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		a.DecidedBy = actor
 		return nil
 	})
+	if err == nil {
+		binding.ready = false
+	}
 	commandReplies.Unlock()
 	if err != nil {
 		return domain.Approval{}, err
@@ -381,6 +393,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			return nil
 		})
 		if updateErr == nil && won {
+			b.ready = false
 			b.revoked = true
 			delete(commandReplies.m[e], a.ID)
 		}
