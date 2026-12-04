@@ -90,7 +90,20 @@ type reattachFixture struct {
 	scm     *scmfake.Fake
 	cfg     *config.Config
 	// logOut, when set, receives the engines' log; nil discards it.
-	logOut io.Writer
+	logOut       io.Writer
+	recoveryDone chan struct{}
+}
+
+type recoverySignalStore struct {
+	store.Store
+	done chan struct{}
+	once sync.Once
+}
+
+func (s *recoverySignalStore) ListConversations(ctx context.Context, limit int) ([]domain.Conversation, error) {
+	convs, err := s.Store.ListConversations(ctx, limit)
+	s.once.Do(func() { close(s.done) })
+	return convs, err
 }
 
 func newReattachFixture(t *testing.T, stall, runTimeout time.Duration) *reattachFixture {
@@ -148,9 +161,10 @@ func (f *reattachFixture) engine(now func() time.Time) (e *Engine, stop func()) 
 		out = f.logOut
 	}
 	logger := slog.New(slog.NewTextHandler(out, nil))
+	f.recoveryDone = make(chan struct{})
 	e, err := New(Deps{
 		Config:     f.cfg,
-		Store:      f.st,
+		Store:      &recoverySignalStore{Store: f.st, done: f.recoveryDone},
 		Bus:        events.NewBus(f.st, logger),
 		Workspaces: workspace.New(filepath.Join(f.dataDir, "worktrees")),
 		Logger:     logger,
@@ -440,6 +454,11 @@ func TestReattachRejectsTaskFromArchivedProjectIdentity(t *testing.T) {
 	status := f.shimStatus(run.ID)
 
 	_, _ = f.engine(time.Now)
+	select {
+	case <-f.recoveryDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("engine recovery did not finish")
+	}
 	f.waitShimGone(run.ID)
 	rtWait(t, 15*time.Second, "old agent to stop", func() bool { return syscall.Kill(-status.AgentPGID, 0) == syscall.ESRCH })
 	rtWait(t, 15*time.Second, "recovery to settle the run", func() bool { return f.run(task.ID).Status != domain.RunRunning })
