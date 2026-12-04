@@ -129,6 +129,7 @@ func attachShim(ctx context.Context, p ProcSpec, client *runshim.Client, from in
 	}
 
 	proc.readers.Add(1)
+	proc.watchQuiet(p)
 	go func() {
 		defer proc.readers.Done()
 		proc.readShim(stream, client, p.lineFunc(proc), from)
