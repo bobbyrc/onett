@@ -53,12 +53,17 @@ describe('Loops settings', () => {
 
   it('keeps an invalid interval draft and names the expected duration form', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Issue Intake for home' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '5 minutes' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration greater than zero, such as 30s, 5m or 1h.'));
     expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('5 minutes');
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('offers a dedicated schedule action for ordinary project loops', () => {
+    renderPage();
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' }).length).toBeGreaterThan(0);
   });
 
   it('preserves interval inheritance when only changing an enabled switch', async () => {
@@ -92,7 +97,7 @@ describe('Loops settings', () => {
 
   it('keeps project reset limited to enabled and interval', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Issue Intake for home' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
