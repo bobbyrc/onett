@@ -38,6 +38,7 @@ const ROUTES = [
   `/triggers/${TRIGGER_ID}`,
   '/agents',
   '/config',
+  '/config?section=channels',
   '/users',
 ];
 

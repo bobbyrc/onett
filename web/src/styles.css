@@ -2695,6 +2695,21 @@ a.board-window:hover .board-name {
   margin: 0 0 12px;
 }
 
+.config-channel-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--panel-2);
+}
+
+.config-channel-setup p {
+  margin: 0;
+}
+
 .config-saved {
   margin: 0 0 8px;
 }

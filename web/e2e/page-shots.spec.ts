@@ -190,6 +190,7 @@ const SCENES: Scene[] = [
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
   { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
+  { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
@@ -297,6 +298,27 @@ for (const vp of VIEWPORTS) {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();
             await expect(page.getByRole('button', { name: /bobbyrc\/retro-diffusion/ })).toBeVisible();
             await expect(page.getByText('added as home-lab')).toBeVisible();
+          }
+          if (scene.name === 'config_channels') {
+            await expect(page.getByText('Setting up Telegram, Discord or ntfy? The Setup tab does it step by step, token included.')).toBeVisible();
+            await expect(page.getByText('Telegram channel', { exact: true })).toBeVisible();
+            await expect(page.getByText('Discord channel', { exact: true })).toBeVisible();
+            await expect(page.getByText('ntfy notifier', { exact: true })).toBeVisible();
+            await expect(page.getByText('Log notifier', { exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Add channel', exact: true })).toHaveCount(1);
+            await expect(page.getByRole('button', { name: 'Add allowed user id', exact: true })).toHaveCount(2);
+            await expect(page.getByRole('button', { name: 'Add notifier', exact: true })).toHaveCount(1);
+            await expect(page.locator('input[type="password"]')).toHaveCount(0);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
+            await page.getByRole('button', { name: 'Open Setup', exact: true }).click();
+            await expect(page).toHaveURL(/mode=setup/);
+            await expect(page.getByRole('group', { name: 'Setup flow' })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Telegram', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Discord', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'ntfy', exact: true })).toBeVisible();
+            await page.getByRole('button', { name: 'Visual', exact: true }).click();
+            await expect(page).not.toHaveURL(/mode=setup/);
+            await expect(page.getByRole('button', { name: 'Open Setup', exact: true })).toBeVisible();
           }
           await page.addStyleTag({
             content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}',
