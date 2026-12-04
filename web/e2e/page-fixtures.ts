@@ -452,6 +452,24 @@ export const endingRuns: Run[] = [
   endingRun('interrupted', 3, { status: 'interrupted', exit_code: -1, error: 'onett restarted while this run was active' }),
   endingRun('cancelled', 4, { status: 'cancelled', exit_code: -1 }),
   endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)' }),
+  // Live and quiet for 11 minutes, so /runs shows the warn line next to the fresh running rows.
+  {
+    id: ulid(306),
+    task_id: tasks[2].id,
+    project: 'onett',
+    role: 'senior-engineer',
+    harness: 'claude',
+    model: 'claude-sonnet-5-5',
+    status: 'running',
+    branch: tasks[2].branch,
+    started_at: ago(48),
+    last_output_at: ago(11),
+    exit_code: 0,
+    cost_usd: 1.32,
+    billing: 'metered',
+    input_tokens: 700_000,
+    output_tokens: 18_900,
+  },
 ];
 // A few hundred lines with the error in the middle, to shoot "Show in log".
 const longLines: LogLine[] = [];

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { axisMinutes, axisTicks, runBar } from './runbar';
+import { axisMinutes, axisTicks, outputState, runBar } from './runbar';
+import type { Run } from '../types';
 
 const MIN = 60_000;
 
@@ -41,5 +42,25 @@ describe('runBar', () => {
   it('never draws past the axis', () => {
     const bar = runBar(now - 90 * MIN, now, now, 30, 5 * MIN);
     expect(bar.flow + bar.quiet).toBe(100);
+  });
+});
+
+describe('outputState', () => {
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const at = (msAgo: number) => new Date(now - msAgo).toISOString();
+  const run = (started: number, last?: number) => ({ started_at: at(started), last_output_at: last === undefined ? undefined : at(last) }) as Run;
+
+  it('is not quiet while output is fresh', () => {
+    expect(outputState(run(41 * MIN, 3 * MIN), now)).toEqual({ quietMs: 3 * MIN, quiet: false });
+  });
+  it('is not quiet at exactly 5 minutes', () => {
+    expect(outputState(run(20 * MIN, 5 * MIN), now).quiet).toBe(false);
+  });
+  it('is quiet past 5 minutes', () => {
+    expect(outputState(run(20 * MIN, 5 * MIN + 1000), now)).toEqual({ quietMs: 5 * MIN + 1000, quiet: true });
+  });
+  it('counts from started_at before the first output', () => {
+    expect(outputState(run(2 * MIN), now)).toEqual({ quietMs: 2 * MIN, quiet: false });
+    expect(outputState(run(9 * MIN), now)).toEqual({ quietMs: 9 * MIN, quiet: true });
   });
 });

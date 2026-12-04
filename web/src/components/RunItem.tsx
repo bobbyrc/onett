@@ -5,14 +5,12 @@ import { useCan } from '../auth';
 import { useCancelRun, useTask } from '../queries';
 import { chatRunHref } from '../lib/chatRunLink';
 import { agentLabel } from '../lib/agentLabel';
-import { runBar } from '../lib/runbar';
+import { outputState, QUIET_AFTER_MS, runBar } from '../lib/runbar';
 import { elapsedMs, formatDuration, parseTime } from '../lib/time';
 import type { Run } from '../types';
 import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { RelTime } from './RelTime';
-
-const STALE_OUTPUT_MS = 5 * 60_000;
 
 /** `inLane`: the run sits under its project's lane, so the meta line leaves the project out. */
 export function RunItem({ run, scale, now, inLane = false }: { run: Run; scale: number; now: number; inLane?: boolean }) {
@@ -21,9 +19,8 @@ export function RunItem({ run, scale, now, inLane = false }: { run: Run; scale: 
   const canOperate = useCan('operate');
   const started = parseTime(run.started_at);
   const lastOutput = parseTime(run.last_output_at);
-  const quietMs = lastOutput ? now - lastOutput.getTime() : started ? now - started.getTime() : 0;
-  const stale = quietMs > STALE_OUTPUT_MS;
-  const bar = started ? runBar(started.getTime(), lastOutput?.getTime() ?? null, now, scale, STALE_OUTPUT_MS) : { flow: 0, quiet: 0 };
+  const { quietMs, quiet: stale } = outputState(run, now);
+  const bar = started ? runBar(started.getTime(), lastOutput?.getTime() ?? null, now, scale, QUIET_AFTER_MS) : { flow: 0, quiet: 0 };
   const who = inLane ? (run.task_id ? agentLabel(run.role) : 'Chat') : [run.task_id ? agentLabel(run.role) : '', run.project].filter(Boolean).join(' · ');
 
   return (

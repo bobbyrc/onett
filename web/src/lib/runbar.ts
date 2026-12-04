@@ -2,6 +2,9 @@
 // elapsed time, so a long or stalling run is visibly long. The part since the last output is drawn
 // apart, so a run that has gone quiet shows it.
 
+import type { Run } from '../types';
+import { parseTime } from './time';
+
 const MINUTE = 60_000;
 /** Axis lengths to choose from, in minutes. The axis is the smallest that fits the longest run. */
 const SCALES = [20, 40, 60, 120, 240, 480];
@@ -41,4 +44,19 @@ export function runBar(started: number, lastOutput: number | null, now: number, 
   if (now - last < quietAfterMs) return { flow: total, quiet: 0 };
   const flow = clamp(last - started);
   return { flow, quiet: Math.max(0, total - flow) };
+}
+
+/** Output silence after which a live run counts as quiet. Shared by Overview, Runs and Run detail. */
+export const QUIET_AFTER_MS = 5 * MINUTE;
+
+/**
+ * How long a live run has been silent, and whether that is long enough to call it quiet. Before
+ * the first output the silence is counted from `started_at`. `now` is epoch milliseconds.
+ */
+export function outputState(run: Run, now: number): { quietMs: number; quiet: boolean } {
+  const lastOutput = parseTime(run.last_output_at);
+  const started = parseTime(run.started_at);
+  const since = lastOutput ?? started;
+  const quietMs = since ? Math.max(0, now - since.getTime()) : 0;
+  return { quietMs, quiet: quietMs > QUIET_AFTER_MS };
 }
