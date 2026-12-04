@@ -128,27 +128,47 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
-	// Lock before making the binding visible. Invalidation can find it as soon as
-	// it enters the map, so publishing first would leave a gap where invalidation
-	// could finish before registration starts protecting the pending event.
+	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
+		registration.revoked = true
+		close(registration.revokedCh)
+		commandReplies.Unlock()
+		// The request expired before it became actionable or discoverable. Settle it
+		// without publishing a stale pending event; the live request still gets one
+		// bounded decline so the waiting process can finish.
+		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		won := false
+		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
+			if a.Status == domain.ApprovalPending {
+				now := e.d.Now()
+				a.Status, a.DecidedAt, won = domain.ApprovalExpired, &now, true
+			}
+			return nil
+		})
+		cancel()
+		if settleErr == nil && won {
+			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = reply.Reply(writeCtx, false)
+			writeCancel()
+			e.emitCommandApprovalSettled(expired, "Command approval expired")
+		}
+		return domain.Approval{}, fmt.Errorf("%w: command approval expired during registration", api.ErrConflict)
+	}
 	binding := &commandReplyBinding{reply: reply}
 	binding.mu.Lock()
 	if commandReplies.m[e] == nil {
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
 	commandReplies.m[e][created.ID] = binding
-	commandReplies.Unlock()
-	// Publish while holding the registry lock. Event consumers can then refresh after
-	// fan-out and block until the ready binding is visible. Invalidation and decisions
-	// cannot pass the readiness transition while publication is in flight.
-	data, _ := json.Marshal(created)
-	commandReplies.Lock()
+	// Publish while holding the registry lock from binding installation through
+	// readiness. Event consumers can refresh after fan-out and see a ready binding,
+	// while invalidation cannot slip between readiness validation and publication.
 	if !markCommandReplyReadyLocked(e, created.ID, binding, registration) {
 		commandReplies.Unlock()
 		binding.mu.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
+	data, _ := json.Marshal(created)
 	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
 		binding.ready = false
 		binding.revoked = true

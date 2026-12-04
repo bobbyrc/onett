@@ -26,6 +26,8 @@ type blockingCommandReply struct {
 	entered chan struct{}
 	release chan struct{}
 	calls   atomic.Int32
+	mu      sync.Mutex
+	values  []bool
 }
 
 type cancelingCommandReply struct {
@@ -41,8 +43,11 @@ func (f *cancelingCommandReply) Reply(_ context.Context, approved bool) error {
 	return nil
 }
 
-func (f *blockingCommandReply) Reply(ctx context.Context, _ bool) error {
+func (f *blockingCommandReply) Reply(ctx context.Context, approved bool) error {
 	f.calls.Add(1)
+	f.mu.Lock()
+	f.values = append(f.values, approved)
+	f.mu.Unlock()
 	close(f.entered)
 	select {
 	case <-f.release:
@@ -473,7 +478,7 @@ func (s *commandApprovalInsertGate) CreateApproval(ctx context.Context, a domain
 	return created, err
 }
 
-func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
+func TestCommandApprovalExpiresDuringInsertBeforeBindingWindow(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
 	gate := &commandApprovalInsertGate{Store: env.st, inserted: make(chan struct{}), release: make(chan struct{})}
@@ -489,25 +494,23 @@ func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending); err != nil || len(got) != 1 || got[0].Status != domain.ApprovalPending {
-		t.Fatalf("row during insert/binding window = %+v, %v; want pending", got, err)
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want expired conflict", err)
+	}
+	got, err := env.st.GetApproval(env.ctx, "insert-window")
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("row after expired registration = %+v, %v", got, err)
 	}
 	if env.e.CommandApprovalVisible("insert-window", domain.ApprovalPending) {
-		t.Fatal("pending insert without a published binding became visible")
-	}
-	close(gate.release)
-	if err := <-registered; err != nil {
-		t.Fatal(err)
-	}
-	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
-	if err != nil || len(rows) != 1 || !env.e.CommandApprovalVisible(rows[0].ID, rows[0].Status) {
-		t.Fatalf("ready request visibility = rows %+v, err %v", rows, err)
-	}
-	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
-		t.Fatal(err)
+		t.Fatal("expired registration became visible")
 	}
 	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
 		t.Fatalf("expiry replies = %v, calls %d; want one decline", reply.approved, reply.calls.Load())
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 1 || events[0].Type != domain.EvApprovalDecided {
+		t.Fatalf("expired registration events = %+v, %v; want only terminal", events, err)
 	}
 }
 
@@ -588,6 +591,11 @@ func TestCommandApprovalConcurrentDecisionsWriteOnce(t *testing.T) {
 		firstDone <- err
 	}()
 	<-reply.entered
+	// A list request may already have fetched the pending row before the claim.
+	// Its later visibility check must observe that the claim consumed the binding.
+	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
+		t.Fatal("claimed approval remained visible while its reply was blocked")
+	}
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
