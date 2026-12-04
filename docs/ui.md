@@ -587,10 +587,15 @@ stations are hollow; stations not yet reached are dim. From 960px the page has t
 main column, and a 300px spec sheet that stays in view. The sheet lists risk with its reasons,
 pull request and branch, attempts, project, kind, role, source, parent, created, updated and ID.
 Under 960px it is one column, with the sheet directly after "Needs you". The main column, top to
-bottom: Needs you (only when something waits: the blocked reason with Retry and Cancel, a note
-that the project is paused, and pending approvals with their decide controls); Summary and Body
+bottom: Needs you (only when something waits: a callout titled "Blocked 8h ago" with the reason
+and, under it, the underlying error in monospace clamped to three lines with Show full error / Hide
+error, then Retry and Cancel; a note that the project is paused; and pending approvals with their
+decide controls. A viewer sees "Waiting on an operator" and a line saying only an operator can
+retry or cancel, with no buttons); Stopped (a cancelled or failed task: a muted "Cancelled" callout
+with the cancel reason, or a "Failed" callout with the newest run error; "No reason was recorded."
+when there is none); Summary and Body
 (Markdown, when present); Runs (# is the attempt number in start order, then status, harness ·
-model, started, duration, cost and link); Subtasks (when there are any); Decided approvals (one
+model, started, duration, cost and link; a task that is not queued and has no runs says "No agent ran this task."); Subtasks (when there are any); Decided approvals (one
 compact row each: decision, title, time and note).
 An ID the server does not know (deleted, or a wrong link) shows "Task not found", one line saying
 why, and a Back to tasks button instead.
