@@ -184,6 +184,11 @@ token cannot create another chat, change configuration, inspect approvals, event
 other projects. The normal agent token and Factory chat retain their existing permissions. Old
 conversations keep their IDs and content and continue to use the old token rules.
 
+Task agents delegated from a project chat receive a separate read-only worker token bound to the
+same immutable project ID. It can read tasks, goals and deployments in that project only; it cannot
+read another project or use any write route. Factory-delegated workers keep the existing
+factory-wide read-only worker token.
+
 Which role may call each route: every `GET` needs `viewer` or better (the token included). Every
 `POST` that acts on work (tasks, approvals, pause, loops, chat, `config/reload`, projects) needs
 `operator` or better (the token included). Everything under `/users`, `/secrets`, `/notify/test`, `/channels/test`, `/restart` and `/config/file` and

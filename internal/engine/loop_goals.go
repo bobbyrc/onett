@@ -16,8 +16,12 @@ import (
 // goalsLoop wakes the orchestrator on each active goal of p whose previous step has settled.
 // It never waits for a turn: the turn runs in the background and checks its own outcome.
 func (e *Engine) goalsLoop(ctx context.Context, p *config.Project) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return err
+	}
 	goals, err := e.d.Store.ListGoals(ctx, store.GoalFilter{
-		Project: p.Name, Statuses: []domain.GoalStatus{domain.GoalActive},
+		Project: p.Name, ProjectID: identity.ID, Statuses: []domain.GoalStatus{domain.GoalActive},
 	})
 	if err != nil {
 		return err
@@ -40,6 +44,12 @@ var errConvBusy = errors.New("conversation is busy")
 // goalStep starts a turn for g when it is due: nothing it queued is still in flight, the
 // conversation is free, and something changed since the last turn.
 func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal) error {
+	if g.ProjectID != "" {
+		identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+		if err != nil || identity.ID != g.ProjectID {
+			return nil
+		}
+	}
 	if g.ConversationID == "" {
 		return nil
 	}
@@ -48,6 +58,9 @@ func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal)
 		return err
 	}
 	if conv.Busy {
+		return nil
+	}
+	if conv.ProjectID != g.ProjectID {
 		return nil
 	}
 	tasks, err := e.d.Store.ListTasks(ctx, store.TaskFilter{GoalID: g.ID, Limit: 500})

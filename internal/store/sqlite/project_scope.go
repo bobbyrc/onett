@@ -122,16 +122,34 @@ func (s *Store) ReconcileProjects(ctx context.Context, projects []domain.Project
 	}
 
 	return withTx(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT id, name FROM project_identities WHERE archived = 0`)
+		rows, err := tx.QueryContext(ctx, `SELECT id, name, pending_rename_to FROM project_identities WHERE archived = 0`)
 		if err != nil {
 			return fmt.Errorf("list active project identities: %w", err)
 		}
 		active := make(map[string]string, len(projects))
 		for rows.Next() {
-			var id, name string
-			if err := rows.Scan(&id, &name); err != nil {
+			var id, name, pending string
+			if err := rows.Scan(&id, &name, &pending); err != nil {
 				rows.Close()
 				return fmt.Errorf("scan active project identity: %w", err)
+			}
+			if pending != "" {
+				if _, targetExists := byName[pending]; targetExists {
+					if _, sourceExists := byName[name]; !sourceExists {
+						if err := renameProjectReferences(ctx, tx, id, name, pending); err != nil {
+							rows.Close()
+							return err
+						}
+						if _, err := tx.ExecContext(ctx, `UPDATE project_identities SET name = ?, pending_rename_to = '' WHERE id = ?`, pending, id); err != nil {
+							rows.Close()
+							return err
+						}
+						name = pending
+					}
+				} else if _, err := tx.ExecContext(ctx, `UPDATE project_identities SET pending_rename_to = '' WHERE id = ?`, id); err != nil {
+					rows.Close()
+					return err
+				}
 			}
 			active[name] = id
 		}
@@ -167,6 +185,40 @@ func (s *Store) ReconcileProjects(ctx context.Context, projects []domain.Project
 		}
 		return nil
 	})
+}
+
+// BeginProjectRename records the owner's explicit rename before the config file changes. Startup
+// reconciliation completes it only when the new key is present and the old key is absent.
+func (s *Store) BeginProjectRename(ctx context.Context, oldName, newName string) error {
+	if strings.TrimSpace(newName) == "" {
+		return errors.New("new project name is required")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE project_identities SET pending_rename_to = ? WHERE name = ? AND archived = 0`, newName, oldName)
+	if err != nil {
+		return fmt.Errorf("record project rename: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return store.ErrNotFound
+	}
+	return nil
+}
+
+func renameProjectReferences(ctx context.Context, tx *sql.Tx, id, oldName, newName string) error {
+	for _, table := range []string{"tasks", "goals", "runs", "deployments", "signals", "friction"} {
+		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET project = ?, data = json_set(data, '$.project', ?) WHERE project_id = ?`, newName, newName, id); err != nil {
+			return fmt.Errorf("rename %s project references: %w", table, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET data = json_set(data, '$.project', ?) WHERE json_extract(data, '$.project_id') = ?`, newName, id); err != nil {
+		return fmt.Errorf("rename project conversation references: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET project = ?, data = json_set(data, '$.project', ?) WHERE project = ?`, newName, newName, oldName); err != nil {
+		return fmt.Errorf("rename project trigger references: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE loop_state SET project = ?, data = json_set(data, '$.project', ?) WHERE project = ?`, newName, newName, oldName); err != nil {
+		return fmt.Errorf("rename project loop state references: %w", err)
+	}
+	return nil
 }
 
 // backfillProjectIDs attaches legacy project records to the identity active during the first
@@ -257,7 +309,7 @@ func (s *Store) RenameProjectIdentity(ctx context.Context, oldName, newName stri
 			return err
 		}
 		if newName != oldName {
-			if _, err := tx.ExecContext(ctx, `UPDATE project_identities SET name = ? WHERE id = ?`, newName, p.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE project_identities SET name = ?, pending_rename_to = '' WHERE id = ?`, newName, p.ID); err != nil {
 				return fmt.Errorf("rename project identity %q to %q: %w", oldName, newName, err)
 			}
 			for _, table := range []string{"tasks", "goals", "runs", "deployments", "signals", "friction"} {

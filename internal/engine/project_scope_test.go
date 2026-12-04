@@ -12,6 +12,7 @@ import (
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/store"
+	"github.com/bobbyrc/onett/internal/workspace"
 )
 
 func TestProjectChatUsesConversationBoundTokenAndScopedContext(t *testing.T) {
@@ -43,6 +44,17 @@ func TestProjectChatUsesConversationBoundTokenAndScopedContext(t *testing.T) {
 	factory := domain.Conversation{}
 	assert.Equal(t, "derived-agent-token", r.e.chatEnv(factory, "run-id")["ONETT_TOKEN"])
 	assert.Contains(t, chatSnapshot(r.e.Config(), factory), "The factory right now")
+}
+
+func TestProjectTaskEnvUsesProjectBoundReadOnlyWorkerToken(t *testing.T) {
+	r := rtNewEngine(t, rtOpts{projects: []string{"alpha", "beta"}})
+	identity, err := r.st.GetProjectIdentity(context.Background(), "alpha")
+	require.NoError(t, err)
+	r.e.d.AgentEnv = map[string]string{"ONETT_TOKEN": "worker-base"}
+	env := r.e.taskEnv(domain.Task{ProjectID: identity.ID}, domain.Run{}, r.e.Config().Projects["alpha"], workspace.Workspace{})
+	projectID, ok := auth.ParseProjectWorkerToken(env["ONETT_TOKEN"], "worker-base")
+	require.True(t, ok)
+	assert.Equal(t, identity.ID, projectID)
 }
 
 func TestProjectChatRejectsArchivedProjectBeforeStoringSend(t *testing.T) {

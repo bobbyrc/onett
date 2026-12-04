@@ -46,6 +46,20 @@ func TestProjectConversationTokenIsAuthenticatedAndBound(t *testing.T) {
 	}
 }
 
+func TestProjectWorkerTokenIsAuthenticatedAndBound(t *testing.T) {
+	base := WorkerToken("owner-secret")
+	token := ProjectWorkerToken(base, "project-a")
+	if got, ok := ParseProjectWorkerToken(token, base); !ok || got != "project-a" {
+		t.Fatalf("parse = %q, %t", got, ok)
+	}
+	if _, ok := ParseProjectWorkerToken(token, WorkerToken("other-owner")); ok {
+		t.Fatal("authenticated with another worker token")
+	}
+	if ProjectWorkerToken("", "project-a") != "" {
+		t.Fatal("empty base minted authority")
+	}
+}
+
 func TestSetupCodeDiffersFromAgentToken(t *testing.T) {
 	code := SetupCode("owner-secret")
 	if !hex64.MatchString(code) {

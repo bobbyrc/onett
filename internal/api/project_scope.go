@@ -30,6 +30,13 @@ func (s *server) projectScope(next http.Handler) http.Handler {
 			scopedForbidden(w)
 			return
 		}
+		if p.worker {
+			if !s.allowScopedWorkerRequest(w, r, identity) {
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		conv, err := s.opts.Store.GetConversation(r.Context(), p.conversationID)
 		if err != nil || conv.TaskID != "" || conv.ProjectID != identity.ID || conv.Project != identity.Name {
 			scopedForbidden(w)
@@ -40,6 +47,36 @@ func (s *server) projectScope(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *server) allowScopedWorkerRequest(w http.ResponseWriter, r *http.Request, project domain.ProjectIdentity) bool {
+	if r.Method != http.MethodGet {
+		scopedForbidden(w)
+		return false
+	}
+	path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1"), "/")
+	parts := strings.Split(path, "/")
+	switch {
+	case path == "tasks" || path == "goals" || path == "deployments":
+		return scopeProjectQuery(w, r, project)
+	case len(parts) == 2 && parts[0] == "tasks":
+		task, err := s.opts.Store.GetTask(r.Context(), parts[1])
+		if err == nil && task.ProjectID == project.ID {
+			return true
+		}
+	case len(parts) == 2 && parts[0] == "goals":
+		goal, err := s.opts.Store.GetGoal(r.Context(), parts[1])
+		if err == nil && goal.ProjectID == project.ID {
+			return true
+		}
+	case len(parts) == 2 && parts[0] == "deployments":
+		dep, err := s.opts.Store.GetDeployment(r.Context(), parts[1])
+		if err == nil && dep.ProjectID == project.ID {
+			return true
+		}
+	}
+	scopedForbidden(w)
+	return false
 }
 
 func scopedForbidden(w http.ResponseWriter) {

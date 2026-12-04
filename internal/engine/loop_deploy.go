@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -74,8 +75,12 @@ func (h *deployHealthTally) pass(id string) {
 // deployLoop releases merged work one task at a time and verifies each release until it is
 // healthy, or rolls it back.
 func (e *Engine) deployLoop(ctx context.Context, p *config.Project) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return err
+	}
 	if p.Deploy == nil {
-		return e.finishUndeployed(ctx, p)
+		return e.finishUndeployed(ctx, p, identity.ID)
 	}
 	if e.d.DeployerFor == nil {
 		return errors.New("deploy watch: no deployer factory")
@@ -84,26 +89,36 @@ func (e *Engine) deployLoop(ctx context.Context, p *config.Project) error {
 	if err != nil {
 		return fmt.Errorf("deploy watch: deployer: %w", err)
 	}
-	releases, err := e.d.Store.ListDeployments(ctx, p.Name, 20)
+	releases, err := e.d.Store.ListDeployments(ctx, p.Name, 1000)
 	if err != nil {
 		return fmt.Errorf("deploy watch: list deployments: %w", err)
 	}
+	releases = slices.DeleteFunc(releases, func(d domain.Deployment) bool { return d.ProjectID != identity.ID })
 	for _, d := range releases { // newest first
 		switch d.State {
 		case domain.DeployPending, domain.DeployDeploying, domain.DeployVerifying:
+			if d.TaskID != "" {
+				task, err := e.d.Store.GetTask(ctx, d.TaskID)
+				if err != nil {
+					return fmt.Errorf("deploy watch: load task %s for deployment %s: %w", d.TaskID, d.ID, err)
+				}
+				if task.ProjectID != identity.ID || task.Project != p.Name || d.ProjectID != identity.ID || d.Project != p.Name {
+					return fmt.Errorf("deploy watch: deployment %s and task %s do not belong to active project %s", d.ID, task.ID, p.Name)
+				}
+			}
 			return e.advanceRelease(ctx, p, dep, d)
 		}
 	}
 	if e.projectPaused(p.Name) {
 		return nil // paused: releases in flight were advanced above, but nothing new starts
 	}
-	return e.startRelease(ctx, p, dep)
+	return e.startRelease(ctx, p, dep, identity.ID)
 }
 
 // finishUndeployed marks merged tasks done for a project that has no deployer.
-func (e *Engine) finishUndeployed(ctx context.Context, p *config.Project) error {
+func (e *Engine) finishUndeployed(ctx context.Context, p *config.Project, projectID string) error {
 	merged, err := e.d.Store.ListTasks(ctx, store.TaskFilter{
-		Project: p.Name, Statuses: []domain.TaskStatus{domain.TaskMerged}, Limit: 1000,
+		Project: p.Name, ProjectID: projectID, Statuses: []domain.TaskStatus{domain.TaskMerged}, Limit: 1000,
 	})
 	if err != nil {
 		return fmt.Errorf("deploy watch: list merged tasks: %w", err)
@@ -121,9 +136,9 @@ func (e *Engine) finishUndeployed(ctx context.Context, p *config.Project) error 
 }
 
 // startRelease deploys the oldest merged task's merge commit.
-func (e *Engine) startRelease(ctx context.Context, p *config.Project, dep deploy.Deployer) error {
+func (e *Engine) startRelease(ctx context.Context, p *config.Project, dep deploy.Deployer, projectID string) error {
 	merged, err := e.d.Store.ListTasks(ctx, store.TaskFilter{
-		Project: p.Name, Statuses: []domain.TaskStatus{domain.TaskMerged}, Limit: 1000,
+		Project: p.Name, ProjectID: projectID, Statuses: []domain.TaskStatus{domain.TaskMerged}, Limit: 1000,
 	})
 	if err != nil {
 		return fmt.Errorf("deploy watch: list merged tasks: %w", err)
@@ -144,6 +159,7 @@ func (e *Engine) startRelease(ctx context.Context, p *config.Project, dep deploy
 	now := e.d.Now().UTC()
 	d, err := e.d.Store.CreateDeployment(ctx, domain.Deployment{
 		Project:   p.Name,
+		ProjectID: oldest.ProjectID,
 		TaskID:    oldest.ID,
 		Ref:       oldest.MergeSHA,
 		State:     domain.DeployPending,

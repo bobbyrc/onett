@@ -627,6 +627,10 @@ func (e *Engine) StartStoredChatMessage(ctx context.Context, conversationID, mes
 		e.releaseConversation(ctx, conv.ID)
 		return err
 	}
+	if len(queued) == 0 {
+		e.releaseConversation(ctx, conv.ID)
+		return nil
+	}
 	texts, ids := chatTexts(queued)
 	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		e.restoreQueued(ctx, ids)
@@ -725,10 +729,11 @@ func messageTexts(msgs []domain.ChatMessage) (texts, ids []string) {
 // startTurn runs one orchestrator turn in the background with the given owner message texts
 // joined as its prompt. The conversation is already busy. On failure to start it clears the flag.
 func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids, images []string) error {
+	claimedID := conv.ID
 	var err error
 	conv, err = e.validateChatProject(ctx, conv)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseConversation(context.WithoutCancel(ctx), claimedID)
 		return err
 	}
 	prompt := strings.Join(texts, "\n\n")

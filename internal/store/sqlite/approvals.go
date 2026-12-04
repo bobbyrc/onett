@@ -95,6 +95,15 @@ func (s *Store) CreateDeployment(ctx context.Context, d domain.Deployment) (doma
 		if err != nil {
 			return err
 		}
+		if d.TaskID != "" {
+			task, err := tasks.get(ctx, tx, d.TaskID)
+			if err != nil {
+				return fmt.Errorf("deployment task %s: %w", d.TaskID, err)
+			}
+			if task.ProjectID != d.ProjectID || task.Project != d.Project {
+				return fmt.Errorf("deployment task %s belongs to another project", d.TaskID)
+			}
+		}
 		return deployments.insert(ctx, tx, d)
 	}); err != nil {
 		return domain.Deployment{}, fmt.Errorf("create deployment: %w", err)

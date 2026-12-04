@@ -76,6 +76,13 @@ project name matches the active imported identity; nonempty historical reference
 Records that cannot be matched keep their original IDs and content but do not become visible to a
 scoped token.
 
+Migration 14 adds a pending rename destination. The explicit rename records that intent before
+writing YAML. On startup, reconciliation completes it only when the new key exists and the old key
+does not; when YAML still has the old key, it clears the intent and keeps the original identity.
+This recovers a daemon exit between the YAML write and the SQLite identity update without treating
+repository or path matches as rename evidence. Project-delegated task workers keep the worker role
+and receive a read-only token bound to the same project ID.
+
 The migrations are additive and remain applied if the binary is rolled back. An older binary can
 continue reading legacy IDs and history, but it does not enforce fixed scope for new project
 conversations. Do not send a scoped conversation through an older binary; restore the fixed-scope

@@ -168,6 +168,25 @@ func TestScopedFirstSendIsIdempotentAndRequiresProjectID(t *testing.T) {
 	assert.Empty(t, old.ProjectID, "legacy default-project requests keep their old unscoped semantics")
 }
 
+func TestProjectWorkerTokenReadsOnlyItsProject(t *testing.T) {
+	x := newHarness(t)
+	a, b := seedScopeProjects(t, x)
+	ctx := context.Background()
+	taskA, err := x.st.CreateTask(ctx, domain.Task{Project: a.Name, ProjectID: a.ID, Status: domain.TaskQueued, Title: "A"})
+	require.NoError(t, err)
+	taskB, err := x.st.CreateTask(ctx, domain.Task{Project: b.Name, ProjectID: b.ID, Status: domain.TaskQueued, Title: "B"})
+	require.NoError(t, err)
+	token := auth.ProjectWorkerToken(auth.WorkerToken(testToken), a.ID)
+	rec := x.authReq(t, http.MethodGet, "/api/v1/tasks", "", withToken(token))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), taskA.ID)
+	assert.NotContains(t, rec.Body.String(), taskB.ID)
+	rec = x.authReq(t, http.MethodGet, "/api/v1/tasks?project="+b.Name, "", withToken(token))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	rec = x.authReq(t, http.MethodGet, "/api/v1/tasks/"+taskB.ID, "", withToken(token))
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+}
+
 func TestExplicitProjectRenamePreservesIdentityAndConversationHistory(t *testing.T) {
 	x := newHarness(t)
 	ctx := context.Background()

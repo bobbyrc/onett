@@ -286,6 +286,7 @@ var migrations = []string{
 	CREATE INDEX deployments_project_id_started ON deployments (project_id, started_at DESC);
 	CREATE INDEX signals_project_id_updated ON signals (project_id, updated_at DESC);
 	CREATE INDEX friction_project_id_updated ON friction (project_id, updated_at DESC);`,
+	`ALTER TABLE project_identities ADD COLUMN pending_rename_to TEXT NOT NULL DEFAULT '';`,
 }
 
 // migrate applies every migration whose version is not yet recorded, each in its own transaction.

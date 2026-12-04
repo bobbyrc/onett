@@ -30,7 +30,7 @@ func (e *Engine) CreateGoal(ctx context.Context, g domain.Goal) (domain.Goal, er
 		return domain.Goal{}, err
 	}
 	conv, err := e.d.Store.CreateConversation(ctx, domain.Conversation{
-		Title: g.Title, Project: g.Project, GoalID: g.ID,
+		Title: g.Title, Project: g.Project, ProjectID: g.ProjectID, GoalID: g.ID,
 	})
 	if err == nil {
 		g, err = e.d.Store.UpdateGoal(ctx, g.ID, func(g *domain.Goal) error {

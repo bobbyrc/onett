@@ -207,6 +207,10 @@ func (s *server) principal(next http.Handler) http.Handler {
 			return
 		}
 		if token := bearerValue(r); token != "" {
+			if projectID, ok := auth.ParseProjectWorkerToken(token, s.workerToken); ok {
+				next.ServeHTTP(w, r.WithContext(withPrincipal(ctx, principal{token: true, worker: true, scoped: true, projectID: projectID})))
+				return
+			}
 			if projectID, conversationID, ok := auth.ParseProjectConversationToken(token, s.agentToken); ok {
 				var allowed auth.AgentAllowances
 				if cfg := s.opts.Controller.Config(); cfg != nil {

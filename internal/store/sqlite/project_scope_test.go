@@ -103,6 +103,20 @@ func TestRenameProjectIdentityPreservesIdentity(t *testing.T) {
 	assert.Empty(t, oldState.Cursor)
 }
 
+func TestProjectRenameIntentRecoversAcrossConfigWrite(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "old", Repo: "acme/old", Path: "/repo"}}))
+	before, err := s.GetProjectIdentity(ctx, "old")
+	require.NoError(t, err)
+	require.NoError(t, s.BeginProjectRename(ctx, "old", "new"))
+	// Simulate a process exit after the YAML write but before the explicit SQLite update.
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "new", Repo: "acme/old", Path: "/repo"}}))
+	after, err := s.GetProjectIdentity(ctx, "new")
+	require.NoError(t, err)
+	assert.Equal(t, before.ID, after.ID)
+}
+
 func TestProjectIDBackfillAndNameReuseStayIsolated(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

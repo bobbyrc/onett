@@ -32,6 +32,39 @@ func ProjectConversationToken(baseAgentToken, projectID, conversationID string) 
 	return "pc1." + claims + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// ProjectWorkerToken returns a read-only worker token limited to one project identity.
+func ProjectWorkerToken(baseWorkerToken, projectID string) string {
+	if baseWorkerToken == "" || projectID == "" {
+		return ""
+	}
+	claim := base64.RawURLEncoding.EncodeToString([]byte(projectID))
+	mac := hmac.New(sha256.New, []byte(baseWorkerToken))
+	mac.Write([]byte("onett project worker token v1\x00" + claim))
+	return "pw1." + claim + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// ParseProjectWorkerToken authenticates a worker token bound to one project identity.
+func ParseProjectWorkerToken(token, baseWorkerToken string) (projectID string, ok bool) {
+	parts := strings.Split(token, ".")
+	if baseWorkerToken == "" || len(parts) != 3 || parts[0] != "pw1" {
+		return "", false
+	}
+	project, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(project) == 0 {
+		return "", false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, []byte(baseWorkerToken))
+	mac.Write([]byte("onett project worker token v1\x00" + parts[1]))
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return "", false
+	}
+	return string(project), true
+}
+
 // ParseProjectConversationToken authenticates and returns the project and conversation claims
 // carried by a scoped token.
 func ParseProjectConversationToken(token, baseAgentToken string) (projectID, conversationID string, ok bool) {

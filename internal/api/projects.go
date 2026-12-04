@@ -206,6 +206,9 @@ func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
 		if !ok || projects[oldName] == nil {
 			return nil, fmt.Errorf("project %q: %w", oldName, store.ErrNotFound)
 		}
+		if projects[newName] != nil {
+			return nil, fmt.Errorf("%w: project %q already exists", ErrConflict, newName)
+		}
 		changes := []config.Change{
 			{Op: "set", Path: []string{"projects", newName}, Value: projects[oldName]},
 			{Op: "delete", Path: []string{"projects", oldName}},
@@ -213,7 +216,14 @@ func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
 		if root["self_project"] == oldName {
 			changes = append(changes, config.Change{Op: "set", Path: []string{"self_project"}, Value: newName})
 		}
-		return config.ApplyChanges(current, changes)
+		text, err := config.ApplyChanges(current, changes)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.opts.Store.BeginProjectRename(r.Context(), oldName, newName); err != nil {
+			return nil, err
+		}
+		return text, nil
 	}, func() error {
 		var err error
 		renamed, err = s.opts.Store.RenameProjectIdentity(r.Context(), oldName, newName)

@@ -77,6 +77,7 @@ type Store interface {
 	ReconcileProjects(ctx context.Context, projects []domain.ProjectIdentity) error
 	GetProjectIdentity(ctx context.Context, name string) (domain.ProjectIdentity, error)
 	GetProjectIdentityByID(ctx context.Context, id string) (domain.ProjectIdentity, error)
+	BeginProjectRename(ctx context.Context, oldName, newName string) error
 	RenameProjectIdentity(ctx context.Context, oldName, newName string) (domain.ProjectIdentity, error)
 	// CreateConversationWithFirstMessage creates a project conversation and its accepted first
 	// message atomically. Reusing key returns the original pair with created=false.

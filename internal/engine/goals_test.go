@@ -124,6 +124,7 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Ship parts", conv.Title)
 	assert.Equal(t, "demo", conv.Project)
+	assert.Equal(t, goal.ProjectID, conv.ProjectID)
 	assert.Equal(t, goal.ID, conv.GoalID)
 
 	g.tick(t)
