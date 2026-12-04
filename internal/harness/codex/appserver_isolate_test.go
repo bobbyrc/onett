@@ -30,13 +30,15 @@ K = "v"
 
   [mcp_servers."node-repl"]
 command = "y"
+[ mcp_servers.spaced ]
+command = "z"
 # [mcp_servers.commented]
 [plugins."a@b"]
 `
 	home := writeCodexConfig(t, good)
 	names, err := mcpServerNames(filepath.Join(home, "config.toml"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{"hindsight", "node-repl"}, names)
+	assert.Equal(t, []string{"hindsight", "node-repl", "spaced"}, names)
 
 	none, err := mcpServerNames(filepath.Join(t.TempDir(), "absent.toml"))
 	require.NoError(t, err, "no config file means no servers")
@@ -49,6 +51,9 @@ command = "y"
 		"odd name":     "[mcp_servers.\"a.b\"]\ncommand = \"x\"\n",
 		"space":        "[mcp_servers.\"my server\"]\n",
 		"array tables": "[[mcp_servers]]\n",
+		"quoted table": "[\"mcp_servers\".a]\n",
+		"spaced array": "[[ mcp_servers ]]\n",
+		"spaced bare":  "[ mcp_servers ]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := mcpServerNames(filepath.Join(writeCodexConfig(t, body), "config.toml"))
@@ -139,4 +144,15 @@ func TestIsolatedChatRunsOnTheAppServer(t *testing.T) {
 	assert.True(t, steerable)
 	res, _ := finish(t, sess)
 	assert.NotEmpty(t, res.FinalText)
+}
+
+// A one-shot run (no conversation) is isolated on the app-server too, not sent to exec.
+func TestIsolatedOneShotRunsOnTheAppServer(t *testing.T) {
+	home := writeCodexConfig(t, "[mcp_servers.hindsight]\ncommand = \"x\"\n")
+	r := appServerRunner(t, map[string]string{"CODEX_HOME": home})
+	r.cfg.Isolate = true
+	sess := startTurn(t, r, harness.Spec{Workdir: t.TempDir(), Prompt: "hi"})
+	res, _ := finish(t, sess)
+	assert.NotEmpty(t, res.FinalText)
+	assert.True(t, r.appServerWanted(harness.Spec{}))
 }

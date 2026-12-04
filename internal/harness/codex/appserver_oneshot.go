@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -95,7 +96,7 @@ func (o *oneShot) exitResult(s *appSession, tail []string) harness.Result {
 // reattachment gets its own session and oneShot, so one spec serves one process only.
 func (r *runner) oneShotProcSpec(spec harness.Spec, s *appSession, o *oneShot, proc **harness.Proc) harness.ProcSpec {
 	return harness.ProcSpec{
-		Command:       buildAppServerArgs(r.cfg, spec),
+		Command:       buildAppServerArgs(r.cfg, spec, s.iso),
 		Dir:           spec.Workdir,
 		Env:           mergeEnv(r.cfg.Env, spec.Env),
 		InheritEnv:    r.cfg.InheritEnv,
@@ -115,7 +116,11 @@ func (r *runner) oneShotProcSpec(spec harness.Spec, s *appSession, o *oneShot, p
 
 // startAppServerRun runs spec as one turn on its own app-server process.
 func (r *runner) startAppServerRun(ctx context.Context, spec harness.Spec) (harness.Session, error) {
-	s := r.newSession(spec)
+	iso, err := r.isolationFor(spec)
+	if err != nil {
+		return nil, fmt.Errorf("isolate: %w", err)
+	}
+	s := r.newSession(spec, iso)
 	first, err := s.encodeTurn(spec.Prompt) // the initialize request; the server's replies drive the rest
 	if err != nil {
 		return nil, err
@@ -135,7 +140,10 @@ func (r *runner) startAppServerRun(ctx context.Context, spec harness.Spec) (harn
 
 // reattachAppServerRun follows an app-server run that an earlier onett started behind the shim.
 func (r *runner) reattachAppServerRun(ctx context.Context, spec harness.Spec, from int64) (harness.Session, error) {
-	s := r.newSession(spec)
+	// A reattached process is already running with its flags; a denylist that cannot be read
+	// now only affects the session's thread/start payload, which a running process never resends.
+	iso, _ := r.isolationFor(spec)
+	s := r.newSession(spec, iso)
 	o := &oneShot{}
 	var proc *harness.Proc
 	p, err := harness.ReattachProcess(ctx, r.oneShotProcSpec(spec, s, o, &proc), from)
@@ -149,10 +157,20 @@ func (r *runner) reattachAppServerRun(ctx context.Context, spec harness.Spec, fr
 
 // replayAppServerRun parses a dead shim's log with a fresh session.
 func (r *runner) replayAppServerRun(spec harness.Spec, from int64) ([]harness.Event, error) {
-	s := r.newSession(spec)
+	s := r.newSession(spec, nil)
 	return harness.ReplayProcessLog(harness.ProcSpec{
 		RunID: spec.RunID, Shim: r.cfg.Shim, Respond: (&oneShot{}).respond(s),
 	}, from)
+}
+
+// appServerWanted is the setting-based guess for a run that has written nothing: app-server is on
+// and, when isolated, the owner's MCP servers can be listed (else Start fell back to exec).
+func (r *runner) appServerWanted(spec harness.Spec) bool {
+	if !r.cfg.AppServer {
+		return false
+	}
+	_, err := r.isolationFor(spec)
+	return err == nil
 }
 
 // isAppServerRun says whether the run behind the shim is an app-server process: the first line it
@@ -160,17 +178,17 @@ func (r *runner) replayAppServerRun(spec harness.Spec, from int64) ([]harness.Ev
 // run that has written nothing yet is judged by the current settings.
 func (r *runner) isAppServerRun(spec harness.Spec) bool {
 	if r.cfg.Shim == nil || spec.RunID == "" {
-		return r.cfg.AppServer && !r.cfg.Isolate
+		return r.appServerWanted(spec)
 	}
 	f, err := os.Open(runshim.StreamPath(runshim.RunDir(r.cfg.Shim.DataDir, spec.RunID)))
 	if err != nil {
-		return r.cfg.AppServer && !r.cfg.Isolate
+		return r.appServerWanted(spec)
 	}
 	defer f.Close()
 	line, _ := bufio.NewReaderSize(f, 64<<10).ReadString('\n')
 	var m rpcMsg
 	if json.Unmarshal([]byte(strings.TrimSpace(line)), &m) != nil || len(m.ID) == 0 {
-		return strings.TrimSpace(line) == "" && r.cfg.AppServer && !r.cfg.Isolate
+		return strings.TrimSpace(line) == "" && r.appServerWanted(spec)
 	}
 	kind, _, ok := parseReqID(m.ID)
 	return ok && kind == idInit

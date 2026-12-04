@@ -68,7 +68,12 @@ func mcpServerNames(path string) ([]string, error) {
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if rest, ok := strings.CutPrefix(line, "[mcp_servers"); ok && !strings.HasPrefix(line, "[[") {
+		// Table headers may carry spaces after the bracket and quote the key, so compare the
+		// header without its brackets and spaces; a quoted `"mcp_servers"` is not listable.
+		inner := strings.TrimSpace(strings.TrimLeft(line, "["))
+		isTable := strings.HasPrefix(line, "[") && !strings.HasPrefix(line, "[[")
+		if rest, ok := strings.CutPrefix(inner, "mcp_servers"); ok && isTable {
+			rest = strings.TrimSpace(rest)
 			rest, ok = strings.CutPrefix(rest, ".")
 			if !ok {
 				return nil, fmt.Errorf("%s: unreadable [mcp_servers] table", path)
@@ -78,7 +83,7 @@ func mcpServerNames(path string) ([]string, error) {
 				return nil, fmt.Errorf("%s: mcp server name %q cannot be disabled by key", path, name)
 			}
 			seen[name] = struct{}{}
-		} else if strings.HasPrefix(line, "mcp_servers") || strings.HasPrefix(line, "[[mcp_servers") {
+		} else if strings.HasPrefix(inner, "mcp_servers") || strings.HasPrefix(inner, `"mcp_servers"`) || strings.HasPrefix(inner, "'mcp_servers'") {
 			return nil, fmt.Errorf("%s: mcp_servers written in a form onett cannot list", path)
 		}
 	}
