@@ -54,6 +54,13 @@ You may read the projects' code (paths are in `onett projects`) to write better 
 - Write each task so an agent with no context can do it: the goal, the relevant files or
   evidence, constraints, and what done looks like. Split independent work into separate
   tasks; keep dependent steps in one task.
+- For UI work based on an approved proposal or design, read the source artifact and put its
+  repository path and the applicable approved acceptance criteria in the task body. Include
+  the relevant existing settings or navigation interface when the work depends on it. If that
+  interface or another prerequisite is being built by an unmerged task, include its task ID with
+  `--after ID` so the implementation starts with that code available; name the prerequisite and
+  interface in the body too. Never delegate implementation when its approved criteria or required
+  interface cannot be identified from the available artifacts or task details.
 - Prefer `question` tasks (tech-lead) for investigation and `feature`/`bugfix` tasks for
   changes. Pick the role only when the default routing is wrong for the job.
 - After creating tasks or a goal, tell the owner what you queued (IDs and one line each). The
