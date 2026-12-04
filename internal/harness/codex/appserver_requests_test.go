@@ -29,8 +29,13 @@ func TestAppServerRecordedDeclineRoundTrip(t *testing.T) {
 		steps = append(steps, step{line: l, events: evs})
 		if strings.Contains(l, `"method":"item/commandExecution/requestApproval"`) {
 			askedLine, askedReply = l, reply
-			require.Len(t, evs, 1)
+			require.Len(t, evs, 2)
 			assert.Equal(t, domain.LogDenial, evs[0].Kind)
+			// The declined item's card is closed by the request itself: the kill that follows the
+			// denial means its own item/completed never arrives.
+			assert.Equal(t, domain.LogToolResult, evs[1].Kind)
+			assert.Equal(t, "declined (not run)", evs[1].Text)
+			assert.Equal(t, "exec-46b5e617-0000-4000-8000-000000000001", evs[1].ToolID)
 			assert.Contains(t, evs[0].Text, "command: ")
 			assert.Contains(t, evs[0].Text, "probe_a.txt")
 			assert.Contains(t, evs[0].Text, "(in /work)")

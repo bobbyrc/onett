@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -310,13 +311,20 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 	}
 }
 
+// ansiRE matches ANSI CSI escape sequences such as ESC[31m.
+var ansiRE = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+
+// stripANSI removes colour escapes from an agent's stderr line: Codex's tracing writes them even
+// when stderr is not a terminal, and in the log they read as noise.
+func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
 func (p *Proc) readStderr(r *os.File) {
 	defer p.readers.Done()
 	defer r.Close()
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		line, err := readLine(br, procMaxLine)
-		text := strings.TrimRight(line, "\r\n")
+		text := stripANSI(strings.TrimRight(line, "\r\n"))
 		if text != "" {
 			p.tailMu.Lock()
 			p.tail = append(p.tail, text)

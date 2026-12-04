@@ -88,7 +88,13 @@ func (s *appSession) onServerRequest(m rpcMsg, replay bool) ([]harness.Event, []
 	}
 	text = harness.Truncate(text, maxDenialChars)
 	s.turn.denials = append(s.turn.denials, text)
-	return []harness.Event{event(domain.LogDenial, text)}, reply
+	events := []harness.Event{event(domain.LogDenial, text)}
+	// The denial ends the run and the process is killed, so the declined item's own completion
+	// never arrives. Close its tool card here, or the chat shows "no result" for it.
+	if id := field(m.Params, "itemId"); id != "" && (plan.kind == "command" || plan.kind == "file change") {
+		events = append(events, toolEvent(domain.LogToolResult, "declined (not run)", id))
+	}
+	return events, reply
 }
 
 // field reads one string field of a request's params, "" when absent or not a string.

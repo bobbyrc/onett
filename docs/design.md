@@ -939,6 +939,20 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
   `codex exec` process per turn, unless `isolate` is on or the installed Codex is not a verified
   version; then the run uses `codex exec` and its log says why. The design is
   `docs/design/codex-app-server.md`.
+  Drilled on 2026-12-03 against codex-cli 0.172.0 with a throwaway daemon, the chief of staff and a worker role both
+  on a `codex.app_server: true` harness. Verified: `onett status` runs from the sandbox (loopback works); the second
+  message reuses the same app-server pid and thread; a message sent during a long command is steered into the running
+  turn; model and effort changed through the chat settings reach the next `turn/start` (Codex's own log shows each turn's
+  model and effort) with the pid unchanged; stopping and restarting the daemon between turns leaves the shim and the
+  idle app-server running, and the next message reuses them with the history intact; a refused write ends the run as
+  `denied` (the process is killed, the next message `thread/resume`s the thread in a new process); the context ring and
+  tool rows update during a turn; a one-shot task run finishes with a result, token usage and context numbers; an image
+  attachment arrives as a `localImage` item. Two defects found and fixed: stderr lines kept Codex's ANSI colour codes, and
+  the tool row of a refused command stayed open because the kill ended the process before the item's completion; the
+  approval request now closes it ("declined (not run)"). Known, not fixed: when Codex is rate limited (429) it backs off
+  silently for minutes (471 s seen) with nothing in the app-server stream, so the run looks idle until the stall timeout;
+  and the chat's note on a denied run reads "denied: denied: …" because the engine prefixes a reason that already starts
+  with "denied:" (the same for Claude).
 - Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images` (on the app-server, one `localImage` input item
   per path after the text item of `turn/start`); Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
   stay path-only for both: the prompt lists the path and the agent opens it itself.
