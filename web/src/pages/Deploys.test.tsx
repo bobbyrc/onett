@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deployment } from '../types';
@@ -31,8 +31,8 @@ function renderPage(rows: Deployment[]) {
   );
 }
 
-beforeEach(() => { window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); api.listProjects.mockResolvedValue([]); });
-afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
+beforeEach(() => { onlineManager.setOnline(true); window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); api.listProjects.mockResolvedValue([]); });
+afterEach(() => { cleanup(); onlineManager.setOnline(true); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Deploys loading and errors', () => {
   it('shows loading then the all-projects empty state', async () => {
@@ -61,6 +61,32 @@ describe('Deploys loading and errors', () => {
     expect(retry).toHaveFocus();
     fireEvent.click(retry);
     expect(await screen.findByText('healthy')).toBeInTheDocument();
+  });
+
+  it('shows a reachable-again prompt while the initial request is paused offline', async () => {
+    onlineManager.setOnline(false);
+    api.listDeployments.mockResolvedValue([row({})]);
+    renderPage([]);
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('Loading deploys…')).not.toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    api.listDeployments.mockResolvedValue([row({})]);
+    onlineManager.setOnline(true);
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+  });
+
+  it('keeps cached rows visible and explains a background request paused offline', async () => {
+    api.listDeployments.mockResolvedValueOnce([row({})]).mockResolvedValue([row({ state: 'deploying' })]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    onlineManager.setOnline(false);
+    void client.refetchQueries({ queryKey: pageKey('') });
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    expect(screen.getByText('Showing the last loaded results.')).toBeInTheDocument();
+    expect(screen.getByText('healthy')).toBeInTheDocument();
+    onlineManager.setOnline(true);
   });
 
   it('keeps the last successful rows visible after a network refresh failure', async () => {
@@ -108,11 +134,13 @@ describe('Deploys loading and errors', () => {
     const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     view.unmount();
+    onlineManager.setOnline(false);
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('Cannot reach onett.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
+    onlineManager.setOnline(true);
   });
 
   it('keeps account denial after inactive list queries are evicted', async () => {
@@ -162,7 +190,9 @@ describe('Deploys loading and errors', () => {
     }));
     await loadAuthState();
     let rejectOld!: (error: ApiError) => void;
-    api.listDeployments.mockImplementationOnce(() => new Promise<Deployment[]>((_resolve, reject) => { rejectOld = reject; }))
+    let markOldSettled!: () => void;
+    const oldRequestSettled = new Promise<void>((resolve) => { markOldSettled = resolve; });
+    api.listDeployments.mockImplementationOnce(() => new Promise<Deployment[]>((_resolve, reject) => { rejectOld = reject; }).finally(markOldSettled))
       .mockResolvedValue([row({ id: 'fresh', state: 'deploying', log: 'fresh log' })]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
@@ -172,6 +202,8 @@ describe('Deploys loading and errors', () => {
     await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(3));
     expect(await screen.findByText(/deploying/i)).toBeInTheDocument();
     act(() => rejectOld(new ApiError(403, 'forbidden')));
+    await oldRequestSettled;
+    await waitFor(() => expect(client.getQueryCache().find({ queryKey: pageKey('', 'owner') })?.state.fetchStatus).toBe('idle'));
     await waitFor(() => expect(client.getQueryData(pageKey('', 'owner'))).toMatchObject({ kind: 'rows', rows: [{ id: 'fresh' }] }));
     expect(screen.getByText(/deploying/i)).toBeInTheDocument();
     expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();

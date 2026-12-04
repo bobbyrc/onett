@@ -59,6 +59,19 @@ test.describe('keyboard, desktop', () => {
     await expect(page).toHaveTitle('Deploys · onett');
   });
 
+  test('Deploys reports an offline paused request and recovers when reconnected', async ({ page }) => {
+    await page.goto('/deploys');
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    await page.context().setOffline(true);
+    await page.locator('.filter-bar select').selectOption('onett');
+    await expect(page.getByText('Cannot reach onett.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('Loading deploys…')).toHaveCount(0);
+    await page.context().setOffline(false);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    await expect(page.getByText('Cannot reach onett.')).toHaveCount(0);
+  });
+
   test('the first Tab stop skips to the page content', async ({ page }) => {
     await page.goto('/tasks');
     await page.locator('main.main').waitFor();

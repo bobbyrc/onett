@@ -24,6 +24,9 @@ export function Deploys() {
   const [open, setOpen] = useState<Deployment | null>(null);
   const denied = deployments.data?.kind === 'denied';
   const rows = deployments.data?.kind === 'rows' ? deployments.data.rows : undefined;
+  const paused = deployments.fetchStatus === 'paused';
+  const recoverableError = deployments.isError || paused;
+  const canShowRows = rows !== undefined && !denied && !(deployments.error instanceof ApiError && deployments.error.status === 401);
 
   useEffect(() => {
     if (denied) setOpen(null);
@@ -72,17 +75,17 @@ export function Deploys() {
       <div className="filter-bar">
         <ProjectSelect value={project} onChange={setProject} showLoadError />
       </div>
-      {deployments.isPending ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
+      {deployments.isPending && !paused ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
       {denied ? (
         <p className="muted">You don’t have access to deploys.</p>
-      ) : deployments.isError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
+      ) : recoverableError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
         <div className="muted" role="status">
-          <p>{isUnreachable(deployments.error) && !(deployments.error instanceof ApiError) ? 'Cannot reach onett.' : 'Could not load deploys.'}</p>
-          {rows !== undefined ? <p>Showing the last loaded results.</p> : null}
+          <p>{paused || (isUnreachable(deployments.error) && !(deployments.error instanceof ApiError)) ? 'Cannot reach onett.' : 'Could not load deploys.'}</p>
+          {canShowRows && rows.length > 0 ? <p>Showing the last loaded results.</p> : null}
           <Button onClick={() => void deployments.refetch()}>Try again</Button>
         </div>
       ) : null}
-      {rows !== undefined && !denied && !(deployments.error instanceof ApiError && deployments.error.status === 401) && (rows.length > 0 || !deployments.isError) ? (
+      {canShowRows && (!recoverableError || rows.length > 0) ? (
         <Table columns={columns} rows={rows} rowKey={(d) => d.id} empty={project ? <>No deploys recorded for this project. <Button onClick={() => setProject('')}>Show all projects</Button></> : 'No deploys recorded yet.'} />
       ) : null}
       <Modal wide open={open !== null && !denied} title={open ? `Release ${shortSha(open.ref)} log` : ''} onClose={() => setOpen(null)}>
