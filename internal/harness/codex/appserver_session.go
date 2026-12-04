@@ -28,7 +28,10 @@ const (
 const defaultSteerWait = 5 * time.Second
 
 // queuedTurn is the first prompt, held until the thread exists.
-type queuedTurn struct{ prompt string }
+type queuedTurn struct {
+	prompt string
+	images []string
+}
 
 // pendingReq is a request of ours whose response somebody is waiting for. Only steers wait; the
 // other responses are interpreted by the kind in their id, so a replay (which has no pending
@@ -133,15 +136,20 @@ func (s *appSession) observe(n int) {
 // initialize request, which starts the exchange the server's replies then drive. For an idle one
 // it returns one turn/start built from the current live settings.
 func (s *appSession) encodeTurn(prompt string) ([]byte, error) {
+	return s.encodeTurnImages(prompt, nil)
+}
+
+// encodeTurnImages is ConvStart.EncodeImages: encodeTurn with the turn's image paths.
+func (s *appSession) encodeTurnImages(prompt string, images []string) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch s.state {
 	case stNew:
-		s.queued = &queuedTurn{prompt: prompt}
+		s.queued = &queuedTurn{prompt: prompt, images: images}
 		s.state = stInitializing
 		return encodeRequest(s.alloc(idInit), "initialize", initializeParams{ClientInfo: clientInfo{Name: "onett", Version: "0"}})
 	case stIdle:
-		return s.startTurn(prompt)
+		return s.startTurn(prompt, images)
 	case stDead:
 		return nil, errors.New("app-server: the session has failed")
 	}
@@ -149,7 +157,7 @@ func (s *appSession) encodeTurn(prompt string) ([]byte, error) {
 }
 
 // startTurn builds a turn/start and moves to stTurn. The caller holds s.mu and the thread exists.
-func (s *appSession) startTurn(prompt string) ([]byte, error) {
+func (s *appSession) startTurn(prompt string, images []string) ([]byte, error) {
 	if s.instrPending {
 		// A resumed thread ignores new developer instructions, so an edited role prompt reaches
 		// the model in front of the first prompt, as stdinText does for exec.
@@ -159,7 +167,7 @@ func (s *appSession) startTurn(prompt string) ([]byte, error) {
 	pol := policyFor(s.cfg, s.spec, s.live)
 	b, err := encodeRequest(s.alloc(idTurn), "turn/start", turnStartParams{
 		ThreadID:       s.threadID,
-		Input:          textInputs(prompt),
+		Input:          turnInputs(prompt, images),
 		Model:          s.live.Model,
 		Effort:         s.live.Effort,
 		ApprovalPolicy: pol.ApprovalPolicy,
@@ -274,9 +282,9 @@ func (s *appSession) onResponse(m rpcMsg, line string) ([]harness.Event, []byte)
 			s.state = stIdle // rebuilt from a log: no first prompt, nothing more to send
 			return evs, nil
 		}
-		prompt := s.queued.prompt
+		q := s.queued
 		s.queued = nil
-		b, err := s.startTurn(prompt)
+		b, err := s.startTurn(q.prompt, q.images)
 		if err != nil {
 			e, _ := s.fail(err.Error())
 			return append(evs, e...), nil

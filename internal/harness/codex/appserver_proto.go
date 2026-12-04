@@ -128,6 +128,23 @@ type textInput struct {
 
 func textInputs(text string) []textInput { return []textInput{{Type: "text", Text: text}} }
 
+// userInput is one item of a turn's input: text, or a localImage the server reads from path (the
+// app-server's counterpart of exec's -i). Only the fields of its own type are set.
+type userInput struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+	Path string `json:"path,omitempty"`
+}
+
+// turnInputs is the prompt as a text item followed by one localImage item per image path.
+func turnInputs(text string, images []string) []userInput {
+	in := []userInput{{Type: "text", Text: text}}
+	for _, img := range images {
+		in = append(in, userInput{Type: "localImage", Path: img})
+	}
+	return in
+}
+
 type threadStartParams struct {
 	Cwd                   string `json:"cwd"`
 	Model                 string `json:"model,omitempty"`
@@ -149,7 +166,7 @@ type threadResumeParams struct {
 
 type turnStartParams struct {
 	ThreadID       string        `json:"threadId"`
-	Input          []textInput   `json:"input"`
+	Input          []userInput   `json:"input"`
 	Model          string        `json:"model,omitempty"`
 	Effort         string        `json:"effort,omitempty"`
 	ApprovalPolicy string        `json:"approvalPolicy"`

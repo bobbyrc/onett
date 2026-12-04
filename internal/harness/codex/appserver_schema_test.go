@@ -43,6 +43,8 @@ type schemaContract struct {
 	ServerRequestMethods []string                 `json:"serverRequestMethods"`
 	Enums                map[string][]string      `json:"enums"`
 	ThreadItemTypes      []string                 `json:"threadItemTypes"`
+	// TurnInputTypes maps each UserInput type onett sends to the properties it sets on it.
+	TurnInputTypes map[string][]string `json:"turnInputTypes"`
 }
 
 func loadTestdataJSON(t *testing.T, name string, v any) {
@@ -193,6 +195,29 @@ func TestAppServerSchemaSatisfiesContract(t *testing.T) {
 		for _, v := range got {
 			if !slices.Contains(want, v) {
 				broken = append(broken, key+": new value "+v+" is not in contract.json")
+			}
+		}
+	}
+
+	inputs := map[string]map[string]any{}
+	uv, _ := node(t, dir, "v2/TurnStartParams.json#UserInput")["oneOf"].([]any)
+	for _, v := range uv {
+		vm, _ := v.(map[string]any)
+		props, _ := vm["properties"].(map[string]any)
+		typ, _ := props["type"].(map[string]any)
+		for _, name := range strList(typ["enum"]) {
+			inputs[name] = props
+		}
+	}
+	for typ, want := range c.TurnInputTypes {
+		props, ok := inputs[typ]
+		if !ok {
+			broken = append(broken, "UserInput: type "+typ+" is gone")
+			continue
+		}
+		for _, p := range want {
+			if _, ok := props[p]; !ok {
+				broken = append(broken, "UserInput "+typ+": property "+p+" is gone")
 			}
 		}
 	}
