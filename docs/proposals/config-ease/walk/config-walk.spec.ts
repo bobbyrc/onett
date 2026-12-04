@@ -157,10 +157,10 @@ async function install(page: Page) {
       { full_name: repo, private: false, description: 'Sample repository', default_branch: 'main', pushed_at: d.FROZEN, project: null },
     ] });
     if (path === '/config/document') return json({ path: PATH, version: version(), document: doc, ...schema });
-    if (path === '/config') return json({ ...d.config, path: PATH, harnesses: { codex: { type: 'codex' }, ...doc.harnesses }, projects: doc.projects });
+    const harnesses: Record<string, { type: string }> = { codex: { type: 'codex' }, ...doc.harnesses };
+    if (path === '/config') return json({ ...d.config, path: PATH, harnesses, projects: doc.projects });
     if (path === '/agents') {
       const entries = document.agents as Record<string, { harness?: string }> | undefined;
-      const harnesses = doc.harnesses as Record<string, { type: string }>;
       return json(AGENTS.map((agent) => {
         const entry = entries?.[agent.name];
         const harness = entry?.harness ?? agent.harness;
@@ -230,6 +230,31 @@ function configField(page: Page, path: string) {
 async function saveConfig(p: Page) {
   await click('Save')(p);
   await expect(p.getByText('Saved and reloaded.', { exact: true })).toBeVisible();
+}
+
+async function saveAndReopenChiefOfStaff(p: Page, harness: string, model: string, effort: string) {
+  const role = p.locator('.agent-card', { has: p.getByRole('heading', { name: 'Chief of Staff', exact: true }) });
+  const edit = role.getByRole('button', { name: 'Edit', exact: true });
+  const editor = p.getByRole('form', { name: 'Edit chief-of-staff' });
+  const harnessInput = editor.getByRole('combobox', { name: 'Harness', exact: true });
+  const modelInput = editor.getByRole('combobox', { name: 'Model', exact: true });
+  const effortInput = editor.getByRole('combobox', { name: 'Effort', exact: true });
+  await expect(role.locator('.agent-runs-with')).toHaveText('claude (claude-code) · opus');
+  await edit.click();
+  await harnessInput.selectOption(harness);
+  await modelInput.fill(model);
+  await effortInput.selectOption(effort);
+  await editor.getByRole('button', { name: 'Save agent', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(role.locator('.agent-runs-with')).toHaveText(`${harness} (codex) · ${model}`);
+  await expect(role.getByText('Effort', { exact: true }).locator('+ dd')).toHaveText(effort);
+
+  await p.reload();
+  await edit.click();
+  await expect(harnessInput).toHaveValue(harness);
+  await expect(modelInput).toHaveValue(model);
+  await expect(effortInput).toHaveValue(effort);
+  await harnessInput.scrollIntoViewIfNeeded();
 }
 
 async function addProject(p: Page) {
@@ -302,6 +327,9 @@ const SCENES: Scene[] = [
     await click('Save')(p);
     await expect(p.getByText('must be greater than 0', { exact: false }).first()).toBeVisible();
   } },
+  { name: 'j1-role-existing-reopened', route: '/agents', steps: async (p) => {
+    await saveAndReopenChiefOfStaff(p, 'codex', 'gpt-6.2-sol', 'medium');
+  } },
   { name: 'j1-role-saved', route: '/config?section=agents', steps: async (p) => {
     await p.getByPlaceholder('harness name').fill('codex-chat');
     await click('Add harness')(p);
@@ -310,15 +338,7 @@ const SCENES: Scene[] = [
     await card.getByRole('checkbox', { name: /^App server/ }).check();
     await saveConfig(p);
     await p.goto('/agents');
-    const role = p.locator('.card', { hasText: 'Chief of Staff' });
-    await role.getByRole('button', { name: 'Edit' }).click();
-    await p.getByRole('combobox', { name: 'Harness', exact: true }).selectOption('codex-chat');
-    await p.getByRole('combobox', { name: 'Model', exact: true }).fill('gpt-5.5');
-    await p.getByRole('combobox', { name: 'Effort', exact: true }).selectOption('high');
-    await click('Save agent')(p);
-    await expect(role).toContainText('codex-chat (codex)');
-    await expect(role).toContainText('gpt-5.5');
-    await role.scrollIntoViewIfNeeded();
+    await saveAndReopenChiefOfStaff(p, 'codex-chat', 'gpt-6.2-astra', 'high');
   } },
   { name: 'j2-project-added', route: '/projects', steps: async (p) => {
     await addProject(p);

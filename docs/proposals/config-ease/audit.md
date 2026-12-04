@@ -38,7 +38,7 @@ end of each mocked walk.
 
 | Job | Entry points an owner tries | Steps today | Needs a terminal, YAML or secrets.env | Must know or guess a key or path | Missing feedback | Phone problems |
 |---|---|---|---|---|---|---|
-| **1a. Switch a role to another existing harness, model, effort** | Agents → Edit on the role | 5 (Edit, Harness, Model, Effort, Save agent) | None | Harness list shows bare names (`claude`, `codex`) with no type or what each is | None that matters: the card shows harness · model after the save | Editor is fine; it opens at the top of the page, above the card you tapped |
+| **1a. Switch a role to another existing harness, model, effort** | Agents → Edit on the role | 5 (Edit, Harness, Model, Effort, Save agent) | None | Harness list shows bare names (`claude`, `codex`) with no type or what each is | Editor closes and the card shows harness, model and effort. No save message or run check. | Editor opens at the top of the page, above the card you tapped |
 | **1b. Same, onto a new harness (Codex with app server)** | Agents → Edit (no way to create one there); then Config → Agents & routing → Harnesses | ~14 over two pages: Config, scroll past agents and routing, type a harness name, Add harness, scroll up to Type, pick `codex`, scroll to the Codex section, tick App server, Save; Agents, Edit, pick it, Model, Effort, Save agent | `codex login` and installing the CLI (unavoidable, the UI cannot log in for you); `onett doctor` is the only check that the CLI runs and its app-server version is verified | Invent a harness name; know that `codex` is the type; know "app server"; the built-in `codex` harness is **not listed** on Config, so changing it means guessing to add an entry named exactly `codex`; the Type list offers `fake`, a test-only harness | Nothing ties the two saves together; nothing says whether the Codex CLI was found until a run fails | Agents & routing group is 3,077px before the new card, which adds ~1,800px; the Type select and the Codex section are a screen apart |
 | **2a. Add a project** | Projects → Add project; Overview checklist step 1 | 5 (Add project, enter repo, Check, No setup or checks, Add); choosing a listed repo combines entry and Check | `gh auth login` when signed out (the dialog shows it with Copy) | No config keys; custom setup and checks require knowing the repository commands | Check rows, then “Ready for work” with an optional first task | On phone the dialog scrolls to reach the Add button |
 | **2b. Edit a project (repo, deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 3 for the repository (Edit settings, Repo, Save). A separate settings edit takes 6 (Edit settings, branch, deploy health URL, env value, policy, Save) | None | Repo shows `projects.onett.repo` and asks for `owner/name`. **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Both saves say “Saved and reloaded.” The changed Repo survives reloading the page. The editor gives no repository check or repository-specific confirmation. | Repo is near the top of the selected card. The rest of the page reaches **16,314px** on desktop and **21,159px** on phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
@@ -50,6 +50,13 @@ end of each mocked walk.
 | **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | None. The form explains the selected role and shows the 12-character minimum | The role persists after reopening Users. The form has a place for the server’s refusal | Fine |
 | **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 8 to save Off and a new interval from Loops (Config, Loops, tick Enabled, Save, untick Enabled, Every, Save, return to Loops). Turning it back on takes another edit and save | None | **An unset "Enabled" box can be unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | After returning to Loops, home-lab shows Off at 12m, then OK at 12m after re-enabling. onett keeps its own On and 1m override | Config Loops is 4,175px on a phone |
 | **7b. Triggers** | Triggers page | 5 (Edit, At, Save, Turn off, Turn on); reopen Edit after reloading to verify the time | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | When shows the edited time. The card switches to Off with a Turn on button, then back to On with Turn off. The changes are shown on the card without a separate confirmation | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
+
+On both viewports the role walk changes Chief of Staff from Claude to the existing `codex`
+harness with `gpt-6.2-sol` and Medium effort. A separate walk creates `codex-chat` with App server
+enabled in Config, then picks it for the same role with `gpt-6.2-astra` and High effort. Both
+walks check the card immediately after **Save agent**, then reload Agents and reopen **Edit** to
+verify all three fields from the saved mock document. The mock does not start Codex or check
+that the model can run.
 
 The repository walk opens **Projects → Edit settings** on the existing onett project. It
 replaces **Repo** (`bobbyrc/onett`) with `example-org/onett-fork`, saves, and checks for
@@ -92,7 +99,7 @@ schedule. No firing is attempted.
 
 | Job | Desktop | Phone |
 |---|---|---|
-| Role saved after creating a Codex app-server harness | [Saved role](shots/j1-role-saved-desktop.png) | [Saved role](shots/j1-role-saved-phone.png) |
+| Role saved and editor reopened after reload | [Existing harness](shots/j1-role-existing-reopened-desktop.png), [new app-server harness](shots/j1-role-saved-desktop.png) | [Existing harness](shots/j1-role-existing-reopened-phone.png), [new app-server harness](shots/j1-role-saved-phone.png) |
 | Project add, edit, remove | [Picker](shots/j2-add-project-desktop.png), [added](shots/j2-project-added-desktop.png), [repository after reload](shots/j2-project-repository-saved-desktop.png), [other settings edited](shots/j2-project-edited-desktop.png), [removed](shots/j2-project-removed-desktop.png) | [Picker](shots/j2-add-project-phone.png), [added](shots/j2-project-added-phone.png), [repository after reload](shots/j2-project-repository-saved-phone.png), [other settings edited](shots/j2-project-edited-phone.png), [removed](shots/j2-project-removed-phone.png) |
 | Providers saved and test requested | [Setup](shots/j3-setup-telegram-desktop.png), [Telegram](shots/j3-telegram-tested-desktop.png), [Discord](shots/j3-discord-tested-desktop.png), [ntfy](shots/j3-ntfy-tested-desktop.png) | [Setup](shots/j3-setup-telegram-phone.png), [Telegram](shots/j3-telegram-tested-phone.png), [Discord](shots/j3-discord-tested-phone.png), [ntfy](shots/j3-ntfy-tested-phone.png) |
 | Limits, validation, address restart and policy | [Concurrency](shots/j4-save-saved-desktop.png), [timeout](shots/j4-timeout-saved-desktop.png), [budget](shots/j4-budget-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Concurrency](shots/j4-save-saved-phone.png), [timeout](shots/j4-timeout-saved-phone.png), [budget](shots/j4-budget-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |
@@ -295,7 +302,8 @@ has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
   has no configured entry by that name. Add project uses the same labels and resolution.
   - "Small changes merge on their own — Low-risk changes can merge automatically. Medium- and
     high-risk changes wait for your approval." (built-in `supervised`)
-  - "All risk levels can merge automatically." (built-in `default`)
+  - "All risk levels can merge automatically — Merges wait for required review and CI."
+    (built-in `default`)
   - "<name> · Custom policy — Review its risk gates in Policies." Use this label for every
     explicitly configured entry, including `default` and `supervised`. The default selection
     resolves the name `default` through the same rule. Show "Used when no project policy is set"
@@ -374,9 +382,12 @@ the eleven group chips fill the first screen ([nav-config-phone](shots/nav-confi
 
 **Final copy.**
 
-- Project row summary: "<repo> · <branch> · <Who merges words> · <deployer words or "no deploy"> ·
-  <n> checks", for example "bobbyrc/onett · main · Everything merges on its own · Run a command · 1
-  check". Button: **Edit** / **Close**.
+- Project row summary: "<repo> · <branch> · <Who merges label> · <deployer words or 'no deploy'> ·
+  <n> checks". Use change 3's policy resolution and the same label as the picker, with the
+  text after the dash available under **Who merges** in Basics. For example, a project inheriting
+  a configured `default` reads "bobbyrc/onett · main · default · Custom policy · Run a command ·
+  1 check". If the factory has no configured `default`, the policy label reads "All risk levels
+  can merge automatically". Button: **Edit** / **Close**.
 - Section titles and closed summaries: "Basics", "Before every task · 1 setup, 1 check",
   "Environment for agents · 2 variables", "Deploy · Run a command, health check", "Watch production
   · Sentry", "Issues", "Agents and routing for this project · none", "Loop overrides · Issue
@@ -392,7 +403,8 @@ the eleven group chips fill the first screen ([nav-config-phone](shots/nav-confi
 **Touches.** `web/src/components/config/ConfigSection.tsx` (map entry rendering for projects), a
 new `web/src/components/config/ProjectEntry.tsx` and `web/src/lib/projectSummary.ts` (with tests),
 `web/src/lib/configGroups.ts` (sub-section order and titles), `web/src/pages/Config.tsx` (phone
-select), the Config CSS, `docs/ui.md`.
+select), the Config CSS, `docs/ui.md`. The summary uses the policy labels from change 3's
+`web/src/lib/choiceLabels.ts`.
 **Kind.** Visual and JS. **API change.** None.
 
 **Acceptance criteria.**
@@ -402,6 +414,11 @@ select), the Config CSS, `docs/ui.md`.
 - [ ] Opening the dogfood-shaped project with only Basics open is at most three phone screens.
 - [ ] `/config?section=projects&entry=onett` opens that project and scrolls to it.
 - [ ] Each closed section's summary matches the file (counts and words).
+- [ ] At desktop and phone widths, a project without an explicit policy that inherits a
+      configured `default` with a high-risk approval gate shows "default · Custom policy" in both
+      the closed row and Basics. Remove the custom policy and the row and picker show
+      "All risk levels can merge automatically". Basics explains that merges wait for required
+      review and CI.
 - [ ] Loop overrides shows only set loops; adding one writes `projects.<name>.loops.<id>`.
 - [ ] A section with a problem from a refused save opens itself and marks the problem.
 - [ ] At 390px the group select replaces the chips and nothing scrolls sideways.
