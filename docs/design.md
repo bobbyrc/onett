@@ -154,6 +154,22 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
 - **Signal** — a deduplicated production problem (e.g. a Sentry issue) from an observer.
 - **Approval** — a request for your decision (merge a high-risk PR, act on a blocked task).
 
+### One-time command approvals
+
+Command approvals reuse the approval list but have their own `command` kind and
+`POST /approvals/{id}/command-decision` route. The broker stores only safe display fields and a
+five-minute expiry; a process-local reply handle is never persisted. It marks a request
+`deciding` transactionally before one bounded reply write, then records the outcome. The broker
+redacts against the run's known secret environment and rejects credential-like literals and unsafe
+display text. It emits no command approval events; clients poll the approval list and the durable
+approval row is the audit record. Expiry settles locally and leaves stopping the command turn to the future integration. If
+delivery is uncertain or the daemon restarts, the request fails closed and cannot be replayed. Only a
+signed-in owner session can decide one, regardless of merge-agent settings. The merge shepherd
+and heartbeat digest ignore command rows. Later Codex integration must independently check
+affirmative eligibility, preserve hard denials, validate/redact display text and retain Codex's
+sandbox enforcement before registering a live reply handle. This broker is not wired into a
+harness yet, so existing command denials remain unchanged.
+
 ### Task lifecycle
 
 ```text
