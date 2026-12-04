@@ -40,8 +40,11 @@ func TestChiefOfStaffRequiresApprovedUIInputsForDelegation(t *testing.T) {
 	e := &Engine{}
 	got, err := e.BuiltinPrompt("chief-of-staff")
 	require.NoError(t, err)
-	assert.Contains(t, got, "repository path and the applicable approved acceptance criteria")
+	assert.Contains(t, got, "include its path and the applicable approved")
+	assert.Contains(t, got, "name the attachment, pass its ID with")
+	assert.Contains(t, got, "without\n  copying the attachment's contents")
 	assert.Contains(t, got, "relevant existing settings or navigation interface")
+	assert.Contains(t, got, "whether the request came from a proposal or directly from chat")
 	assert.Contains(t, got, "include its task ID with")
 	assert.Contains(t, got, "`--after ID`")
 	assert.Contains(t, got, "Never delegate implementation when its approved criteria or required")
