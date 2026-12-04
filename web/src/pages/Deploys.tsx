@@ -4,7 +4,8 @@ import type { Deployment } from '../types';
 import { useDeployments } from '../queries';
 import { useParamState } from '../useParamState';
 import { Button } from '../components/Button';
-import { ErrorLine } from '../components/ErrorLine';
+import { ApiError } from '../api';
+import { isUnreachable } from '../lib/verdict';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
 import { ProjectSelect } from '../components/ProjectSelect';
@@ -60,11 +61,22 @@ export function Deploys() {
     <>
       <PageHeader title="Deploys" />
       <div className="filter-bar">
-        <ProjectSelect value={project} onChange={setProject} />
+        <ProjectSelect value={project} onChange={setProject} showLoadError />
       </div>
-      <ErrorLine error={deployments.error} />
-      {deployments.isSuccess ? (
-        <Table columns={columns} rows={deployments.data} rowKey={(d) => d.id} empty="No deploys yet. Merged work is released here." />
+      {deployments.isPending ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
+      {deployments.isError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
+        deployments.error instanceof ApiError && deployments.error.status === 403 ? (
+          <p className="muted">You don’t have access to deploys.</p>
+        ) : (
+          <div className="muted" role="status">
+            <p>{isUnreachable(deployments.error) && !(deployments.error instanceof ApiError) ? 'Cannot reach onett.' : 'Could not load deploys.'}</p>
+            {deployments.data !== undefined ? <p>Showing the last loaded results.</p> : null}
+            <Button onClick={() => void deployments.refetch()}>Try again</Button>
+          </div>
+        )
+      ) : null}
+      {deployments.data !== undefined && !(deployments.error instanceof ApiError && (deployments.error.status === 403 || deployments.error.status === 401)) ? (
+        <Table columns={columns} rows={deployments.data} rowKey={(d) => d.id} empty={project ? <>No deploys recorded for this project. <Button onClick={() => setProject('')}>Show all projects</Button></> : 'No deploys recorded yet.'} />
       ) : null}
       <Modal wide open={open !== null} title={open ? `Release ${shortSha(open.ref)} log` : ''} onClose={() => setOpen(null)}>
         <pre className="json">{open?.log}</pre>

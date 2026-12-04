@@ -2,10 +2,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deployment } from '../types';
+import { ApiError } from '../api';
+import { keys } from '../keys';
 
-const api = vi.hoisted(() => ({ listDeployments: vi.fn() }));
+const api = vi.hoisted(() => ({ listDeployments: vi.fn(), listProjects: vi.fn() }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 import { Deploys } from './Deploys';
 
@@ -16,6 +18,7 @@ const row = (overrides: Partial<Deployment>): Deployment => ({
 
 function renderPage(rows: Deployment[]) {
   api.listDeployments.mockResolvedValue(rows);
+  api.listProjects.mockResolvedValue([{ name: 'onett', repo: 'bobbyrc/onett' }]);
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={['/deploys']}>
@@ -25,7 +28,89 @@ function renderPage(rows: Deployment[]) {
   );
 }
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+beforeEach(() => { api.listProjects.mockResolvedValue([]); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); });
+
+describe('Deploys loading and errors', () => {
+  it('shows loading then the all-projects empty state', async () => {
+    let resolve!: (rows: Deployment[]) => void;
+    api.listDeployments.mockReturnValue(new Promise<Deployment[]>((done) => { resolve = done; }));
+    renderPage([]);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading deploys…');
+    resolve([]);
+    expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
+  });
+
+  it('shows the filtered empty message and can show all projects', async () => {
+    api.listDeployments.mockResolvedValue([]);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText(/No deploys recorded for this project\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all projects' }));
+    expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
+  });
+
+  it('offers retry for network errors', async () => {
+    api.listDeployments.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce([row({})]);
+    renderPage([]);
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    retry.focus();
+    expect(retry).toHaveFocus();
+    fireEvent.click(retry);
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+  });
+
+  it('keeps the last successful rows visible after a network refresh failure', async () => {
+    api.listDeployments.mockResolvedValueOnce([row({})]).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    api.listProjects.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    expect(await screen.findByText('Showing the last loaded results.')).toBeInTheDocument();
+    expect(screen.getByText('healthy')).toBeInTheDocument();
+  });
+
+  it('does not show cached deployment rows after access is denied', async () => {
+    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.deploymentList({ project: '' }), [row({})]);
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+  });
+
+  it('shows server errors and suppresses 403 rows and retry', async () => {
+    api.listDeployments.mockRejectedValueOnce(new ApiError(500, 'boom'));
+    api.listProjects.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('Could not load deploys.')).toBeInTheDocument();
+    cleanup();
+    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('leaves 401 handling to the app sign-in flow', async () => {
+    api.listDeployments.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
+    renderPage([]);
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalled());
+    expect(screen.queryByText('Could not load deploys.')).not.toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+  });
+
+  it('keeps deployment rows usable when project choices fail and retry independently', async () => {
+    api.listDeployments.mockResolvedValue([row({})]);
+    api.listProjects.mockRejectedValueOnce(new ApiError(500, 'projects down')).mockResolvedValueOnce([{ name: 'onett', repo: 'bobbyrc/onett' }]);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('Could not load projects.')).toBeInTheDocument();
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: 'onett' })).toBeInTheDocument();
+  });
+});
 
 describe('Deploys outcomes', () => {
   it('groups the rollback outcome, recorded reason and current destinations', async () => {
