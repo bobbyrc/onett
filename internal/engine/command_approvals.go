@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -32,10 +34,11 @@ func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor 
 
 var commandReplies = struct {
 	sync.Mutex
-	m map[*Engine]map[string]*commandReplyBinding
-}{m: make(map[*Engine]map[string]*commandReplyBinding)}
+	m           map[*Engine]map[string]*commandReplyBinding
+	registering map[*Engine]map[string]bool
+}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]bool)}
 
-var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|\s)(?:-u|--user)(?:\s+|=)(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:]+:[^\s]+))`)
+var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|[\s'"` + "`" + `])(?:-u|--user)(?:\s*=\s*|\s+|[^\s])(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s]*:[^\s]+))`)
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
 // Codex integration must call this only after affirmative eligibility and display-safety checks.
@@ -67,6 +70,24 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if !a.ExpiresAt.After(now) || a.ExpiresAt.After(now.Add(5*time.Minute)) {
 		return domain.Approval{}, fmt.Errorf("%w: command approval expiry must be within five minutes", api.ErrInvalid)
 	}
+	if a.ID == "" {
+		var id [16]byte
+		if _, err := rand.Read(id[:]); err != nil {
+			return domain.Approval{}, fmt.Errorf("generate command approval id: %w", err)
+		}
+		a.ID = hex.EncodeToString(id[:])
+	}
+	commandReplies.Lock()
+	if commandReplies.registering[e] == nil {
+		commandReplies.registering[e] = make(map[string]bool)
+	}
+	commandReplies.registering[e][a.ID] = true
+	commandReplies.Unlock()
+	defer func() {
+		commandReplies.Lock()
+		delete(commandReplies.registering[e], a.ID)
+		commandReplies.Unlock()
+	}()
 	a.Status = domain.ApprovalPending
 	a.CreatedAt = now
 	a.HeadSHA = ""
@@ -216,6 +237,26 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		// its process-local capability. It is not eligible for expiry until that binding
 		// exists; startup recovery handles rows left without one after a crash.
 		if b == nil {
+			commandReplies.Lock()
+			registering := commandReplies.registering[e][a.ID]
+			commandReplies.Unlock()
+			if registering {
+				continue
+			}
+			won := false
+			updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
+				if x.Status == domain.ApprovalPending {
+					now := e.d.Now()
+					x.Status, x.DecidedAt, won = domain.ApprovalExpired, &now, true
+				}
+				return nil
+			})
+			if updateErr != nil {
+				return updateErr
+			}
+			if won {
+				e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval expired", updated)
+			}
 			continue
 		}
 		b.mu.Lock()

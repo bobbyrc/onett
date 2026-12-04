@@ -90,6 +90,9 @@ func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
 	for _, command := range []string{
 		"curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.test",
 		"curl -u admin:s3cretpass https://example.test",
+		"curl -uadmin:s3cretpass https://example.test",
+		`curl '-u'admin:s3cretpass https://example.test`,
+		`curl "--user"'=admin:s3cretpass' https://example.test`,
 		"curl --user=admin:s3cretpass https://example.test",
 		`curl --user "admin:s3cret pass" https://example.test`,
 		"curl -H 'Authorization: Basic YWRtaW46c2VjcmV0' https://example.test",
@@ -263,5 +266,22 @@ func TestCommandApprovalExpiryPassAndRecoveryInvalidateRows(t *testing.T) {
 	got, err = env.st.GetApproval(env.ctx, b.ID)
 	if err != nil || got.Status != domain.ApprovalInvalidated {
 		t.Fatalf("recovered row = %+v, %v", got, err)
+	}
+}
+
+func TestCommandApprovalExpiryClosesOrphanWithoutReply(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	a, err := env.st.CreateApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", Status: domain.ApprovalPending, ExpiresAt: &expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("orphan expiry = %+v, %v; want expired", got, err)
 	}
 }
