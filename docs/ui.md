@@ -556,10 +556,14 @@ button. `goal.updated` events refresh both.
 **Tasks** (`/tasks`) — filter bar: project select, status chips (multi-select; default
 "active" = queued, running, review, awaiting_approval, merged, deploying, blocked), kind
 select, an Order select (Pickup order, the default, or Newest created), text search (client-side
-over title). In pickup order the table is split into sections: Running now (oldest start first);
-In review, CI or deploy; Queued, in the order they will start, each with its place beside the
+over title). In pickup order the table is split into sections: Needs you (N), first, with blocked
+tasks and then tasks awaiting approval, each in the server's order; Running now (oldest start
+first); In review, CI or deploy (review, merged and deploying); Queued, in the order they will start, each with its place beside the
 status ("#1 next", "#2", plus "#N in project" when the project's own count differs); Waiting on
-other tasks (says what for); Blocked; and Finished, collapsed. "New task" opens a modal: project, kind,
+other tasks (says what for); and Finished, collapsed. A blocked or awaiting-approval row, in any
+order, has a line under the kind and source saying why: the blocked cause, else the first line
+of the blocked reason ("No reason was recorded." when there is neither), or "Waiting for your
+merge approval." It is one line with an ellipsis on a desktop and two at most on a phone. "New task" opens a modal: project, kind,
 title, body (textarea, Markdown), role (optional; lists agents), priority (number). Table
 columns: status, title (with kind tag and source muted under it), project, role, risk, PR
 (#123 link), attempts (`1/3`), updated.

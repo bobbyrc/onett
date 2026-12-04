@@ -1,6 +1,6 @@
 import type { Task } from '../types';
 
-export type TaskGroupKey = 'running' | 'in_progress' | 'queued' | 'waiting' | 'blocked' | 'finished';
+export type TaskGroupKey = 'needs_you' | 'running' | 'in_progress' | 'queued' | 'waiting' | 'finished';
 
 export interface TaskGroup {
   key: TaskGroupKey;
@@ -9,28 +9,31 @@ export interface TaskGroup {
 }
 
 const LABELS: Record<TaskGroupKey, string> = {
+  needs_you: 'Needs you',
   running: 'Running now',
   in_progress: 'In review, CI or deploy',
   queued: 'Queued, in the order they will start',
   waiting: 'Waiting on other tasks',
-  blocked: 'Blocked',
   finished: 'Finished',
 };
 
-/** Which group a task belongs to. Mirrors the server's pickup order (store.GroupOf). */
+/**
+ * Which group a task belongs to. Mirrors the server's pickup order (store.GroupOf), except that
+ * blocked and awaiting-approval tasks form a Needs you group of their own, shown first.
+ */
 export function groupOf(t: Pick<Task, 'status' | 'waiting_on'>): TaskGroupKey {
   switch (t.status) {
     case 'running':
       return 'running';
     case 'review':
-    case 'awaiting_approval':
     case 'merged':
     case 'deploying':
       return 'in_progress';
     case 'queued':
       return (t.waiting_on?.length ?? 0) > 0 ? 'waiting' : 'queued';
     case 'blocked':
-      return 'blocked';
+    case 'awaiting_approval':
+      return 'needs_you';
     default:
       return 'finished';
   }
@@ -46,6 +49,9 @@ export function groupTasks(tasks: Task[]): TaskGroup[] {
     const key = groupOf(t);
     groups.set(key, [...(groups.get(key) ?? []), t]);
   }
+  // Needs you lists problems before approvals, as the Overview does.
+  const needs = groups.get('needs_you');
+  if (needs) groups.set('needs_you', [...needs.filter((t) => t.status === 'blocked'), ...needs.filter((t) => t.status !== 'blocked')]);
   return (Object.keys(LABELS) as TaskGroupKey[])
     .filter((key) => groups.has(key))
     .map((key) => ({ key, label: LABELS[key], tasks: groups.get(key) ?? [] }));
