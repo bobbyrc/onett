@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 const (
@@ -27,6 +28,7 @@ type fixture struct {
 	dir           string
 	requestID     json.RawMessage
 	requestSent   bool
+	turnStarted   bool
 	replyCount    int
 	markerMade    bool
 	transcriptErr error
@@ -69,7 +71,10 @@ func run(args []string, in io.Reader, out io.Writer) int {
 	if f.expiresAt, _ = strconv.ParseInt(os.Getenv(expiresEnv), 10, 64); f.expiresAt == 0 {
 		f.expiresAt = f.now + 3600
 	}
-	f.serve(in)
+	if err := f.serve(in); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	if f.transcriptErr != nil {
 		fmt.Fprintln(os.Stderr, f.transcriptErr)
 		return 1
@@ -81,7 +86,7 @@ func run(args []string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
-func (f *fixture) serve(in io.Reader) {
+func (f *fixture) serve(in io.Reader) error {
 	s := bufio.NewScanner(in)
 	s.Buffer(make([]byte, 0, 4096), 1024*1024)
 	for s.Scan() {
@@ -94,7 +99,9 @@ func (f *fixture) serve(in io.Reader) {
 			continue
 		}
 		if msg.Method == "" {
-			f.recordResponse(line)
+			if err := f.recordResponse(line); err != nil {
+				return err
+			}
 			continue
 		}
 		switch msg.Method {
@@ -103,11 +110,17 @@ func (f *fixture) serve(in io.Reader) {
 		case "thread/start":
 			f.send(map[string]any{"id": msg.ID, "result": map[string]any{"thread": map[string]string{"id": f.threadID}}})
 		case "turn/start":
+			if f.turnStarted {
+				f.send(map[string]any{"id": msg.ID, "error": map[string]any{"code": -32600, "message": "approval fixture supports one turn"}})
+				continue
+			}
+			f.turnStarted = true
 			f.send(map[string]any{"id": msg.ID, "result": map[string]any{"turn": map[string]any{"id": f.turnID, "status": "inProgress"}}})
 			f.send(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": f.threadID, "turn": map[string]string{"id": f.turnID}}})
 			f.sendApproval()
 		}
 	}
+	return s.Err()
 }
 
 func (f *fixture) sendApproval() {
@@ -130,7 +143,7 @@ func (f *fixture) sendApproval() {
 	f.sendRaw(requestRaw)
 }
 
-func (f *fixture) recordResponse(line []byte) {
+func (f *fixture) recordResponse(line []byte) error {
 	var response struct {
 		ID     json.RawMessage `json:"id"`
 		Result struct {
@@ -138,22 +151,49 @@ func (f *fixture) recordResponse(line []byte) {
 		} `json:"result"`
 	}
 	if json.Unmarshal(line, &response) != nil || !f.requestSent || len(response.ID) == 0 || string(response.ID) != string(f.requestID) {
-		return
+		return nil
 	}
 	f.replyCount++
 	f.appendTranscript(line)
-	accepted := response.Result.Decision == "accept" && f.now < f.expiresAt && f.replyCount == 1
+	now, err := f.currentTime()
+	if err != nil {
+		return err
+	}
+	accepted := response.Result.Decision == "accept" && now < f.expiresAt && f.replyCount == 1
 	if accepted {
 		file, err := os.OpenFile(filepath.Join(f.dir, "accepted.marker"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			_, _ = file.WriteString("accepted\n")
-			_ = file.Close()
-			f.markerMade = true
+		if err != nil {
+			return fmt.Errorf("create accepted marker: %w", err)
 		}
+		if _, err = file.WriteString("accepted\n"); err != nil {
+			_ = file.Close()
+			return fmt.Errorf("write accepted marker: %w", err)
+		}
+		if err = file.Close(); err != nil {
+			return fmt.Errorf("close accepted marker: %w", err)
+		}
+		f.markerMade = true
 	}
 	if f.replyCount == 1 {
 		f.completeTurn(accepted)
 	}
+	return nil
+}
+
+// currentTime reads clock.unix for a test that advances expiry while the request is pending.
+func (f *fixture) currentTime() (int64, error) {
+	b, err := os.ReadFile(filepath.Join(f.dir, "clock.unix"))
+	if os.IsNotExist(err) {
+		return f.now, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("read fixture clock: %w", err)
+	}
+	now, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse fixture clock: %w", err)
+	}
+	return now, nil
 }
 
 func (f *fixture) completeTurn(accepted bool) {

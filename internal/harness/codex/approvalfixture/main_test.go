@@ -19,12 +19,14 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 		wantReplies int
 		wantMarker  bool
 		wantStatus  string
+		clock       string
 	}{
 		{name: "no response"},
 		{name: "decline", responses: []string{`{"id":0,"result":{"decision":"decline"}}`}, wantReplies: 1, wantStatus: "declined"},
 		{name: "one accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true, wantStatus: "completed"},
 		{name: "duplicate accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`, `{"id":0,"result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true, wantStatus: "completed"},
 		{name: "expired accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1, wantStatus: "declined"},
+		{name: "advanced clock expires accept", responses: []string{`{"id":0,"result":{"decision":"accept"}}`}, now: "99", expiresAt: "100", clock: "100", wantReplies: 1, wantStatus: "declined"},
 		{name: "wrong request id", responses: []string{`{"id":1,"result":{"decision":"accept"}}`}},
 	}
 	for _, tt := range tests {
@@ -33,6 +35,11 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			t.Setenv(fixtureDirEnv, dir)
 			t.Setenv(nowEnv, tt.now)
 			t.Setenv(expiresEnv, tt.expiresAt)
+			if tt.clock != "" {
+				if err := os.WriteFile(filepath.Join(dir, "clock.unix"), []byte(tt.clock), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			input := "{}\n" +
 				"{\"id\":1,\"method\":\"initialize\",\"params\":{}}\n" +
 				"{\"id\":2,\"method\":\"thread/start\",\"params\":{}}\n" +
@@ -146,5 +153,42 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestApprovalFixtureRejectsSecondTurn(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fixtureDirEnv, dir)
+	input := "{\"id\":1,\"method\":\"thread/start\"}\n" +
+		"{\"id\":2,\"method\":\"turn/start\"}\n" +
+		"{\"id\":3,\"method\":\"turn/start\"}\n" +
+		"{\"id\":0,\"result\":{\"decision\":\"accept\"}}\n"
+	var out bytes.Buffer
+	if code := run([]string{"app-server"}, strings.NewReader(input), &out); code != 0 {
+		t.Fatalf("run() = %d", code)
+	}
+	if got := strings.Count(out.String(), `"method":"item/commandExecution/requestApproval"`); got != 1 {
+		t.Fatalf("approval requests = %d, want 1", got)
+	}
+	if !strings.Contains(out.String(), `"approval fixture supports one turn"`) {
+		t.Fatalf("second turn was not rejected: %s", out.String())
+	}
+}
+
+func TestApprovalFixtureReportsMarkerFailure(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fixtureDirEnv, dir)
+	if err := os.Symlink(filepath.Join(dir, "missing-target"), filepath.Join(dir, "accepted.marker")); err != nil {
+		t.Fatal(err)
+	}
+	input := "{\"id\":1,\"method\":\"thread/start\"}\n" +
+		"{\"id\":2,\"method\":\"turn/start\"}\n" +
+		"{\"id\":0,\"result\":{\"decision\":\"accept\"}}\n"
+	var out bytes.Buffer
+	if code := run([]string{"app-server"}, strings.NewReader(input), &out); code == 0 {
+		t.Fatal("run() succeeded despite marker creation failure")
+	}
+	if strings.Contains(out.String(), `"status":"completed"`) {
+		t.Fatalf("reported command success without marker: %s", out.String())
 	}
 }
