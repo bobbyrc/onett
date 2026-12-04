@@ -37,7 +37,7 @@ test('create a Codex app-server harness from the role editor', async ({ page }) 
   await page.goto('/agents');
   await page.locator('main.main').waitFor();
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
-  await page.getByRole('combobox', { name: 'Harness' }).selectOption('__new__');
+  await page.getByRole('combobox', { name: 'Harness' }).selectOption('action:new-harness');
   await page.getByRole('combobox', { name: 'Runs on' }).selectOption('codex');
   await expect(page.getByRole('combobox', { name: 'Effort' })).toContainText('Extra high');
   await page.getByLabel('Model').fill('gpt-6.2-sol');

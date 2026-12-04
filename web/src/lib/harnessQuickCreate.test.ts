@@ -19,5 +19,9 @@ describe('quick harness creation', () => {
     expect(buildHarness('exec', false, false, './my-agent.sh --json')).toEqual({ type: 'exec', command: ['./my-agent.sh', '--json'] });
     expect(buildHarness('exec', false, false, '"./my agent.sh" --label "Code review"')).toEqual({ type: 'exec', command: ['./my agent.sh', '--label', 'Code review'] });
     expect(parseCommand("agent --label 'Code review' --path a\\ b")).toEqual(['agent', '--label', 'Code review', '--path', 'a b']);
+    expect(parseCommand('agent --pattern "\\d+"')).toEqual(['agent', '--pattern', '\\d+']);
+    expect(() => parseCommand('agent --label "unfinished')).toThrow('Close the quote');
+    expect(() => parseCommand('"" --flag')).toThrow('Enter a program');
+    expect(() => parseCommand('agent trailing\\')).toThrow('Finish the escape');
   });
 });
