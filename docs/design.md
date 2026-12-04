@@ -937,8 +937,8 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
 - `harnesses.<name>.codex.app_server` (default false) is read into `harness.Config.AppServer`
   but does nothing yet: Codex still runs one `codex exec` process per turn. The design for
   driving `codex app-server` instead is `docs/design/codex-app-server.md`.
-- Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images`;
-  Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
+- Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images` (on the app-server, one `localImage` input item
+  per path after the text item of `turn/start`); Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
   stay path-only for both: the prompt lists the path and the agent opens it itself.
 - Codex has no per-tool allowlist, so `Spec.AllowedTools` is ignored except for one rule: the
   chat's `Bash(onett:*)` turns on `sandbox_workspace_write.network_access=true`, because the

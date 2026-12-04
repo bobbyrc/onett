@@ -99,6 +99,11 @@ type ConvStart struct {
 	Retune func(prev string) ([]byte, bool)
 	// Encode turns a prompt into the bytes written to the process's stdin.
 	Encode func(prompt string) ([]byte, error)
+	// EncodeImages, when set, is used instead of Encode and also gets the turn's Spec.Images,
+	// for a protocol that carries an image as its own input item. Later turns of a process run
+	// through the closure of the call that started it, so a per-turn value has to come in as an
+	// argument rather than from a captured Spec.
+	EncodeImages func(prompt string, images []string) ([]byte, error)
 	// Steer sends text to the process as another message of the turn in progress and returns
 	// ErrInputClosed when no turn is running. Nil means a steer is Encode(text) written to
 	// stdin, as for claude-code (a second user line is read at the next step). An adapter whose
@@ -144,7 +149,7 @@ type convProc struct {
 	fp     string
 	live   string // guarded by mu
 	proc   *Proc
-	encode func(string) ([]byte, error)
+	encode func(prompt string, images []string) ([]byte, error)
 	steer  func(string) error // nil: a steer is encode(text) written to stdin
 
 	mu       sync.Mutex
@@ -200,7 +205,7 @@ func StartConvTurn(ctx context.Context, spec Spec, cs ConvStart) (Session, error
 					werr = c.proc.WriteStdin(pre)
 				}
 				if werr == nil {
-					werr = c.write(t, spec.Prompt)
+					werr = c.write(t, spec.Prompt, spec.Images)
 				}
 				if werr != nil {
 					c.abandon(t)
@@ -219,7 +224,7 @@ func StartConvTurn(ctx context.Context, spec Spec, cs ConvStart) (Session, error
 			c.stop()
 			convs.remove(spec.ConversationID, c)
 		}
-		first, err := cs.Encode(spec.Prompt)
+		first, err := cs.encodeTurn(spec.Prompt, spec.Images)
 		if err != nil {
 			return nil, err
 		}
@@ -232,7 +237,7 @@ func StartConvTurn(ctx context.Context, spec Spec, cs ConvStart) (Session, error
 			_ = os.WriteFile(cs.RunDir+"/"+convFingerprintFile, []byte(cs.Fingerprint), 0o600)
 			_ = os.WriteFile(cs.RunDir+"/"+convLiveFile, []byte(cs.Live), 0o600)
 		}
-		c = &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: cs.Live, proc: p, encode: cs.Encode, steer: cs.Steer}
+		c = &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: cs.Live, proc: p, encode: cs.encodeTurn, steer: cs.Steer}
 		t := newConvTurn(c, spec.KeepAlive)
 		c.turn = t // before the router runs, so the first events have a turn to go to
 		convs.mu.Lock()
@@ -285,7 +290,7 @@ func reattachConv(spec Spec, cs ConvStart) *convProc {
 		return nil
 	}
 	live, _ := os.ReadFile(cs.RunDir + "/" + convLiveFile)
-	c := &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: string(live), proc: p, encode: cs.Encode, steer: cs.Steer}
+	c := &convProc{key: spec.ConversationID, fp: cs.Fingerprint, live: string(live), proc: p, encode: cs.encodeTurn, steer: cs.Steer}
 	c.idle = time.AfterFunc(spec.KeepAlive, c.stopIfIdle)
 	return c
 }
@@ -327,8 +332,16 @@ func (c *convProc) beginTurn(spec Spec, cs ConvStart) (*convTurn, []byte, error)
 	return t, pre, nil
 }
 
-func (c *convProc) write(t *convTurn, prompt string) error {
-	line, err := c.encode(prompt)
+// encodeTurn is Encode, or EncodeImages when the adapter set it.
+func (cs ConvStart) encodeTurn(prompt string, images []string) ([]byte, error) {
+	if cs.EncodeImages != nil {
+		return cs.EncodeImages(prompt, images)
+	}
+	return cs.Encode(prompt)
+}
+
+func (c *convProc) write(t *convTurn, prompt string, images []string) error {
+	line, err := c.encode(prompt, images)
 	if err != nil {
 		return err
 	}
@@ -494,7 +507,7 @@ func (t *convTurn) Send(text string) error {
 	if t.c.steer != nil {
 		return t.c.steer(text)
 	}
-	line, err := t.c.encode(text)
+	line, err := t.c.encode(text, nil)
 	if err != nil {
 		return err
 	}

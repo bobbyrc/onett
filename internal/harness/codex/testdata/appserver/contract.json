@@ -350,6 +350,14 @@
       "cancel"
     ]
   },
+  "turnInputTypes": {
+    "text": [
+      "text"
+    ],
+    "localImage": [
+      "path"
+    ]
+  },
   "threadItemTypes": [
     "userMessage",
     "agentMessage",

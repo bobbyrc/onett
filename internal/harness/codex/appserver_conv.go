@@ -179,7 +179,10 @@ func (r *runner) startAppServerTurn(ctx context.Context, spec harness.Spec) (har
 			return s.retune(prev, live)
 		},
 		Encode: func(prompt string) ([]byte, error) { return forNextTurn().encodeTurn(prompt) },
-		Steer:  func(text string) error { return cur.Load().steer(text) },
+		EncodeImages: func(prompt string, images []string) ([]byte, error) {
+			return forNextTurn().encodeTurnImages(prompt, images)
+		},
+		Steer: func(text string) error { return cur.Load().steer(text) },
 	}
 	shim := r.cfg.Shim
 	runID := ""
