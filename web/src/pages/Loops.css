@@ -153,6 +153,19 @@
   max-width: 100%;
 }
 
+.loops-table .loop-inline-actions > select {
+  width: 100%;
+  min-width: 205px;
+}
+
+.loop-draft-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .loop-toggle {
   display: inline-flex;
   align-items: center;
@@ -197,6 +210,10 @@
   .loop-inline-actions > button,
   .loop-inline-actions > .loop-toggle {
     flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .loops-table .loop-inline-actions > select {
     min-width: 0;
   }
 }
@@ -254,7 +271,7 @@
 }
 
 .loops-col-schedule {
-  width: 130px;
+  width: 240px;
 }
 
 .loops-col-action {

@@ -61,6 +61,18 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('clears only the factory interval when the enabled override is Off', async () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '10m', label: 'preserve-me' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use built-in interval' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'delete', path: ['loops', 'issue_intake', 'every'] },
+    ]);
+  });
+
   it('offers a dedicated schedule action for ordinary project loops', () => {
     renderPage();
     expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' }).length).toBeGreaterThan(0);
@@ -124,6 +136,57 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=self-update');
     expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('on');
+  });
+
+  it('blocks factory Self-update On with no factory command, including whitespace-only commands', async () => {
+    mocks.loopRows = [];
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, self_update: { command: '   ' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    fireEvent.change(screen.getByLabelText('Enabled'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText(/Configure a factory update command before turning Self-update on/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=self-update');
+    expect(screen.getByLabelText('Enabled')).toHaveValue('on');
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('clears only a project interval override when Use factory interval is chosen', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use factory interval' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+    ]);
+  });
+
+  it('keeps an editor on its opening document while preventing a second editor from opening', () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    mocks.document = { ...configDoc, version: 'v2' };
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]).toBeDisabled();
+  });
+
+  it('asks before replacing a dirty factory draft with another loop', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByRole('group', { name: 'Unsaved loop changes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Loop')).toHaveValue('issue_intake');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(screen.getByLabelText('Loop')).toHaveValue('self_update');
+    expect(screen.getByLabelText('Run every')).toHaveValue('5m');
+    confirm.mockRestore();
   });
 
   it('submits an editor using the version it opened with after a document refetch', async () => {
