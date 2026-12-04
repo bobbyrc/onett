@@ -26,6 +26,7 @@ import type {
   TriggerFiring,
 } from '../src/types';
 import { config as baseConfig, configDocument as baseConfigDocument } from './fixtures';
+import configSchema from '../src/lib/configSchema.fixture.json' with { type: 'json' };
 
 /** The clock the shots freeze at; every timestamp below is relative to it. */
 export const FROZEN = '2026-11-05T12:00:00Z';
@@ -1440,6 +1441,7 @@ export const config = {
 } as typeof baseConfig;
 export const configDocument = {
   ...baseConfigDocument,
+  schema: configSchema,
   path: CONFIG_PATH,
   document: {
     server: { addr: '127.0.0.1:7777', data_dir: DATA_DIR },
