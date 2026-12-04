@@ -178,9 +178,9 @@ func TestApprovalFixturePublishesLiveSummary(t *testing.T) {
 	})
 	_, _ = fmt.Fprintln(stdin, `{"id":1,"method":"thread/start"}`)
 	_, _ = fmt.Fprintln(stdin, `{"id":2,"method":"turn/start"}`)
-	waitForReplyCount(t, dir, 0)
+	waitForFixtureState(t, dir, 0, false)
 	_, _ = fmt.Fprintln(stdin, `{"id":0,"result":{"decision":"accept"}}`)
-	waitForReplyCount(t, dir, 1)
+	waitForFixtureState(t, dir, 1, true)
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
@@ -209,22 +209,23 @@ func TestApprovalFixtureLiveSummaryHelper(t *testing.T) {
 	os.Exit(run([]string{"app-server"}, os.Stdin, os.Stdout))
 }
 
-func waitForReplyCount(t *testing.T, dir string, want int) {
+func waitForFixtureState(t *testing.T, dir string, wantReplies int, wantMarker bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
 		if err == nil {
 			var summary struct {
-				ReplyCount int `json:"reply_count"`
+				ReplyCount int  `json:"reply_count"`
+				Marker     bool `json:"marker_created"`
 			}
-			if json.Unmarshal(data, &summary) == nil && summary.ReplyCount == want {
+			if json.Unmarshal(data, &summary) == nil && summary.ReplyCount == wantReplies && summary.Marker == wantMarker {
 				return
 			}
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("summary.json did not reach reply_count %d", want)
+	t.Fatalf("summary.json did not reach reply_count=%d marker_created=%v", wantReplies, wantMarker)
 }
 
 func TestApprovalFixtureRejectsSecondTurn(t *testing.T) {

@@ -140,10 +140,11 @@ func (f *fixture) sendApproval() {
 	f.requestID = envelope.ID
 	f.requestSent = true
 	f.appendTranscript(requestRaw)
-	f.sendRaw(requestRaw)
 	if err := f.writeSummary(); err != nil {
 		f.transcriptErr = err
+		return
 	}
+	f.sendRaw(requestRaw)
 }
 
 func (f *fixture) recordResponse(line []byte) error {
@@ -158,9 +159,6 @@ func (f *fixture) recordResponse(line []byte) error {
 	}
 	f.replyCount++
 	f.appendTranscript(line)
-	if err := f.writeSummary(); err != nil {
-		return err
-	}
 	now, err := f.currentTime()
 	if err != nil {
 		return err
