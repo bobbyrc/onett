@@ -14,8 +14,10 @@ import (
 )
 
 type fakeCommandReply struct {
-	calls atomic.Int32
-	err   error
+	calls    atomic.Int32
+	err      error
+	mu       sync.Mutex
+	approved []bool
 }
 
 type blockingCommandReply struct {
@@ -35,7 +37,13 @@ func (f *blockingCommandReply) Reply(ctx context.Context, _ bool) error {
 	}
 }
 
-func (f *fakeCommandReply) Reply(_ context.Context, _ bool) error { f.calls.Add(1); return f.err }
+func (f *fakeCommandReply) Reply(_ context.Context, approved bool) error {
+	f.calls.Add(1)
+	f.mu.Lock()
+	f.approved = append(f.approved, approved)
+	f.mu.Unlock()
+	return f.err
+}
 
 func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
@@ -57,6 +65,9 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || reply.calls.Load() != 1 {
 		t.Fatalf("decision = %+v, reply calls %d", decided, reply.calls.Load())
 	}
+	if len(reply.approved) != 1 || !reply.approved[0] {
+		t.Fatalf("reply decisions = %v, want [approve]", reply.approved)
+	}
 	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("second decision error = %v, want conflict", err)
 	}
@@ -76,10 +87,64 @@ func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 }
 
 func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
+	for _, command := range []string{
+		"curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.test",
+		"curl -u admin:s3cretpass https://example.test",
+		"curl --user=admin:s3cretpass https://example.test",
+		`curl --user "admin:s3cret pass" https://example.test`,
+		"curl -H 'Authorization: Basic YWRtaW46c2VjcmV0' https://example.test",
+	} {
+		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("credential-bearing command %q error = %v, want invalid", command, err)
+		}
+	}
+}
+
+type commandApprovalInsertGate struct {
+	store.Store
+	inserted chan struct{}
+	release  chan struct{}
+}
+
+func (s *commandApprovalInsertGate) CreateApproval(ctx context.Context, a domain.Approval) (domain.Approval, error) {
+	created, err := s.Store.CreateApproval(ctx, a)
+	if err == nil {
+		close(s.inserted)
+		<-s.release
+	}
+	return created, err
+}
+
+func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.test", CWD: "/repo"}, &fakeCommandReply{}, nil)
-	if !errors.Is(err, api.ErrInvalid) {
-		t.Fatalf("credential-bearing command error = %v, want invalid", err)
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalInsertGate{Store: env.st, inserted: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.inserted
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending); err != nil || len(got) != 1 || got[0].Status != domain.ApprovalPending {
+		t.Fatalf("row during insert/binding window = %+v, %v; want pending", got, err)
+	}
+	close(gate.release)
+	if err := <-registered; err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+		t.Fatalf("expiry replies = %v, calls %d; want one decline", reply.approved, reply.calls.Load())
 	}
 }
 
@@ -124,7 +189,7 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := env.e.DecideCommandApproval(env.ctx, a.ID, "decline", "owner:alice")
-	if err == nil || got.Status != domain.ApprovalInvalidated || reply.calls.Load() != 1 {
+	if err == nil || got.Status != domain.ApprovalInvalidated || reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
 		t.Fatalf("uncertain decision = %+v, %v; calls %d", got, err, reply.calls.Load())
 	}
 
@@ -138,8 +203,8 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 	if got, err := env.e.DecideCommandApproval(env.ctx, b.ID, "approve", "owner:alice"); err == nil || got.Status != domain.ApprovalExpired {
 		t.Fatalf("expired decision = %+v, %v", got, err)
 	}
-	if live.calls.Load() != 1 {
-		t.Fatalf("expired request best-effort decline calls = %d, want 1", live.calls.Load())
+	if live.calls.Load() != 1 || len(live.approved) != 1 || live.approved[0] {
+		t.Fatalf("expired request replies = %v, calls %d; want one decline", live.approved, live.calls.Load())
 	}
 }
 

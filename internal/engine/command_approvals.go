@@ -35,7 +35,7 @@ var commandReplies = struct {
 	m map[*Engine]map[string]*commandReplyBinding
 }{m: make(map[*Engine]map[string]*commandReplyBinding)}
 
-var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+))`)
+var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|\s)(?:-u|--user)(?:\s+|=)(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:]+:[^\s]+))`)
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
 // Codex integration must call this only after affirmative eligibility and display-safety checks.
@@ -212,12 +212,16 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			continue
 		}
 		b := commandReply(e, a.ID)
-		if b != nil {
-			b.mu.Lock()
-			if b.revoked || !b.ready {
-				b.mu.Unlock()
-				continue
-			}
+		// A pending row may be visible after insertion but before registration publishes
+		// its process-local capability. It is not eligible for expiry until that binding
+		// exists; startup recovery handles rows left without one after a crash.
+		if b == nil {
+			continue
+		}
+		b.mu.Lock()
+		if b.revoked || !b.ready {
+			b.mu.Unlock()
+			continue
 		}
 		won := false
 		updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
@@ -230,16 +234,14 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			won = true
 			return nil
 		})
-		if b != nil {
-			if updateErr == nil && won {
-				b.revoked = true
-				deleteCommandReply(e, a.ID)
-				writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_ = b.reply.Reply(writeCtx, false)
-				cancel()
-			}
-			b.mu.Unlock()
+		if updateErr == nil && won {
+			b.revoked = true
+			deleteCommandReply(e, a.ID)
+			writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = b.reply.Reply(writeCtx, false)
+			cancel()
 		}
+		b.mu.Unlock()
 		if updateErr != nil {
 			return updateErr
 		}
