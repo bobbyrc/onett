@@ -300,11 +300,10 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		}
 		return settled, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
-	writeTimeout := 2 * time.Second
-	if remaining := claimed.ExpiresAt.Sub(e.d.Now()); remaining < writeTimeout {
-		writeTimeout = remaining
-	}
-	if writeTimeout <= 0 {
+	// Use an absolute deadline so scheduling between the expiry check and timer
+	// creation cannot extend the reply capability past expires_at.
+	writeDeadline, live := commandReplyWriteDeadline(*claimed.ExpiresAt, e.d.Now(), time.Now())
+	if !live {
 		settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer settleCancel()
 		expiredAt := e.d.Now()
@@ -321,7 +320,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		}
 		return settled, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
-	writeCtx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+	writeCtx, cancel := context.WithDeadline(context.Background(), writeDeadline)
 	defer cancel()
 	writeErr := binding.reply.Reply(writeCtx, decision == "approve")
 	status := domain.ApprovalRejected
@@ -348,6 +347,15 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		return settled, fmt.Errorf("command reply outcome uncertain: %w", writeErr)
 	}
 	return settled, nil
+}
+
+func commandReplyWriteDeadline(expiresAt, appNow, realNow time.Time) (time.Time, bool) {
+	remaining := expiresAt.Sub(appNow)
+	deadline := realNow.Add(remaining)
+	if cap := realNow.Add(2 * time.Second); cap.Before(deadline) {
+		deadline = cap
+	}
+	return deadline, remaining > 0
 }
 
 // InvalidateCommandApproval closes a request when its owning turn or process stops.

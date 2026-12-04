@@ -1437,7 +1437,7 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by approval status. `all` returns every approval; terminal and in-progress command statuses may also be selected.
+          description: Filter by approval status. `all` returns every durable approval row, except pending command approvals without a live, unexpired reply binding; those rows are hidden because they cannot be decided. Terminal and in-progress command statuses may also be selected.
           schema:
             type: string
             enum: [pending, approved, rejected, deciding, expired, invalidated, all]

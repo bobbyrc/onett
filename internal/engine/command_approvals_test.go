@@ -88,6 +88,25 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	}
 }
 
+func TestCommandApprovalReplyDeadlineIsAbsoluteAndCapped(t *testing.T) {
+	now := time.Now()
+	expires := now.Add(1500 * time.Millisecond)
+	realNow := time.Now()
+	deadline, live := commandReplyWriteDeadline(expires, now, realNow)
+	if !live || !deadline.Equal(realNow.Add(1500*time.Millisecond)) {
+		t.Fatalf("deadline = %v, live %v; want %v, true", deadline, live, realNow.Add(1500*time.Millisecond))
+	}
+
+	deadline, live = commandReplyWriteDeadline(now.Add(-time.Nanosecond), now, realNow)
+	if live {
+		t.Fatal("expired request remained eligible for a reply")
+	}
+	deadline, live = commandReplyWriteDeadline(now.Add(10*time.Second), now, realNow)
+	if !live || !deadline.Equal(realNow.Add(2*time.Second)) {
+		t.Fatalf("capped deadline = %v, live %v; want %v, true", deadline, live, realNow.Add(2*time.Second))
+	}
+}
+
 func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 	for _, approval := range []domain.Approval{
 		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo knownsecret123", CWD: "/repo"},
