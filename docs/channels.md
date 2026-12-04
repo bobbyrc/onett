@@ -22,12 +22,40 @@ need no public URL and no open port.
 
 ## Easiest: the Setup tab
 
-In the web UI open **Config**, then the **Setup** tab (an owner session is needed). It walks
-through Telegram, Discord and ntfy: how to get the bot token and your user ID, a password field for
-the token, and a **Send test** button. It saves the token and the config entry for you. The manual
-steps below do the same by hand.
+In the web UI open **Config → Setup** (an owner session is needed). Choose **Telegram** or
+**Discord**, then follow the provider steps shown there to get a bot token and your user ID. Enter
+the token in the password field and save. Setup stores it as a secret and saves the channel
+settings for you, including the user ID allowlist. For notifications, choose **ntfy** and enter
+the topic and optional token.
 
-## Keep the bot token in secrets.env
+Setup edits an existing entry of that type instead of adding a duplicate. Saving writes the token
+first, then saves and reloads the config. The token field is cleared after it is sent; its value is
+never shown again. If validation rejects the settings, the server's problems appear under Save.
+If the secret was saved but the config could not be saved, Setup reports that the token was saved
+and the connection settings were not. If the file was saved but reload failed, the page reports
+that separately with the reload error.
+
+After saving, use **Send test** to send a labelled test message or notification through the saved
+entry. It shows success or the failure reason beside the button, without revealing a secret. It is
+disabled while that entry has unsaved edits (**Save first**), because the test uses the saved
+settings. If a later config reload cannot build a channel or notifier, the old one keeps running
+and the error is returned without the secret value.
+
+## Check or rotate tokens in Secrets
+
+Open **Config → Secrets** as an owner. Find the token's secret name to see whether it is set and
+whether it comes from `secrets.env` or the daemon environment; the value itself is never displayed.
+Choose **Set** for a missing token or **Replace** to rotate it. Enter the new value in the password
+field and save. The field is cleared after saving, and the secret applies at once to channels and
+notifiers. If the daemon environment also defines that name, it takes precedence over the file and
+the UI marks the file value as shadowed.
+
+## By hand
+
+The Setup and Secrets tabs are the recommended path. The manual provider steps and configuration
+below are alternatives if you prefer to edit `onett.yaml` and `secrets.env` yourself.
+
+### Keep the bot token in secrets.env
 
 Put the token in `~/.config/onett/secrets.env`, next to the config. Onett reads that file when
 `onett serve` starts (see [step 12 of getting started](getting-started.md#12-keep-secrets-out-of-the-config)):
@@ -39,19 +67,9 @@ chmod 600 ~/.config/onett/secrets.env
 code ~/.config/onett/secrets.env    # add TELEGRAM_BOT_TOKEN=... and/or DISCORD_BOT_TOKEN=...
 ```
 
-You can also set it from the web UI: Config, then Secrets (an owner session is needed). The
-panel only writes: it shows whether a name is set and where it comes from, never the value. It
-writes the same file (mode 0600) and reloads the config.
-
-The Config page's **Setup** tab walks through the same steps for Telegram and Discord (and ntfy for
-notifications), and **Send test** on a channel or notifier entry sends one labelled message to check
-that it delivers.
-
-A save reloads the config, and the reload rebuilds the notifiers and restarts any chat bot whose
-options or token changed (an unchanged bot keeps running). So a new or changed bot token, webhook
-URL or notifier token takes effect at once, with no restart. If the new notifiers or channels
-cannot be built (for example a token variable is unset), the old ones keep running and the save
-answers with an error that says so, without the secret value.
+After saving the YAML by hand, reload the config for the channel to start. In the web UI, the
+owner can choose **Reload** on Config. See [Troubleshooting](#troubleshooting) if the token is
+missing or the channel cannot start.
 
 ## Config
 
@@ -143,7 +161,8 @@ The web UI takes files too: see the Chat section of [ui.md](ui.md#pages).
 
 - **`channel telegram: environment variable "X" (bot_token_env) is empty`** (or `channel discord:`):
   the variable named in `bot_token_env` is not set. Add it to `~/.config/onett/secrets.env` and
-  reload. Onett refuses to start, and a reload keeps the old bot, until it is set.
+  reload. Onett refuses to start, and a reload keeps the old bot, until it is set. In the UI, use
+  Config → Secrets to check or set the named secret.
 - **`options.allowed_user_ids: must list at least one ... user ID`**: the allowlist is empty or
   missing. Telegram IDs must be whole numbers; Discord IDs must be digits in quotes.
 - **The bot does not answer.** Check that your ID is in `allowed_user_ids` (a wrong ID is ignored
