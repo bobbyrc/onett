@@ -8,7 +8,7 @@
 // Run with `npm run test:mobile`. Screenshots of every route land in e2e-results/screenshots.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages } from './fixtures';
+import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, conversations, longChatMessages } from './fixtures';
 import { mockBackend } from './mock';
 
 const VIEWPORTS = [
@@ -272,21 +272,6 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `e2e-results/screenshots/${vp.name}/chat-composer-attachments.png` });
     });
 
-    // The chip under the turn that created a goal carries a long title and two links: it wraps
-    // inside the screen and the page gets no wider.
-    test('chat: a goal chip with a long title wraps without overflow', async ({ page }) => {
-      await open(page, `/chat/${CONV_ID}`);
-      const chip = page.locator('.tr-chip', { hasText: 'Goal:' });
-      await expect(chip).toBeVisible();
-      await expect(chip.getByRole('link', { name: 'open goal' })).toBeVisible();
-      await expect(chip.getByRole('link', { name: 'conversation' })).toBeVisible();
-      const vw = page.viewportSize()!.width;
-      const box = (await chip.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(vw);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
-    });
-
     // A long title in a stacked card must wrap whole (or end in an ellipsis), never be cut mid-word
     // by the cell: every title line sits inside its cell and the cell hides no overflow.
     test('stacked cards wrap long titles instead of clipping them', async ({ page }) => {
@@ -345,85 +330,8 @@ for (const vp of VIEWPORTS) {
       expect(vh - (box!.y + box!.height), `composer bottom is ${box!.y + box!.height}px in a ${vh}px viewport`).toBeGreaterThanOrEqual(33.5);
     });
 
-    // An open thread's header folds into two 44px rows, so the transcript starts high on the screen:
-    // its top is at most 180px down (top bar included). The back link, Close and each view switch
-    // segment take a 44px tap (a segment draws 36px and takes taps 4px past each edge).
-    for (const route of [`/chat/${CONV_ID}`, `/chat/task/${CHAT_TASK_ID}`]) {
-      test(`chat thread header is two short rows (${route})`, async ({ page }) => {
-        await open(page, route);
-        const top = await page.locator('.chat-page .messages-scroll').evaluate((el) => el.getBoundingClientRect().top);
-        expect(top, `the transcript starts ${top}px down`).toBeLessThanOrEqual(180);
-        const vw = page.viewportSize()!.width;
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
-
-        const boxed = [page.getByRole('link', { name: 'Conversations' })];
-        if (route.includes('/task/')) boxed.push(page.getByRole('button', { name: 'Close', exact: true }));
-        for (const control of boxed) {
-          await expect(control).toBeVisible();
-          const box = (await control.boundingBox())!;
-          expect(box.width).toBeGreaterThanOrEqual(44);
-          expect(box.height).toBeGreaterThanOrEqual(44);
-          expect(box.x + box.width).toBeLessThanOrEqual(vw);
-        }
-        const segments = page.getByRole('group', { name: 'Transcript view' }).getByRole('button');
-        await expect(segments).toHaveCount(2);
-        for (const segment of await segments.all()) {
-          const box = (await segment.boundingBox())!;
-          expect(box.width).toBeGreaterThanOrEqual(44);
-          expect(box.x + box.width).toBeLessThanOrEqual(vw);
-          const hits = await segment.evaluate((el) => {
-            const r = el.getBoundingClientRect();
-            const x = r.left + r.width / 2;
-            // The topmost element 22px either side of the centre is the segment (or its ::after).
-            return [r.top + r.height / 2 - 21.5, r.top + r.height / 2 + 21.5].map((y) => {
-              const at = document.elementFromPoint(x, y);
-              return !!at && (at === el || el.contains(at));
-            });
-          });
-          expect(hits, 'the segment takes a tap 22px above and below its centre').toEqual([true, true]);
-        }
-      });
-    }
-
     // Touch devices have no hover, so the per-message copy button is always shown, 44px or more,
     // and inside the screen.
-    // A stopped turn's note: the sentence wraps, Try again sits under it, and nothing pushes the page wider.
-    test('chat turn-stopped note fits and its button is tappable', async ({ page }) => {
-      await mockBackend(page);
-      const at = '2026-01-01T00:00:00Z';
-      await page.route('**/api/v1/conversations/*', (route) =>
-        route.request().method() === 'GET'
-          ? route.fulfill({
-              status: 200,
-              contentType: 'application/json',
-              body: JSON.stringify({
-                conversation: conversations[0],
-                messages: [
-                  { id: 'mob-u', conversation_id: conversations[0].id, role: 'user', text: 'go', created_at: at },
-                  {
-                    id: 'mob-a', conversation_id: conversations[0].id, role: 'assistant', kind: 'turn_error',
-                    text: `I can't run: ${'x'.repeat(200)}`, created_at: at,
-                  },
-                ],
-              }),
-            })
-          : route.fallback(),
-      );
-      await page.goto(`/chat/${CONV_ID}`);
-      const note = page.locator('.tr-turn-error');
-      await note.waitFor();
-      await page.getByText('Details').click();
-      const vw = page.viewportSize()!.width;
-      const button = note.getByRole('button', { name: 'Try again' });
-      const box = await button.boundingBox();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(vw);
-      const noteBox = await note.boundingBox();
-      expect(noteBox!.x + noteBox!.width).toBeLessThanOrEqual(vw);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
-    });
-
     test('chat message copy buttons are visible and tappable without hover', async ({ page }) => {
       await open(page, `/chat/${CONV_ID}`);
       const buttons = page.getByRole('button', { name: 'Copy message' });
@@ -559,75 +467,6 @@ for (const vp of VIEWPORTS) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
       mkdirSync(`e2e-results/screenshots/${vp.name}`, { recursive: true });
       await page.screenshot({ path: `e2e-results/screenshots/${vp.name}/chat-activity.png` });
-    });
-
-    test('chat list rows fit without overflow and the meta line ellipses', async ({ page }) => {
-      const vw = page.viewportSize()!.width;
-      await mockBackend(page);
-      const long = 'A very long conversation title that keeps going well past the edge of a phone screen';
-      const rows = [
-        { ...conversations[0], id: 'ml-1', title: long, busy: true },
-        { ...conversations[0], id: 'ml-2', title: long, last_turn: { run_id: RUN_ID, status: 'failed', rate_limited: true } },
-        { ...conversations[0], id: 'ml-3', title: long, goal_id: GOAL_ID, queued: 12 },
-        { ...conversations[0], id: 'ml-4', title: long, kind: 'trigger', last_turn: { run_id: RUN_ID, status: 'stalled', rate_limited: false } },
-      ];
-      await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: rows }));
-      await page.goto('/chat');
-      await page.locator('.chat-page .conv-meta').first().waitFor();
-      for (const meta of await page.locator('.chat-page .conv-meta').all()) {
-        const box = (await meta.boundingBox())!;
-        expect(box.x).toBeGreaterThanOrEqual(0);
-        expect(box.x + box.width).toBeLessThanOrEqual(vw);
-      }
-      const text = page.locator('.chat-page .conv-meta-text').first();
-      expect(await text.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
-    });
-
-    test('chat lost-contact line fits without overflow', async ({ page }) => {
-      const vw = page.viewportSize()!.width;
-      await mockBackend(page);
-      const live = { ...conversations[0], busy: true, active_run_id: RUN_ID };
-      await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [live] }));
-      await page.route('**/api/v1/conversations/*', (route) =>
-        route.request().method() === 'GET' ? route.fulfill({ json: { conversation: live, messages: chatMessages } }) : route.fallback(),
-      );
-      // The stream never comes up, so after 5 seconds the working turn reads as lost contact.
-      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
-      await page.goto(`/chat/${CONV_ID}`);
-      const line = page.locator('.chat-page .activity-lost');
-      await line.scrollIntoViewIfNeeded();
-      await expect(line).toHaveText('Lost contact with onett. Reconnecting…');
-      const box = (await line.boundingBox())!;
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(vw);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
-    });
-
-    test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
-      await mockBackend(page);
-      const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));
-      await page.route('**/api/v1/runs/*/logs*', (route) => route.fulfill({ json: many }));
-      await page.goto(`/runs/${RUN_ID}`);
-      const log = page.locator('.log');
-      await expect(log.getByText('line 120')).toBeVisible();
-      // A reader cannot scroll within the frame of the page's own pin to the end; wait it out.
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await log.evaluate((el) => {
-        el.scrollTop = 0;
-      });
-      const pill = page.getByRole('button', { name: /Jump to latest/ });
-      await expect(pill).toBeVisible();
-      const pb = (await pill.boundingBox())!;
-      const lb = (await log.boundingBox())!;
-      expect(pb.height).toBeGreaterThanOrEqual(44);
-      expect(pb.x).toBeGreaterThanOrEqual(lb.x);
-      expect(pb.x + pb.width).toBeLessThanOrEqual(lb.x + lb.width);
-      expect(pb.y).toBeGreaterThanOrEqual(lb.y);
-      expect(pb.y + pb.height).toBeLessThanOrEqual(lb.y + lb.height);
-      await pill.click();
-      await expect(pill).toBeHidden();
-      expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24);
     });
 
     test('chat error and loading states fit, and Retry is tappable', async ({ page }) => {

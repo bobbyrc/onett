@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -79,8 +78,8 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 		t.Fatalf("stored display text = title %q, reason %q; want fixed broker text", a.Title, a.Reason)
 	}
 	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
-	if err != nil || len(events) != 1 || strings.Contains(string(events[0].Data), "agent requested permission") || strings.Contains(string(events[0].Data), "untrusted") {
-		t.Fatalf("request event = %+v, %v; want only fixed display text", events, err)
+	if err != nil || len(events) != 1 || events[0].Type != domain.EvCommandApprovalRequested || len(events[0].Data) != 0 {
+		t.Fatalf("request event = %+v, %v; want a status-free refresh hint", events, err)
 	}
 	if got, err := env.e.DecideApproval(env.ctx, a.ID, true, ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("generic decision = %v (%+v), want not found", err, got)
@@ -92,7 +91,7 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || reply.calls.Load() != 1 {
 		t.Fatalf("decision = %+v, reply calls %d", decided, reply.calls.Load())
 	}
-	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(a) {
 		t.Fatal("consumed command approval remains visible through a stale pending snapshot")
 	}
 	if len(reply.approved) != 1 || !reply.approved[0] {
@@ -194,6 +193,7 @@ func (b *commandApprovalBeforePublishGate) PublishIf(ctx context.Context, event 
 
 func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
 	gate := &commandApprovalPublishGate{Bus: env.e.d.Bus, published: make(chan struct{}), release: make(chan struct{})}
 	env.e.d.Bus = gate
 	reply := &fakeCommandReply{}
@@ -207,7 +207,9 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	// pending row. The publication call has fanned out but registration still owns
 	// the registry lock, so the refresh waits for readiness to become visible.
 	visible := make(chan bool, 1)
-	go func() { visible <- env.e.CommandApprovalVisible("publish-race", domain.ApprovalPending) }()
+	go func() {
+		visible <- env.e.CommandApprovalVisible(domain.Approval{ID: "publish-race", Status: domain.ApprovalPending, ExpiresAt: &expires})
+	}()
 	select {
 	case got := <-visible:
 		t.Fatalf("visibility refresh returned during publication with %v; want it blocked", got)
@@ -241,6 +243,42 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	}
 }
 
+func TestCommandApprovalExpiredWhileEventDeliveryBlockedIsNotVisibleOrActionable(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalPublishGate{Bus: env.e.d.Bus, published: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Bus = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "delayed-event-expiry", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.published // The hint is persisted and fanned out; PublishIf has not returned.
+	env.now = expires
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want expired conflict", err)
+	}
+	row, err := env.st.GetApproval(env.ctx, "delayed-event-expiry")
+	if err != nil || row.Status != domain.ApprovalExpired {
+		t.Fatalf("row = %+v, %v; want expired", row, err)
+	}
+	if env.e.CommandApprovalVisible(domain.Approval{ID: row.ID, Status: domain.ApprovalPending, ExpiresAt: row.ExpiresAt}) {
+		t.Fatal("late refresh hint exposed an expired pending snapshot")
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, row.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("late decision error = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+		t.Fatalf("replies = %v, want exactly one decline", reply.approved)
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 2 || events[0].Type != domain.EvCommandApprovalRequested || len(events[0].Data) != 0 || events[1].Type != domain.EvApprovalDecided {
+		t.Fatalf("events = %+v, %v; want payload-free hint then terminal event", events, err)
+	}
+}
+
 func TestCommandApprovalExpiresBeforePublicationWhenBusIsBlocked(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
@@ -262,7 +300,7 @@ func TestCommandApprovalExpiresBeforePublicationWhenBusIsBlocked(t *testing.T) {
 	if err != nil || row.Status != domain.ApprovalExpired {
 		t.Fatalf("approval = %+v, %v; want expired", row, err)
 	}
-	if env.e.CommandApprovalVisible("publish-expiry", domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "publish-expiry", Status: domain.ApprovalPending, ExpiresAt: &expires}) {
 		t.Fatal("expired approval remained visible")
 	}
 	if _, err := env.e.DecideCommandApproval(env.ctx, "publish-expiry", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
@@ -508,7 +546,7 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err == nil {
 		t.Fatal("invalidation unexpectedly succeeded with failed store update")
 	}
-	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(a) {
 		t.Fatal("revoked row remains visible while durable cleanup is pending")
 	}
 	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
@@ -525,7 +563,7 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !env.e.CommandApprovalVisible(a.ID, domain.ApprovalInvalidated) {
+	if !env.e.CommandApprovalVisible(domain.Approval{ID: a.ID, Status: domain.ApprovalInvalidated}) {
 		t.Fatal("reconciled row remains hidden")
 	}
 	got, err := env.st.GetApproval(env.ctx, a.ID)
@@ -536,10 +574,10 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 
 func TestCommandApprovalSettledStatusHidesStalePendingSnapshot(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	if env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalPending}) {
 		t.Fatal("pending row without an exact live binding was visible")
 	}
-	if !env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalInvalidated) {
+	if !env.e.CommandApprovalVisible(domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalInvalidated}) {
 		t.Fatal("fresh terminal row should remain visible")
 	}
 }
@@ -586,7 +624,7 @@ func TestCommandApprovalExpiresDuringInsertBeforeBindingWindow(t *testing.T) {
 	if err != nil || got.Status != domain.ApprovalExpired {
 		t.Fatalf("row after expired registration = %+v, %v", got, err)
 	}
-	if env.e.CommandApprovalVisible("insert-window", domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "insert-window", Status: domain.ApprovalPending, ExpiresAt: &expires}) {
 		t.Fatal("expired registration became visible")
 	}
 	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
@@ -677,7 +715,7 @@ func TestCommandApprovalConcurrentDecisionsWriteOnce(t *testing.T) {
 	<-reply.entered
 	// A list request may already have fetched the pending row before the claim.
 	// Its later visibility check must observe that the claim consumed the binding.
-	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
+	if env.e.CommandApprovalVisible(a) {
 		t.Fatal("claimed approval remained visible while its reply was blocked")
 	}
 	var wg sync.WaitGroup

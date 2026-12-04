@@ -136,7 +136,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /runs/{id}` | | `Run` |
 | `GET /runs/{id}/logs` | `?after=<seq>&limit=` (default 1000) | `[]LogLine` |
 | `POST /runs/{id}/cancel` | | 204 |
-| `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` (command rows appear only when safe display eligibility passes) |
+| `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` (pending command rows appear only with a live, unexpired reply handle) |
 | `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` (merge/unblock rows only; command rows return 404) |
 | `POST /approvals/{id}/command-decision` | `{"decision":"approve"}` or `{"decision":"decline"}` | `Approval` (signed-in owner session only) |
 | `GET /deployments` | `?project=&limit=` | `[]Deployment` |
@@ -167,9 +167,11 @@ contains only the safe display fields (`project`, `run_id`, optional `task_id`, 
 the protocol request ID or reply transport. The command-decision route requires an owner session
 and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
 kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
-merge decision route cannot decide command approvals. Command request events use a web-only event
-type, `command_approval.requested`, whose `data` field is an `Approval`; configured Telegram and
-Discord approval channels never receive command display text or offer unusable generic buttons.
+merge decision route cannot decide command approvals. The web-only
+`command_approval.requested` event has no payload and is only a refresh hint; it can arrive after
+the request has settled, so clients must treat `GET /approvals` as authoritative. Configured
+Telegram and Discord approval channels never receive command display text or offer unusable
+generic buttons.
 The broker claims a pending row as
 `deciding` before one bounded transport write; a write or settlement fault fails closed and is
 never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and

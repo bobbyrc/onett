@@ -3469,7 +3469,8 @@ components:
       description: |
         The event type, which is the SSE `event:` name. The server may add types later, so
         clients must map unknown values to a fallback instead of failing. The web-only
-        `command_approval.requested` event carries an `Approval` in its `data` field.
+        `command_approval.requested` event has no payload and is only a refresh hint; clients
+        must use GET /approvals as the authoritative view.
       enum:
         - task.created
         - task.updated

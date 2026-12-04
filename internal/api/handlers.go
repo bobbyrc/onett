@@ -375,7 +375,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	var approvals []domain.Approval
 	for _, a := range all {
-		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a.ID, a.Status)) {
+		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a)) {
 			approvals = append(approvals, a)
 		}
 	}
@@ -511,7 +511,7 @@ func visibleApprovals(controller Controller, approvals []domain.Approval) []doma
 	for _, approval := range approvals {
 		// Pending command rows are visible only when their exact live reply binding
 		// exists. This also hides stale snapshots after the binding is revoked.
-		if approval.Kind != "command" || controller.CommandApprovalVisible(approval.ID, approval.Status) {
+		if approval.Kind != "command" || controller.CommandApprovalVisible(approval) {
 			out = append(out, approval)
 		}
 	}

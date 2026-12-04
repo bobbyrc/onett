@@ -288,8 +288,8 @@ const (
 	EvSystem              = "system"
 )
 
-// EvCommandApprovalRequested is web-only; approval channels must not receive command rows.
-const EvCommandApprovalRequested = "command_approval.requested" // Data: Approval
+// EvCommandApprovalRequested is a web-only refresh hint; GET /approvals is authoritative.
+const EvCommandApprovalRequested = "command_approval.requested" // no payload
 
 type ApprovalStatus string
 

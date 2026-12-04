@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -45,14 +44,14 @@ var commandReplies = struct {
 }{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
 
 // CommandApprovalVisible exposes pending rows only while their live reply capability exists.
-func (e *Engine) CommandApprovalVisible(id string, fetchedStatus domain.ApprovalStatus) bool {
-	if fetchedStatus != domain.ApprovalPending {
+func (e *Engine) CommandApprovalVisible(a domain.Approval) bool {
+	if a.Status != domain.ApprovalPending {
 		return true
 	}
 	commandReplies.Lock()
 	defer commandReplies.Unlock()
-	b := commandReplies.m[e][id]
-	return b != nil && b.ready && !b.revoked
+	b := commandReplies.m[e][a.ID]
+	return b != nil && b.ready && !b.revoked && a.ExpiresAt != nil && e.d.Now().Before(*a.ExpiresAt)
 }
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
@@ -169,7 +168,6 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
-	data, _ := json.Marshal(created)
 	publisher, ok := e.d.Bus.(events.ConditionalPublisher)
 	if !ok {
 		binding.ready = false
@@ -180,7 +178,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("command approval event bus does not support conditional publication")
 	}
-	_, published, err := publisher.PublishIf(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}, func() bool {
+	_, published, err := publisher.PublishIf(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval list changed"}, func() bool {
 		return created.ExpiresAt != nil && e.d.Now().Before(*created.ExpiresAt)
 	})
 	if err != nil {
@@ -216,9 +214,8 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		}
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired before publication", api.ErrConflict)
 	}
-	// Publication can wait on durable event storage. Recheck the deadline before
-	// releasing the registry lock so an event delayed past expiry never leaves a
-	// pending card or an actionable reply handle.
+	// Publication may finish after expiry. The event is only a status-free refresh
+	// hint; list reads check the current deadline and remain authoritative.
 	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
 		binding.ready = false
 		binding.revoked = true
