@@ -174,6 +174,11 @@ func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) 
 	commandReplies.Unlock()
 	// Ensure invalidation marked the in-flight registration before requested publication resumes.
 	<-revoked
+	decision := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice")
+		decision <- err
+	}()
 	eventsBeforeRelease, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(eventsBeforeRelease) != 1 || eventsBeforeRelease[0].Type != domain.EvCommandApprovalRequested {
 		t.Fatalf("events before publication release = %+v, %v; want only requested", eventsBeforeRelease, err)
@@ -184,6 +189,9 @@ func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) 
 	}
 	if err := <-invalidated; err != nil {
 		t.Fatal(err)
+	}
+	if err := <-decision; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("racing decision = %v, want conflict", err)
 	}
 	ordered, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(ordered) != 2 || ordered[0].Type != domain.EvCommandApprovalRequested || ordered[1].Type != domain.EvApprovalDecided {
@@ -223,6 +231,7 @@ func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
 		"curl https://fixture:synthetic@example.test/",
 		"python -c print",
 		"sh -c echo hi",
+		"go test ./...",
 		"go test ./...; echo unsafe",
 	} {
 		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
@@ -239,8 +248,26 @@ func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
 			t.Fatalf("unsupported command emitted events = %+v, %v", events, err)
 		}
 	}
-	if !eligibleCommandDisplay("echo onett-approval-check") || !eligibleCommandDisplay("go test ./...") {
-		t.Fatal("supported literal commands were rejected")
+	if !eligibleCommandDisplay("echo onett-approval-check") || eligibleCommandDisplay("go test ./...") {
+		t.Fatal("command allowlist does not match the one supported literal")
+	}
+}
+
+func TestCommandApprovalRepeatedInvalidationEmitsOneTerminalEvent(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 2 || events[1].Type != domain.EvApprovalDecided {
+		t.Fatalf("events = %+v, %v; want requested and one terminal event", events, err)
 	}
 }
 

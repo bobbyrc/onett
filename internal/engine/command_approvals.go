@@ -136,13 +136,15 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
 	commandReplies.Lock()
-	revoked := registration.revoked
-	commandReplies.Unlock()
-	if binding.revoked || revoked {
+	if binding.revoked || registration.revoked {
+		commandReplies.Unlock()
 		binding.mu.Unlock()
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
+	// Readiness and revocation share the same boundary: whichever acquires the
+	// registry lock first determines whether this request ever becomes claimable.
 	binding.ready = true
+	commandReplies.Unlock()
 	binding.mu.Unlock()
 	return created, nil
 }
@@ -190,7 +192,7 @@ func safeCommandDisplay(s string, max int) bool {
 func eligibleCommandDisplay(s string) bool {
 	// Match whole source-defined literals only. Even a harmless-looking argument
 	// can contain a credential or change the operation shown to the owner.
-	return s == "echo onett-approval-check" || s == "go test ./..."
+	return s == "echo onett-approval-check"
 }
 
 func safeWorkingDirectory(s string) bool {
@@ -385,6 +387,7 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		b.revoked = true
 		deleteCommandReply(e, id)
 	}
+	won := false
 	updated, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
 			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
@@ -395,14 +398,16 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		now := e.d.Now()
 		a.Status = status
 		a.DecidedAt = &now
+		won = true
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	e.emitCommandApprovalSettled(updated, "Command approval settled")
-	err = nil
-	return err
+	if won {
+		e.emitCommandApprovalSettled(updated, "Command approval settled")
+	}
+	return nil
 }
 
 // emitCommandApprovalSettled keeps a committed terminal event independent of an HTTP
