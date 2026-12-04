@@ -288,9 +288,6 @@ const (
 	EvSystem              = "system"
 )
 
-// EvCommandApprovalRequested is a web-only refresh hint; GET /approvals is authoritative.
-const EvCommandApprovalRequested = "command_approval.requested" // no payload
-
 type ApprovalStatus string
 
 const (

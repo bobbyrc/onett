@@ -12,7 +12,6 @@ import (
 
 	"github.com/bobbyrc/onett/internal/api"
 	"github.com/bobbyrc/onett/internal/domain"
-	"github.com/bobbyrc/onett/internal/events"
 	"github.com/bobbyrc/onett/internal/store"
 )
 
@@ -132,24 +131,18 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		registration.revoked = true
 		close(registration.revokedCh)
 		commandReplies.Unlock()
-		// The request expired before it became actionable or discoverable. Settle it
-		// without publishing a stale pending event; the live request still gets one
-		// bounded decline so the waiting process can finish.
+		// Expiry is local cleanup. The integration owns stopping the command turn.
 		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		won := false
-		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
+		_, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
 			if a.Status == domain.ApprovalPending {
 				now := e.d.Now()
-				a.Status, a.DecidedAt, won = domain.ApprovalExpired, &now, true
+				a.Status, a.DecidedAt = domain.ApprovalExpired, &now
 			}
 			return nil
 		})
 		cancel()
-		if settleErr == nil && won {
-			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = reply.Reply(writeCtx, false)
-			writeCancel()
-			e.emitCommandApprovalSettled(expired, "Command approval expired")
+		if settleErr != nil {
+			return domain.Approval{}, fmt.Errorf("settle expired command approval: %w", settleErr)
 		}
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired during registration", api.ErrConflict)
 	}
@@ -158,90 +151,12 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
 	commandReplies.m[e][created.ID] = binding
-	// Readiness and revocation share this lock transition. Publish the refresh hint
-	// after releasing it so a stalled event append cannot block decisions or reads.
+	// Readiness and revocation share this lock transition. Once ready, registration
+	// has succeeded; no fallible publication follows this point.
 	if !publishCommandReplyReadinessLocked(e, created.ID, binding, registration, nil) {
 		commandReplies.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
-	}
-	commandReplies.Unlock()
-	publisher, ok := e.d.Bus.(events.ConditionalPublisher)
-	if !ok {
-		commandReplies.Lock()
-		binding.ready = false
-		binding.revoked = true
-		delete(commandReplies.m[e], created.ID)
-		commandReplies.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("command approval event bus does not support conditional publication")
-	}
-	_, published, err := publisher.PublishIf(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval list changed"}, func() bool {
-		return created.ExpiresAt != nil && e.d.Now().Before(*created.ExpiresAt)
-	})
-	if err != nil {
-		commandReplies.Lock()
-		binding.ready = false
-		binding.revoked = true
-		delete(commandReplies.m[e], created.ID)
-		commandReplies.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
-	}
-	if !published {
-		commandReplies.Lock()
-		binding.ready = false
-		binding.revoked = true
-		delete(commandReplies.m[e], created.ID)
-		commandReplies.Unlock()
-		won := false
-		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
-			if a.Status == domain.ApprovalPending {
-				now := e.d.Now()
-				a.Status, a.DecidedAt, won = domain.ApprovalExpired, &now, true
-			}
-			return nil
-		})
-		cancel()
-		if settleErr == nil && won {
-			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = reply.Reply(writeCtx, false)
-			writeCancel()
-			e.emitCommandApprovalSettled(expired, "Command approval expired")
-		}
-		return domain.Approval{}, fmt.Errorf("%w: command approval expired before publication", api.ErrConflict)
-	}
-	commandReplies.Lock()
-	if commandReplies.m[e][created.ID] != binding || binding.revoked || !binding.ready || commandReplies.registering[e][created.ID] != registration {
-		commandReplies.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during publication", api.ErrConflict)
-	}
-	// Publication may finish after expiry. The event is only a status-free refresh
-	// hint; list reads check the current deadline and remain authoritative.
-	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
-		binding.ready = false
-		binding.revoked = true
-		delete(commandReplies.m[e], created.ID)
-		commandReplies.Unlock()
-		won := false
-		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
-			if a.Status == domain.ApprovalPending {
-				now := e.d.Now()
-				a.Status, a.DecidedAt, won = domain.ApprovalExpired, &now, true
-			}
-			return nil
-		})
-		cancel()
-		if settleErr == nil && won {
-			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = reply.Reply(writeCtx, false)
-			writeCancel()
-			e.emitCommandApprovalSettled(expired, "Command approval expired")
-		}
-		return domain.Approval{}, fmt.Errorf("%w: command approval expired during publication", api.ErrConflict)
 	}
 	commandReplies.Unlock()
 	return created, nil
@@ -391,10 +306,6 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	}
 	if expired {
 		deleteCommandReply(e, id)
-		writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = binding.reply.Reply(writeCtx, false)
-		cancel()
-		e.emitCommandApprovalSettled(claimed, "Command approval expired")
 		return claimed, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -420,7 +331,6 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	if err != nil {
 		return domain.Approval{}, fmt.Errorf("settle command approval: %w", err)
 	}
-	e.emitCommandApprovalSettled(settled, "Command approval settled")
 	if writeErr != nil {
 		return settled, fmt.Errorf("command reply outcome uncertain: %w", writeErr)
 	}
@@ -432,7 +342,7 @@ func (e *Engine) InvalidateCommandApproval(ctx context.Context, id string) error
 	return e.invalidateCommand(ctx, id, domain.ApprovalInvalidated)
 }
 
-// ExpireCommandApprovals settles overdue requests and best-effort declines their live transport.
+// ExpireCommandApprovals settles overdue requests locally. The integration owns stopping turns.
 func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 	rows, err := e.d.Store.ListApprovals(ctx, domain.ApprovalPending)
 	if err != nil {
@@ -450,19 +360,15 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			if registering {
 				continue
 			}
-			won := false
-			updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
+			_, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 				if x.Status == domain.ApprovalPending {
 					now := e.d.Now()
-					x.Status, x.DecidedAt, won = domain.ApprovalExpired, &now, true
+					x.Status, x.DecidedAt = domain.ApprovalExpired, &now
 				}
 				return nil
 			})
 			if updateErr != nil {
 				return updateErr
-			}
-			if won {
-				e.emitCommandApprovalSettled(updated, "Command approval expired")
 			}
 			continue
 		}
@@ -474,7 +380,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			continue
 		}
 		won := false
-		updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
+		_, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 			if x.Status != domain.ApprovalPending {
 				return nil
 			}
@@ -490,17 +396,9 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			delete(commandReplies.m[e], a.ID)
 		}
 		commandReplies.Unlock()
-		if updateErr == nil && won {
-			writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = b.reply.Reply(writeCtx, false)
-			cancel()
-		}
 		b.mu.Unlock()
 		if updateErr != nil {
 			return updateErr
-		}
-		if updateErr == nil && won {
-			e.emitCommandApprovalSettled(updated, "Command approval expired")
 		}
 	}
 	return nil
@@ -517,8 +415,7 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		defer b.mu.Unlock()
 		deleteCommandReply(e, id)
 	}
-	won := false
-	updated, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
+	_, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
 			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
 		}
@@ -528,14 +425,10 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		now := e.d.Now()
 		a.Status = status
 		a.DecidedAt = &now
-		won = true
 		return nil
 	})
 	if err != nil {
 		return err
-	}
-	if won {
-		e.emitCommandApprovalSettled(updated, "Command approval settled")
 	}
 	return nil
 }
@@ -552,14 +445,6 @@ func revokeCommandReplyLocked(e *Engine, id string) *commandReplyBinding {
 		b.revoked = true
 	}
 	return b
-}
-
-// emitCommandApprovalSettled keeps a committed terminal event independent of an HTTP
-// request or run context that may have been cancelled after the store update.
-func (e *Engine) emitCommandApprovalSettled(a domain.Approval, message string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	e.d.Bus.Emit(ctx, domain.EvApprovalDecided, a.Project, a.TaskID, a.RunID, message, a)
 }
 
 func commandReply(e *Engine, id string) *commandReplyBinding {

@@ -167,11 +167,10 @@ contains only the safe display fields (`project`, `run_id`, optional `task_id`, 
 the protocol request ID or reply transport. The command-decision route requires an owner session
 and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
 kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
-merge decision route cannot decide command approvals. The web-only
-`command_approval.requested` event has no payload and is only a refresh hint; it can arrive after
-the request has settled, so clients must treat `GET /approvals` as authoritative. Configured
-Telegram and Discord approval channels never receive command display text or offer unusable
-generic buttons.
+merge decision route cannot decide command approvals. The broker emits no command approval
+events; clients discover requests by polling `GET /approvals`, which is authoritative, and the
+durable approval row is the audit record. Configured Telegram and Discord approval channels never
+receive command display text or offer unusable generic buttons.
 The broker claims a pending row as
 `deciding` before one bounded transport write; a write or settlement fault fails closed and is
 never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
@@ -179,7 +178,8 @@ wait for it to finish before serving decisions or exposing pending rows. This in
 unresolved command rows because reply handles are process-local. Integration code must separately
 prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
 before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
-so unattended requests are settled and their live transport receives a decline at expiry. The
+so unattended requests are settled locally at expiry; stopping the command turn remains the
+integration's responsibility. The
 broker replaces the title and reason with fixed text and refuses registration if redaction would
 alter the command or working directory so the displayed operation always matches the live request.
 The broker initially accepts only the exact source-defined command literal

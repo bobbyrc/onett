@@ -3468,9 +3468,8 @@ components:
       type: string
       description: |
         The event type, which is the SSE `event:` name. The server may add types later, so
-        clients must map unknown values to a fallback instead of failing. The web-only
-        `command_approval.requested` event has no payload and is only a refresh hint; clients
-        must use GET /approvals as the authoritative view.
+        clients must map unknown values to a fallback instead of failing. Command approval
+        changes emit no events; clients discover them through GET /approvals.
       enum:
         - task.created
         - task.updated
@@ -3481,7 +3480,6 @@ components:
         - policy.decision
         - approval.requested
         - approval.decided
-        - command_approval.requested
         - deploy.updated
         - signal.new
         - friction.reported
