@@ -37,15 +37,22 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 	limits := e.Config().Limits
 	stall := limits.StallTimeout.Duration
 
-	var lastOutput atomic.Int64 // unix nanos of the last real output, or the run's start time
-	seed := run.StartedAt
-	if seed.IsZero() {
-		seed = e.d.Now()
+	started := run.StartedAt
+	if started.IsZero() {
+		started = e.d.Now()
 	}
+	lastRealOutput := run.LastOutputAt
+	if lastRealOutput.IsZero() {
+		lastRealOutput = started
+	}
+	lastOutputAt := atomic.Int64{} // unix nanos persisted for UI and reattach; synthetic notes do not advance it
+	lastOutputAt.Store(lastRealOutput.UnixNano())
+	lastActivity := atomic.Int64{} // watchdog clock; starts when supervision begins, after setup
+	watchdogSeed := e.d.Now()
 	if ar.reattached && !run.LastOutputAt.IsZero() {
-		seed = run.LastOutputAt
+		watchdogSeed = run.LastOutputAt
 	}
-	lastOutput.Store(seed.UnixNano())
+	lastActivity.Store(watchdogSeed.UnixNano())
 	done := make(chan struct{})
 
 	// Kill the session when the run's context ends (timeout, cancellation, stall, denial), or
@@ -74,7 +81,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 				case <-ctx.Done():
 					return
 				case <-tick.C:
-					idle := e.d.Now().Sub(time.Unix(0, lastOutput.Load()))
+					idle := e.d.Now().Sub(time.Unix(0, lastActivity.Load()))
 					if idle > stall {
 						ar.reason.CompareAndSwap(nil, fmt.Sprintf("stalled: no output for %s", stall))
 						ar.cancel()
@@ -93,7 +100,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 		// two writes repeats at most this one batch after reattach, never skips one.
 		if len(lines) > 0 || streamed > saved {
 			saved = streamed
-			e.saveProgress(bg, run.ID, saved, time.Unix(0, lastOutput.Load()))
+			e.saveProgress(bg, run.ID, saved, time.Unix(0, lastOutputAt.Load()))
 		}
 	}
 
@@ -113,7 +120,8 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 			}
 			now := e.d.Now()
 			if !ev.Synthetic { // a harness note about silence is not output, or it would defeat the stall watchdog
-				lastOutput.Store(now.UnixNano())
+				lastOutputAt.Store(now.UnixNano())
+				lastActivity.Store(now.UnixNano())
 			}
 			if ev.Offset > streamed {
 				streamed = ev.Offset
@@ -217,7 +225,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 	}
 
 	endedAt := e.d.Now().UTC()
-	lastOut := time.Unix(0, lastOutput.Load()).UTC()
+	lastOut := time.Unix(0, lastOutputAt.Load()).UTC()
 	e.updateRun(bg, run.ID, func(r *domain.Run) error {
 		r.Status = status
 		r.EndedAt = &endedAt
