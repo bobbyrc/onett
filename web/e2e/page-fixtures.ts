@@ -1458,6 +1458,14 @@ export const configDocument = {
   document: {
     server: { addr: '127.0.0.1:7777', data_dir: DATA_DIR },
     limits: { max_concurrent_runs: 2, stall_timeout: '15m' },
+    channels: [
+      { type: 'telegram', options: { bot_token_env: 'TELEGRAM_BOT_TOKEN', allowed_user_ids: [12345] } },
+      { type: 'discord', options: { bot_token_env: 'DISCORD_BOT_TOKEN', allowed_user_ids: ['987654321'] } },
+    ],
+    notify: [
+      { type: 'ntfy', options: { topic: 'onett-alerts' } },
+      { type: 'log' },
+    ],
     projects: { onett: { repo: 'bobbyrc/onett', path: '/Users/bcraig/code/onett', default_branch: 'main' } },
   },
 };
