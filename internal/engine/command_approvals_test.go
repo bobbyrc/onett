@@ -28,6 +28,19 @@ type blockingCommandReply struct {
 	calls   atomic.Int32
 }
 
+type cancelingCommandReply struct {
+	cancel context.CancelFunc
+	calls  atomic.Int32
+	values []bool
+}
+
+func (f *cancelingCommandReply) Reply(_ context.Context, approved bool) error {
+	f.calls.Add(1)
+	f.values = append(f.values, approved)
+	f.cancel()
+	return nil
+}
+
 func (f *blockingCommandReply) Reply(ctx context.Context, _ bool) error {
 	f.calls.Add(1)
 	close(f.entered)
@@ -486,6 +499,35 @@ func TestCommandApprovalExpiryPassAndRecoveryInvalidateRows(t *testing.T) {
 	got, err = env.st.GetApproval(env.ctx, b.ID)
 	if err != nil || got.Status != domain.ApprovalInvalidated {
 		t.Fatalf("recovered row = %+v, %v", got, err)
+	}
+}
+
+func TestCommandApprovalExpiryEmitsTerminalEventAfterCallerCancellation(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	ctx, cancel := context.WithCancel(env.ctx)
+	reply := &cancelingCommandReply{cancel: cancel}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reply.calls.Load() != 1 || len(reply.values) != 1 || reply.values[0] {
+		t.Fatalf("expiry reply = %v, calls %d; want one decline", reply.values, reply.calls.Load())
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("approval = %+v, %v; want expired", got, err)
+	}
+	rows, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[1].Type != domain.EvApprovalDecided {
+		t.Fatalf("events = %+v; want requested and persisted terminal event", rows)
 	}
 }
 

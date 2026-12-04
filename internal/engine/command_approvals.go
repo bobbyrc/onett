@@ -261,7 +261,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_ = binding.reply.Reply(writeCtx, false)
 		cancel()
-		e.d.Bus.Emit(ctx, domain.EvApprovalDecided, claimed.Project, claimed.TaskID, claimed.RunID, "Command approval expired", claimed)
+		e.emitCommandApprovalSettled(claimed, "Command approval expired")
 		return claimed, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -287,7 +287,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	if err != nil {
 		return domain.Approval{}, fmt.Errorf("settle command approval: %w", err)
 	}
-	e.d.Bus.Emit(context.Background(), domain.EvApprovalDecided, settled.Project, settled.TaskID, settled.RunID, "Command approval settled", settled)
+	e.emitCommandApprovalSettled(settled, "Command approval settled")
 	if writeErr != nil {
 		return settled, fmt.Errorf("command reply outcome uncertain: %w", writeErr)
 	}
@@ -329,7 +329,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 				return updateErr
 			}
 			if won {
-				e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval expired", updated)
+				e.emitCommandApprovalSettled(updated, "Command approval expired")
 			}
 			continue
 		}
@@ -361,7 +361,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			return updateErr
 		}
 		if updateErr == nil && won {
-			e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval expired", updated)
+			e.emitCommandApprovalSettled(updated, "Command approval expired")
 		}
 	}
 	return nil
@@ -400,9 +400,17 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 	if err != nil {
 		return err
 	}
-	e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval settled", updated)
+	e.emitCommandApprovalSettled(updated, "Command approval settled")
 	err = nil
 	return err
+}
+
+// emitCommandApprovalSettled keeps a committed terminal event independent of an HTTP
+// request or run context that may have been cancelled after the store update.
+func (e *Engine) emitCommandApprovalSettled(a domain.Approval, message string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	e.d.Bus.Emit(ctx, domain.EvApprovalDecided, a.Project, a.TaskID, a.RunID, message, a)
 }
 
 func commandReply(e *Engine, id string) *commandReplyBinding {
