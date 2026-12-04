@@ -8,7 +8,7 @@
 // Run with `npm run test:mobile`. Screenshots of every route land in e2e-results/screenshots.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, conversations, longChatMessages } from './fixtures';
+import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages } from './fixtures';
 import { mockBackend } from './mock';
 
 const VIEWPORTS = [
@@ -544,6 +544,26 @@ for (const vp of VIEWPORTS) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
       mkdirSync(`e2e-results/screenshots/${vp.name}`, { recursive: true });
       await page.screenshot({ path: `e2e-results/screenshots/${vp.name}/chat-activity.png` });
+    });
+
+    test('chat lost-contact line fits without overflow', async ({ page }) => {
+      const vw = page.viewportSize()!.width;
+      await mockBackend(page);
+      const live = { ...conversations[0], busy: true, active_run_id: RUN_ID };
+      await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: [live] }));
+      await page.route('**/api/v1/conversations/*', (route) =>
+        route.request().method() === 'GET' ? route.fulfill({ json: { conversation: live, messages: chatMessages } }) : route.fallback(),
+      );
+      // The stream never comes up, so after 5 seconds the working turn reads as lost contact.
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
+      await page.goto(`/chat/${CONV_ID}`);
+      const line = page.locator('.chat-page .activity-lost');
+      await line.scrollIntoViewIfNeeded();
+      await expect(line).toHaveText('Lost contact with onett. Reconnecting…');
+      const box = (await line.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(vw);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
     });
 
     test('chat error and loading states fit, and Retry is tappable', async ({ page }) => {

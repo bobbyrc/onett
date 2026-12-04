@@ -473,7 +473,13 @@ rows appear as they happen. When an orchestrator turn created tasks, a chip unde
 each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links.
 
 While a run is live a line shows "Working · 3m 41s · output 2s ago" with a link to the run and a
-**Stop** button (Esc in the field does the same); both cancel the live run. The composer stays
+**Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has
+not been live for 5 seconds, the cached "working" state may be stale, so the line becomes a still Idle
+Grey lamp and "Lost contact with onett. Reconnecting…", with no timer and no run link; when the stream
+returns, everything refetches and the line shows the real state. A send, Stop or conversation load that
+cannot reach onett says so ("Cannot reach onett. Your message is still in the box; send it again when
+onett is back.", "Cannot reach onett, so the turn was not stopped.", a "Cannot reach onett" state with
+Retry) instead of the browser's "Failed to fetch"; a refusal with a server reason keeps that reason. The composer stays
 enabled: a message sent mid-run reaches a Claude agent at once (the orchestrator, or a task agent
 whose harness takes input), and is queued only for a harness that cannot take input. Queued messages show at the end in a dashed box, "Queued · sends when the agent
 finishes this run", with edit and cancel (no longer possible once delivered). When messages are
@@ -803,11 +809,12 @@ scripts/pr-shots.sh after
 ```
 
 `npm run shots:chat` builds the UI and runs `web/e2e/chat-shots.spec.ts` against `vite preview`
-with the same in-browser mock as the mobile check, so no daemon is needed. It captures fifteen
+with the same in-browser mock as the mobile check, so no daemon is needed. It captures seventeen
 scenes (among them `chat-thread`, `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
-`chat-loading`, and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
+`chat-loading`, `chat-offline` and `chat-offline-load` (the event stream is down, so a running turn
+reads "Lost contact with onett" and a conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
 `chat-empty-focus`, which click into the composer and type, or Tab to its first control) in four
-variants each (desktop 1280x800 and iPhone 390x844, light and dark): 60 PNGs in
+variants each (desktop 1280x800 and iPhone 390x844, light and dark): 68 PNGs in
 `web/e2e-results/chat-shots/<scene>-<variant>.png`. The clock is frozen and animations are off, so
 two runs of the same code give the same pixels. It is not part of `npm run test:mobile`.
 

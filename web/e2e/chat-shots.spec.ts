@@ -273,6 +273,30 @@ const SCENES: Scene[] = [
     },
   },
   {
+    // The stream is down and POSTs fail while the cached conversation says a turn is running: the
+    // line says it lost contact instead of ticking Working.
+    name: 'chat-offline',
+    path: `/chat/${CONV_ID}`,
+    ready: '.activity-lost',
+    setup: async (page) => {
+      const live = conv({ busy: true, active_run_id: RUN_ID });
+      await json(page, '**/api/v1/conversations', [live]);
+      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });
+      await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
+      await page.route('**/api/v1/**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
+    },
+  },
+  {
+    // The conversation request itself cannot reach onett: the "Cannot reach onett" state with Retry.
+    name: 'chat-offline-load',
+    path: `/chat/${CONV_ID}`,
+    ready: '.chat-state',
+    setup: async (page) => {
+      await page.route('**/api/v1/conversations/*', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+    },
+  },
+  {
     name: 'task-thread',
     path: `/chat/task/${CHAT_TASK_ID}`,
     ready: '.composer',
