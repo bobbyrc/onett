@@ -142,12 +142,14 @@ func sandboxFromArgs(lists ...[]string) (string, bool) {
 // command, `app-server`, and the profile's extra arguments. Sandbox and approval policy do not
 // go on the command line; they travel in the thread and turn requests. noProjectDocOverride
 // comes after the extras so a profile cannot undo NoProjectConfig, as in buildArgs.
-func buildAppServerArgs(cfg harness.Config, spec harness.Spec) []string {
+func buildAppServerArgs(cfg harness.Config, spec harness.Spec, iso *isolation) []string {
 	args := []string{"codex"}
 	if len(cfg.Command) > 0 {
 		args = append([]string(nil), cfg.Command...)
 	}
 	args = append(args, "app-server")
+	// Before the extras, so an owner can still override, as --ignore-user-config does in exec.
+	args = append(args, iso.args()...)
 	args = append(args, cfg.Args...)
 	args = append(args, spec.Args...)
 	if spec.NoProjectConfig {

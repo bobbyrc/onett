@@ -96,13 +96,13 @@ func TestAppServerLiveFromSpec(t *testing.T) {
 }
 
 func TestBuildAppServerArgs(t *testing.T) {
-	assert.Equal(t, []string{"codex", "app-server"}, buildAppServerArgs(harness.Config{}, harness.Spec{}))
+	assert.Equal(t, []string{"codex", "app-server"}, buildAppServerArgs(harness.Config{}, harness.Spec{}, nil))
 	assert.Equal(t,
 		[]string{"/opt/codex", "--x", "app-server", "-a", "-b", "-c", "project_doc_max_bytes=0"},
 		buildAppServerArgs(
 			harness.Config{Command: []string{"/opt/codex", "--x"}, Args: []string{"-a"}},
-			harness.Spec{Args: []string{"-b"}, NoProjectConfig: true}))
+			harness.Spec{Args: []string{"-b"}, NoProjectConfig: true}, nil))
 	// The sandbox and approval policy are never on the command line.
-	args := buildAppServerArgs(harness.Config{FullAccess: true}, harness.Spec{PermissionMode: "read-only", ResumeSessionID: "x", Model: "m", Effort: "high"})
+	args := buildAppServerArgs(harness.Config{FullAccess: true}, harness.Spec{PermissionMode: "read-only", ResumeSessionID: "x", Model: "m", Effort: "high"}, nil)
 	assert.Equal(t, []string{"codex", "app-server"}, args)
 }

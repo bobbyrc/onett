@@ -33,8 +33,8 @@ repeat it.
 7. **Retune = values on the next `turn/start`** (model, effort, `sandboxPolicy`, `approvalPolicy`).
    No control channel exists or is needed **[V]**.
 8. Off by default behind `harnesses.<n>.codex.app_server: true`. Falls back to `codex exec` when the
-   flag is off, when the installed Codex is not a tested version, or when `isolate` is on (see
-   "Isolate" below).
+   flag is off, when the installed Codex is not a tested version, or when `isolate` is on and the
+   owner's MCP server names cannot be read with certainty (see "Isolate" below).
 9. The protocol is `[experimental]`, so the guard is: a version allow-list checked before the
    process starts, a lock file of the generated schema for the messages onett uses, recorded real
    traffic replayed offline in CI, and one opt-in test that regenerates the schema from the
@@ -606,10 +606,24 @@ harnesses:
 ### Isolate
 
 `--ignore-user-config` has no app-server equivalent **[V from `--help`]**: the owner's `~/.codex`
-hooks and MCP servers load into the app-server (seen in every probe). `thread/start` has a free-form
-`config` object that might switch them off, but I did not test it. Until a spike settles it, `isolate:
-true` forces the exec fallback. That is conservative (it never runs the owner's personal setup into an
-isolated agent) and costs only the app-server features for isolated codex harnesses.
+hooks and MCP servers load into the app-server. So `isolate: true` is a **denylist** here, not the
+wholesale ignore exec gets (`appserver_isolate.go`):
+
+- `--disable hooks` and, for each `[mcp_servers.<name>]` table in `$CODEX_HOME/config.toml`,
+  `-c mcp_servers.<name>.enabled=false` go on the command line before the profile's extras. Probed on
+  codex-cli 0.172.0 **[V]**: `hooks/list` comes back empty and the disabled server lists 0 tools. They
+  are process-wide, so a resumed thread gets them too; `thread/resume` needs no `config`.
+- The same keys are also sent in `thread/start`'s `config` (`features.hooks`,
+  `mcp_servers.<name>.enabled`). **[V]** The server accepts them; but `hooks/list` and
+  `mcpServerStatus/list` do not reflect them (they read the process config), so only the command-line
+  flags are proven to switch anything off.
+- `-c mcp_servers={}` does not work; `--disable plugins` was not probed.
+- The names come from a line scan of `config.toml` (no TOML library is vendored). A missing file means no
+  servers. An inline or dotted `mcp_servers` key, or a name that is not `[A-Za-z0-9_-]+`, cannot be
+  listed with certainty, so the turn **fails closed to exec**, which can honour `--ignore-user-config`.
+- Not covered, and still loaded: MCP servers brought by plugins, the `codex_apps` connectors, skills,
+  `AGENTS.md`, `model_providers`, and a project's own `.codex/config.toml`. A server added to
+  `config.toml` changes the command line and so replaces the process (it is in the fingerprint).
 
 ## 7. Version guard
 
@@ -689,7 +703,8 @@ isolated agent) and costs only the app-server features for isolated codex harnes
   prepended on the first turn of a resumed process (duplicate context).
 - **Owner hooks and MCP servers load into the server** (seen in every probe: ~2 s before the first
   token, per thread start). They load per process now instead of per turn, so chat gets cheaper.
-  `isolate` falls back to exec until a spike resolves it.
+  With `isolate`, the owner's hooks and the MCP servers named in `config.toml` are switched off (see
+  "Isolate"); plugin-provided ones still load.
 - App-server on `unix://`/`ws://` is irrelevant here (stdio is what the shim wraps).
 
 ## Unverified
@@ -706,7 +721,10 @@ isolated agent) and costs only the app-server features for isolated codex harnes
 - Pipelining `initialized` right behind `initialize` without waiting (I always waited; the machine
   waits too).
 - `exec resume` of a thread that app-server created.
-- Whether `thread/start.config` can drop user MCP servers and hooks (Isolate).
+- Isolate: that a trusted hook really stops firing during a model turn under `--disable hooks` (only
+  `hooks/list` going empty was seen; my hook-marker probe never fired in the baseline either, so it proved
+  nothing), and whether `thread/start.config` alone changes what the model sees (status lists ignore it).
+  `--disable plugins` is not probed. The opt-in `TestLiveIsolateDisablesHooksAndMCP` checks the list side.
 - How the server treats a duplicate reply to an already-resolved approval id (a stray *response with
   an unknown id* is ignored **[V]**).
 
@@ -754,8 +772,7 @@ Each is one PR, sized at most 1–2 days. "Owns" lists files only that task edit
     `docs/design.md`, `README.md`, `docs/ui.md`. Last; this is the matrix's follow-up 13.
 11. **Optional: owner stop via `turn/interrupt`** (feature, S–M). `harness.Interrupter`, the engine
     owner-cancel branch, codex implementation. After 10.
-12. **Spike: Isolate on app-server** (investigation, S). Whether `thread/start.config` or `-c` can
-    drop user MCP servers/hooks; output is a note, then lift the fallback in `useAppServer`.
-    Independent; any time after 8.
+12. **Spike: Isolate on app-server** (investigation, S). **Done**: a denylist, command-line flags
+    plus `thread/start.config`; see "Isolate".
 
 Serialisation in one line: **1 ∥ 2 ∥ 3 ∥ 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11**; 12 free after 8.

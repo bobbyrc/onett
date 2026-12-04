@@ -153,6 +153,8 @@ type threadStartParams struct {
 	Sandbox               string `json:"sandbox"`
 	DeveloperInstructions string `json:"developerInstructions,omitempty"`
 	ServiceName           string `json:"serviceName"`
+	// Config overrides config.toml keys for this thread; set only for an isolated harness.
+	Config map[string]any `json:"config,omitempty"`
 }
 
 type threadResumeParams struct {

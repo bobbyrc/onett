@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -45,14 +46,15 @@ func unregisterSession(convID string, s *appSession) {
 // useAppServer says whether a conversation turn runs on the app-server, and when it does not, why
 // (the reason is shown in the run's log, unless the flag is simply off). Every "no" is the exec
 // path unchanged, so a run can always start.
-func (r *runner) useAppServer(ctx context.Context, _ harness.Spec) (bool, string) {
+func (r *runner) useAppServer(ctx context.Context, spec harness.Spec) (bool, string) {
 	if !r.cfg.AppServer {
 		return false, "codex.app_server is off"
 	}
-	if r.cfg.Isolate {
-		// `codex app-server` has no --ignore-user-config: the owner's hooks and MCP servers
-		// would load into an isolated agent (design, "Isolate").
-		return false, "isolate is on, which codex app-server cannot honour; using codex exec"
+	// `codex app-server` has no --ignore-user-config; isolate is a denylist of the owner's hooks
+	// and MCP servers, which needs the server names. Without them, fail closed (design,
+	// "Isolate").
+	if _, err := r.isolationFor(spec); err != nil {
+		return false, "isolate is on and " + err.Error() + "; using codex exec"
 	}
 	v, ok := r.codexVersion(ctx)
 	if !ok {
@@ -75,7 +77,7 @@ func liveKey(l liveSettings) string {
 // told) and a hash of the instructions, which a thread keeps from its creation. Model, effort,
 // permission mode and network are in liveKey instead. FullAccess is the profile's and picks the
 // default sandbox, so a changed profile replaces the process.
-func (r *runner) appServerFingerprint(spec harness.Spec) string {
+func (r *runner) appServerFingerprint(spec harness.Spec, iso *isolation) string {
 	env := mergeEnv(r.cfg.Env, spec.Env)
 	delete(env, "ONETT_RUN_ID")
 	sum := sha256.Sum256([]byte(spec.Instructions))
@@ -85,13 +87,14 @@ func (r *runner) appServerFingerprint(spec harness.Spec) string {
 		Env       map[string]string // encoding/json sorts map keys
 		Full      bool
 		InstrHash string
-	}{buildAppServerArgs(r.cfg, spec), spec.Workdir, env, r.cfg.FullAccess, hex.EncodeToString(sum[:])})
+	}{buildAppServerArgs(r.cfg, spec, iso), spec.Workdir, env, r.cfg.FullAccess, hex.EncodeToString(sum[:])})
 	return string(b)
 }
 
 // newSession is a session for one process of spec's conversation.
-func (r *runner) newSession(spec harness.Spec) *appSession {
+func (r *runner) newSession(spec harness.Spec, iso *isolation) *appSession {
 	s := newAppSession(r.cfg, spec)
+	s.iso = iso
 	s.billing = func() string { return r.billing(spec) }
 	return s
 }
@@ -128,7 +131,7 @@ func (s *appSession) waitIdle(d time.Duration) {
 // reattachment gets its own session, so one spec serves one process only.
 func (r *runner) appServerProcSpec(spec harness.Spec, s *appSession, proc **harness.Proc) harness.ProcSpec {
 	return harness.ProcSpec{
-		Command:       buildAppServerArgs(r.cfg, spec),
+		Command:       buildAppServerArgs(r.cfg, spec, s.iso),
 		Dir:           spec.Workdir,
 		Env:           mergeEnv(r.cfg.Env, spec.Env),
 		InheritEnv:    r.cfg.InheritEnv,
@@ -154,8 +157,12 @@ func (r *runner) startAppServerTurn(ctx context.Context, spec harness.Spec) (har
 	conv := spec.ConversationID
 	// cur is the session Encode and Steer address. A process this call starts or adopts replaces
 	// it; closures kept by an earlier call's convProc keep pointing at that call's own session.
+	iso, err := r.isolationFor(spec)
+	if err != nil {
+		return nil, fmt.Errorf("isolate: %w", err)
+	}
 	var cur atomic.Pointer[appSession]
-	cur.Store(r.newSession(spec))
+	cur.Store(r.newSession(spec, iso))
 	// forNextTurn is the session whose Encode takes a prompt: the live one while its process is
 	// idle, else a fresh one that starts a new process.
 	forNextTurn := func() *appSession {
@@ -163,13 +170,13 @@ func (r *runner) startAppServerTurn(ctx context.Context, spec harness.Spec) (har
 		if st := s.stateNow(); st == stNew || (st == stIdle && sessionFor(conv) == s) {
 			return s
 		}
-		s = r.newSession(spec)
+		s = r.newSession(spec, iso)
 		cur.Store(s)
 		return s
 	}
 	live := liveFromSpec(spec)
 	cs := harness.ConvStart{
-		Fingerprint: r.appServerFingerprint(spec),
+		Fingerprint: r.appServerFingerprint(spec, iso),
 		Live:        liveKey(live),
 		Retune: func(prev string) ([]byte, bool) {
 			s := sessionFor(conv)
@@ -192,13 +199,13 @@ func (r *runner) startAppServerTurn(ctx context.Context, spec harness.Spec) (har
 		// replayedIdle is what the last Replay found: the log ends with the process idle.
 		var replayedIdle atomic.Bool
 		cs.Replay = func() ([]harness.Event, error) {
-			s := r.newSession(spec)
+			s := r.newSession(spec, iso)
 			evs, err := harness.ReplayProcessLog(harness.ProcSpec{RunID: runID, Shim: shim, Respond: s.respond}, 0)
 			replayedIdle.Store(s.stateNow() == stIdle)
 			return idleReplay(evs, s, cs.RunDir), err
 		}
 		cs.Reattach = func(from int64) (*harness.Proc, error) {
-			s := r.newSession(spec)
+			s := r.newSession(spec, iso)
 			var proc *harness.Proc
 			ps := r.appServerProcSpec(spec, s, &proc)
 			ps.RunID, ps.Shim = runID, shim
