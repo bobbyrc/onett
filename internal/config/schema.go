@@ -80,6 +80,10 @@ func Schema() SchemaNode {
 			clearDefault(schemaRoot, "loops", loop, "enabled")
 			clearDefault(*projects.Item, "loops", loop, "enabled")
 		}
+		const selfUpdateHelp = "When an update command is configured or inferred, onett updates itself by default. Set this to false to turn self-updates off."
+		// Loop is shared by many settings, but this loop's unset default depends on its command.
+		setHelp(&schemaRoot, selfUpdateHelp, "loops", "self_update", "enabled")
+		setHelp(projects.Item, selfUpdateHelp, "loops", "self_update", "enabled")
 	})
 	return schemaRoot
 }
@@ -98,6 +102,21 @@ func clearDefault(n SchemaNode, path ...string) {
 		return
 	}
 	panic(fmt.Sprintf("config schema: no setting %s", strings.Join(path, ".")))
+}
+
+// setHelp sets the help for the field at path under n.
+func setHelp(n *SchemaNode, help string, path ...string) {
+	for i := range n.Fields {
+		if n.Fields[i].Key != path[0] {
+			continue
+		}
+		if len(path) == 1 {
+			n.Fields[i].Help = help
+			return
+		}
+		setHelp(&n.Fields[i], help, path[1:]...)
+		return
+	}
 }
 
 // sampleName is the one map key the defaults config uses, so the defaults a project or policy
@@ -383,5 +402,8 @@ func fieldText(field *ast.Field) string {
 	if group == nil {
 		return ""
 	}
-	return strings.Join(strings.Fields(group.Text()), " ")
+	// A blank line separates owner-facing help from implementation notes. Only the first
+	// paragraph is shown in the config editor.
+	paragraphs := strings.Split(group.Text(), "\n\n")
+	return strings.Join(strings.Fields(paragraphs[0]), " ")
 }
