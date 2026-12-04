@@ -1437,10 +1437,10 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by approval status. `all` returns every approval. The server accepts `approved` and `rejected` too, which the web UI does not use.
+          description: Filter by approval status. `all` returns every approval; terminal and in-progress command statuses may also be selected.
           schema:
             type: string
-            enum: [pending, approved, rejected, all]
+            enum: [pending, approved, rejected, deciding, expired, invalidated, all]
             default: pending
       responses:
         '200':
@@ -1483,6 +1483,40 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /approvals/{id}/command-decision:
+    post:
+      operationId: decideCommandApproval
+      tags: [approvals]
+      summary: Approve or decline one live command request.
+      description: Requires a signed-in owner session and same-origin protection. A decision is claimed before one bounded reply write and cannot be retried. Wrong-kind or unknown IDs return 404; expired or settled requests return 409.
+      parameters:
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideCommandApprovalRequest'
+      responses:
+        '200':
+          description: The settled command approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -3456,7 +3490,7 @@ components:
 
     ApprovalStatus:
       type: string
-      enum: [pending, approved, rejected]
+      enum: [pending, deciding, approved, rejected, expired, invalidated]
 
     DeployState:
       type: string
@@ -3713,17 +3747,32 @@ components:
     Approval:
       type: object
       description: A decision onett is waiting for a human to make.
-      required: [id, task_id, project, kind, title, reason, status, created_at]
+      required: [id, project, kind, title, reason, status, created_at]
       properties:
         id:
           type: string
         task_id:
           type: string
+          description: Present for task-associated approvals; omitted for chat-only requests.
+        run_id:
+          type: string
+          description: Required for command approvals.
+        command:
+          type: string
+          description: Safe, literal display text for command approvals.
+        cwd:
+          type: string
+          description: Safe working directory for command approvals.
+        expires_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: string
         project:
           type: string
         kind:
           type: string
-          description: "`merge` or `unblock`."
+          description: "`merge`, `unblock` or the one-time `command` kind."
         title:
           type: string
         reason:
@@ -3741,6 +3790,15 @@ components:
         decided_at:
           type: string
           format: date-time
+
+    DecideCommandApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, decline]
 
     Deployment:
       type: object

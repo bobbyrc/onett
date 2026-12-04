@@ -108,6 +108,10 @@ func (f *fakeCtl) DecideApproval(_ context.Context, id string, approve bool, not
 	return domain.Approval{ID: id, Status: status, Note: note}, nil
 }
 
+func (f *fakeCtl) DecideCommandApproval(_ context.Context, id, decision, actor string) (domain.Approval, error) {
+	return domain.Approval{ID: id, Kind: "command", Status: domain.ApprovalApproved, DecidedBy: actor}, nil
+}
+
 func (f *fakeCtl) Loops(context.Context) []LoopView {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -1,0 +1,44 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/bobbyrc/onett/internal/domain"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCommandDecisionRequiresOwnerSessionAndStrictBody(t *testing.T) {
+	x := newHarness(t)
+	path := "/api/v1/approvals/cmd-1/command-decision"
+	for _, tc := range []struct {
+		name string
+		opts []reqOpt
+		want int
+	}{
+		{"unauthenticated", nil, http.StatusUnauthorized},
+		{"operator", []reqOpt{withCookie(x.newUserSession(t, "operator", domain.RoleOperator))}, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, tc.opts...)
+			require.Equal(t, tc.want, rec.Code)
+		})
+	}
+	owner := withCookie(x.newUserSession(t, "owner", domain.RoleOwner))
+	for _, body := range []string{`{}`, `{"decision":"approve","extra":true}`, `{"decision":"accept"}`} {
+		rec := x.authReq(t, http.MethodPost, path, body, owner)
+		require.Equal(t, http.StatusBadRequest, rec.Code, body)
+	}
+	rec := x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, owner)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestGenericApprovalDecisionRejectsCommandKind(t *testing.T) {
+	x := newHarness(t)
+	_, err := x.st.CreateApproval(context.Background(), domain.Approval{ID: "cmd-1", Project: "demo", Kind: "command", Status: domain.ApprovalPending})
+	require.NoError(t, err)
+	owner := withCookie(x.newUserSession(t, "owner", domain.RoleOwner))
+	rec := x.authReq(t, http.MethodPost, "/api/v1/approvals/cmd-1/decide", `{"approve":true}`, owner)
+	require.Equal(t, http.StatusNotFound, rec.Code)
+}

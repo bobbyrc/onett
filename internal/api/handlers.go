@@ -491,7 +491,7 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		filter = domain.ApprovalPending
 	case "all":
 		filter = ""
-	case string(domain.ApprovalApproved), string(domain.ApprovalRejected):
+	case string(domain.ApprovalApproved), string(domain.ApprovalRejected), string(domain.ApprovalDeciding), string(domain.ApprovalExpired), string(domain.ApprovalInvalidated):
 		filter = domain.ApprovalStatus(status)
 	default:
 		s.fail(w, invalidf("status must be pending, approved, rejected or all"))
@@ -523,7 +523,36 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "approve is required")
 		return
 	}
+	if a, err := s.opts.Store.GetApproval(r.Context(), chi.URLParam(r, "id")); err == nil && a.Kind == "command" {
+		writeErrorMsg(w, http.StatusNotFound, "approval not found")
+		return
+	}
 	a, err := s.opts.Controller.DecideApproval(r.Context(), chi.URLParam(r, "id"), *body.Approve, body.Note)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Decision string `json:"decision"`
+	}
+	if err := readJSON(w, r, &body); err != nil {
+		s.fail(w, err)
+		return
+	}
+	if body.Decision != "approve" && body.Decision != "decline" {
+		writeErrorMsg(w, http.StatusBadRequest, "decision must be approve or decline")
+		return
+	}
+	p, _ := principalFrom(r.Context())
+	actor := "owner"
+	if p.user.Username != "" {
+		actor = "owner:" + p.user.Username
+	}
+	a, err := s.opts.Controller.DecideCommandApproval(r.Context(), chi.URLParam(r, "id"), body.Decision, actor)
 	if err != nil {
 		s.fail(w, err)
 		return

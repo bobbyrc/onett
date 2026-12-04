@@ -1,0 +1,282 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"sync"
+	"time"
+	"unicode"
+
+	"github.com/bobbyrc/onett/internal/api"
+	"github.com/bobbyrc/onett/internal/domain"
+	"github.com/bobbyrc/onett/internal/store"
+)
+
+// CommandReply is a live, request-scoped transport. Implementations must bound their write.
+type CommandReply interface {
+	Reply(context.Context, bool) error
+}
+
+type commandReplyBinding struct {
+	mu    sync.Mutex
+	reply CommandReply
+}
+
+func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
+	return e.decideCommandApproval(ctx, id, decision, actor)
+}
+
+var commandReplies = struct {
+	sync.Mutex
+	m map[*Engine]map[string]*commandReplyBinding
+}{m: make(map[*Engine]map[string]*commandReplyBinding)}
+
+var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+))`)
+
+// RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
+// Codex integration must call this only after affirmative eligibility and display-safety checks.
+func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval, reply CommandReply, secretEnv []string) (domain.Approval, error) {
+	if reply == nil || a.Kind != "command" || a.RunID == "" || a.Project == "" {
+		return domain.Approval{}, fmt.Errorf("%w: incomplete command approval", api.ErrInvalid)
+	}
+	for _, text := range []string{a.Title, a.Command, a.CWD, a.Reason} {
+		if commandCredentialPattern.MatchString(text) {
+			return domain.Approval{}, fmt.Errorf("%w: command approval contains credential-like text", api.ErrInvalid)
+		}
+	}
+	a.Title = redactSecrets(a.Title, secretEnv)
+	a.Command = redactSecrets(a.Command, secretEnv)
+	a.CWD = redactSecrets(a.CWD, secretEnv)
+	a.Reason = redactSecrets(a.Reason, secretEnv)
+	if !safeDisplay(a.Title, 160) || !safeDisplay(a.Command, 4096) || !safeDisplay(a.CWD, 1024) || (a.Reason != "" && !safeDisplay(a.Reason, 1000)) {
+		return domain.Approval{}, fmt.Errorf("%w: command approval display fields are unsafe or too long", api.ErrInvalid)
+	}
+	now := e.d.Now()
+	if a.ExpiresAt == nil {
+		expires := now.Add(5 * time.Minute)
+		a.ExpiresAt = &expires
+	}
+	if !a.ExpiresAt.After(now) || a.ExpiresAt.After(now.Add(5*time.Minute)) {
+		return domain.Approval{}, fmt.Errorf("%w: command approval expiry must be within five minutes", api.ErrInvalid)
+	}
+	a.Status = domain.ApprovalPending
+	a.CreatedAt = now
+	a.HeadSHA = ""
+	a.Note = ""
+	a.DecidedAt = nil
+	a.DecidedBy = ""
+	created, err := e.d.Store.CreateApproval(ctx, a)
+	if err != nil {
+		return domain.Approval{}, err
+	}
+	commandReplies.Lock()
+	if commandReplies.m[e] == nil {
+		commandReplies.m[e] = make(map[string]*commandReplyBinding)
+	}
+	commandReplies.m[e][created.ID] = &commandReplyBinding{reply: reply}
+	commandReplies.Unlock()
+	data, _ := json.Marshal(created)
+	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
+		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
+		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
+	}
+	return created, nil
+}
+
+// safeDisplay rejects text that can change how a literal command is presented in the UI.
+// Integration must redact secrets before calling this guard; a failed check makes the request ineligible.
+func safeDisplay(s string, max int) bool {
+	if s == "" || len(s) > max {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) || r == 0x061c || r == 0x200e || r == 0x200f || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
+			return false
+		}
+	}
+	return true
+}
+
+// DecideCommandApproval claims a live request durably before performing its one reply write.
+func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
+	if decision != "approve" && decision != "decline" {
+		return domain.Approval{}, fmt.Errorf("%w: decision must be approve or decline", api.ErrInvalid)
+	}
+	current, err := e.d.Store.GetApproval(ctx, id)
+	if err != nil {
+		return domain.Approval{}, err
+	}
+	if current.Kind != "command" {
+		return domain.Approval{}, fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
+	}
+	binding := commandReply(e, id)
+	if binding == nil {
+		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
+	}
+	binding.mu.Lock()
+	defer binding.mu.Unlock()
+	expired := false
+	claimed, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
+		if a.Kind != "command" {
+			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
+		}
+		if a.Status != domain.ApprovalPending {
+			return fmt.Errorf("%w: command approval is %s", api.ErrConflict, a.Status)
+		}
+		now := e.d.Now()
+		if a.ExpiresAt == nil || !now.Before(*a.ExpiresAt) {
+			a.Status = domain.ApprovalExpired
+			a.DecidedAt = &now
+			a.DecidedBy = actor
+			expired = true
+			return nil
+		}
+		a.Status = domain.ApprovalDeciding
+		a.DecidedAt = &now
+		a.DecidedBy = actor
+		return nil
+	})
+	if err != nil {
+		return domain.Approval{}, err
+	}
+	if expired {
+		deleteCommandReply(e, id)
+		writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = binding.reply.Reply(writeCtx, false)
+		cancel()
+		e.d.Bus.Emit(ctx, domain.EvApprovalDecided, claimed.Project, claimed.TaskID, claimed.RunID, "Command approval expired", claimed)
+		return claimed, fmt.Errorf("%w: command approval expired", api.ErrConflict)
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	writeErr := binding.reply.Reply(writeCtx, decision == "approve")
+	status := domain.ApprovalRejected
+	if decision == "approve" {
+		status = domain.ApprovalApproved
+	}
+	if writeErr != nil {
+		status = domain.ApprovalInvalidated
+	}
+	settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer settleCancel()
+	settled, err := e.d.Store.UpdateApproval(settleCtx, id, func(a *domain.Approval) error {
+		if a.Status != domain.ApprovalDeciding {
+			return fmt.Errorf("%w: command claim changed", api.ErrConflict)
+		}
+		a.Status = status
+		return nil
+	})
+	deleteCommandReply(e, id)
+	if err != nil {
+		return domain.Approval{}, fmt.Errorf("settle command approval: %w", err)
+	}
+	e.d.Bus.Emit(context.Background(), domain.EvApprovalDecided, settled.Project, settled.TaskID, settled.RunID, "Command approval settled", settled)
+	if writeErr != nil {
+		return settled, fmt.Errorf("command reply outcome uncertain: %w", writeErr)
+	}
+	return settled, nil
+}
+
+// InvalidateCommandApproval closes a request when its owning turn or process stops.
+func (e *Engine) InvalidateCommandApproval(ctx context.Context, id string) error {
+	b := commandReply(e, id)
+	if b != nil {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+	}
+	return e.invalidateCommand(ctx, id, domain.ApprovalInvalidated)
+}
+
+// ExpireCommandApprovals settles overdue requests and best-effort declines their live transport.
+func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
+	rows, err := e.d.Store.ListApprovals(ctx, domain.ApprovalPending)
+	if err != nil {
+		return err
+	}
+	for _, a := range rows {
+		if a.Kind != "command" || a.ExpiresAt == nil || e.d.Now().Before(*a.ExpiresAt) {
+			continue
+		}
+		b := commandReply(e, a.ID)
+		if b != nil {
+			b.mu.Lock()
+		}
+		updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
+			if x.Status != domain.ApprovalPending {
+				return nil
+			}
+			now := e.d.Now()
+			x.Status = domain.ApprovalExpired
+			x.DecidedAt = &now
+			return nil
+		})
+		if b != nil {
+			deleteCommandReply(e, a.ID)
+			if updateErr == nil && updated.Status == domain.ApprovalExpired {
+				writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = b.reply.Reply(writeCtx, false)
+				cancel()
+			}
+			b.mu.Unlock()
+		}
+		if updateErr != nil {
+			return updateErr
+		}
+		if updated.Status == domain.ApprovalExpired {
+			e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval expired", updated)
+		}
+	}
+	return nil
+}
+
+func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain.ApprovalStatus) error {
+	updated, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
+		if a.Kind != "command" {
+			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
+		}
+		if a.Status != domain.ApprovalPending && a.Status != domain.ApprovalDeciding {
+			return nil
+		}
+		now := e.d.Now()
+		a.Status = status
+		a.DecidedAt = &now
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	deleteCommandReply(e, id)
+	e.d.Bus.Emit(ctx, domain.EvApprovalDecided, updated.Project, updated.TaskID, updated.RunID, "Command approval settled", updated)
+	err = nil
+	return err
+}
+
+func commandReply(e *Engine, id string) *commandReplyBinding {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	return commandReplies.m[e][id]
+}
+
+func deleteCommandReply(e *Engine, id string) {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	delete(commandReplies.m[e], id)
+}
+
+// RecoverCommandApprovals fails closed on rows whose process-local reply handles disappeared.
+func (e *Engine) RecoverCommandApprovals(ctx context.Context) error {
+	rows, err := e.d.Store.ListApprovals(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, a := range rows {
+		if a.Kind == "command" && (a.Status == domain.ApprovalPending || a.Status == domain.ApprovalDeciding) {
+			if err := e.invalidateCommand(ctx, a.ID, domain.ApprovalInvalidated); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

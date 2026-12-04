@@ -136,8 +136,23 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /runs/{id}` | | `Run` |
 | `GET /runs/{id}/logs` | `?after=<seq>&limit=` (default 1000) | `[]LogLine` |
 | `POST /runs/{id}/cancel` | | 204 |
-| `GET /approvals` | `?status=pending` (default), `approved`, `rejected` or `all` | `[]Approval` |
+| `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` |
 | `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` |
+| `POST /approvals/{id}/command-decision` | `{"decision":"approve"|"decline"}` | `Approval` (signed-in owner session only) |
+
+Command approvals are one-time decisions for an already-running command request. The approval row
+contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
+`cwd`, `reason`, `created_at`, `expires_at`, `status`, and decision time/actor); it never contains
+the protocol request ID or reply transport. The command-decision route requires an owner session
+and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
+kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
+merge decision route cannot decide command approvals. The broker claims a pending row as
+`deciding` before one bounded transport write; a write or settlement fault fails closed and is
+never retried. On startup, unresolved command rows are invalidated because reply handles are
+process-local. Integration code must separately prove affirmative eligibility, keep hard denials
+terminal, and apply the existing sandbox policy before calling `RegisterCommandApproval`.
+The broker redacts known run secrets and refuses likely credential literals or unsafe/oversized
+display text; callers must supply the run's secret environment.
 | `GET /deployments` | `?project=&limit=` | `[]Deployment` |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
