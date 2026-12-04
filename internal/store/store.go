@@ -43,10 +43,12 @@ type ConversationSummary struct {
 }
 
 type RunFilter struct {
-	TaskID   string
-	Project  string
-	Statuses []domain.RunStatus
-	Limit    int // 0 = 200
+	TaskID         string
+	Project        string
+	ConversationID string
+	SessionID      string
+	Statuses       []domain.RunStatus
+	Limit          int // 0 = 200
 }
 
 type EventFilter struct {

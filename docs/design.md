@@ -333,6 +333,10 @@ children of onett and a restart ends them. And the environment is fixed when a p
 starts, so `ONETT_RUN_ID` names the run of the turn that started it, and a task created in a
 later turn is attributed to that earlier run. `ONETT_CONVERSATION_ID` does not change.
 
+When the chief of staff changes harnesses, Onett keeps the conversation and its message history.
+If the saved session ID belongs to a different harness, the next turn starts a fresh agent
+session. The new agent sees the new prompt, and the earlier messages remain visible in Onett.
+
 #### Run shim (`limits.run_shim`, on by default)
 
 Lets the daemon restart without killing running agents. Unless `run_shim: false`,
@@ -551,6 +555,13 @@ does not name: those cannot be done in place, so the next turn replaces the proc
 the session with the new flags. The choices per harness are
 listed in one place each (`choices.go` in the adapter). Only a signed-in person may change the
 settings: the agent token, which the orchestrator holds, cannot widen its own permissions.
+
+For delegated UI work, the chief of staff carries the approved criteria and the relevant existing
+settings or navigation interface into the task body. Repository artifacts are named by path; chat
+attachments are named by ID and passed with `--attach`, which copies them into the task worktree at
+`.onett-run/attachments/`. When a multi-step request becomes a goal, its body keeps the source
+attachment ID and applicable approved criteria so a later goal turn can attach the source to the
+implementation task.
 
 The owner can keep typing while the orchestrator works. If its harness takes input mid-run, the
 message goes straight to the live agent. Otherwise it is queued (`Queued` on the message) and

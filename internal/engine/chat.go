@@ -162,6 +162,11 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	}
 	settings = effectiveSettings(agent, settings)
 
+	resumeSessionID, err := e.chatResumeSession(context.WithoutCancel(ctx), conv, agent.Harness)
+	if err != nil {
+		return fail(err)
+	}
+
 	now := e.d.Now().UTC()
 	deadline := now.Add(cfg.Limits.RunTimeout.Duration)
 	// The run row is bookkeeping for a reply that is already underway, so it is written even when
@@ -207,7 +212,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		Model:           settings.Model,
 		Effort:          settings.Effort,
 		PermissionMode:  settings.PermissionMode,
-		ResumeSessionID: conv.SessionID,
+		ResumeSessionID: resumeSessionID,
 		Env:             e.chatEnv(conv, run.ID),
 		Args:            agent.Args,
 		AllowedTools:    append(slices.Clone(orchestratorAllowedTools), agent.Tools...),
@@ -232,6 +237,26 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	}
 
 	return e.superviseChat(runCtx, conv, agent, run, sess, ar)
+}
+
+// chatResumeSession checks which harness produced the saved session. An older
+// conversation may have no matching run, in which case it retains its resume ID.
+func (e *Engine) chatResumeSession(ctx context.Context, conv domain.Conversation, harnessName string) (string, error) {
+	if conv.SessionID == "" {
+		return "", nil
+	}
+	runs, err := e.d.Store.ListRuns(ctx, store.RunFilter{
+		ConversationID: conv.ID,
+		SessionID:      conv.SessionID,
+		Limit:          1,
+	})
+	if err != nil {
+		return "", fmt.Errorf("find chat session harness: %w", err)
+	}
+	if len(runs) > 0 && runs[0].Harness != "" && runs[0].Harness != harnessName {
+		return "", nil
+	}
+	return conv.SessionID, nil
 }
 
 // chatEnv is the environment of an orchestrator turn. It alone gets the onett API token: it runs
