@@ -1,0 +1,99 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestApprovalFixtureScenarios(t *testing.T) {
+	tests := []struct {
+		name        string
+		responses   []string
+		now         string
+		expiresAt   string
+		wantReplies int
+		wantMarker  bool
+	}{
+		{name: "no response"},
+		{name: "decline", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"decline"}}`}, wantReplies: 1},
+		{name: "one accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, wantReplies: 1, wantMarker: true},
+		{name: "duplicate accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`, `{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, wantReplies: 2, wantMarker: true},
+		{name: "expired accept", responses: []string{`{"id":"approval-fixture-1","result":{"decision":"accept"}}`}, now: "101", expiresAt: "100", wantReplies: 1},
+		{name: "wrong request id", responses: []string{`{"id":"another-request","result":{"decision":"accept"}}`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv(fixtureDirEnv, dir)
+			t.Setenv(nowEnv, tt.now)
+			t.Setenv(expiresEnv, tt.expiresAt)
+			input := "{\"id\":1,\"method\":\"initialize\",\"params\":{}}\n" +
+				"{\"id\":2,\"method\":\"thread/start\",\"params\":{}}\n" +
+				"{\"id\":3,\"method\":\"turn/start\",\"params\":{}}\n"
+			for _, response := range tt.responses {
+				input += response + "\n"
+			}
+			var stdout bytes.Buffer
+			if code := run([]string{"app-server"}, strings.NewReader(input), &stdout); code != 0 {
+				t.Fatalf("run() = %d", code)
+			}
+
+			var notifications int
+			scanner := bufio.NewScanner(&stdout)
+			for scanner.Scan() {
+				var message struct {
+					Method string `json:"method"`
+				}
+				if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
+					t.Fatalf("invalid app-server output %q: %v", scanner.Text(), err)
+				}
+				if message.Method == "item/commandExecution/requestApproval" {
+					notifications++
+				}
+			}
+			if err := scanner.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if notifications != 1 {
+				t.Fatalf("approval requests = %d, want 1", notifications)
+			}
+
+			var summary struct {
+				ReplyCount   int  `json:"reply_count"`
+				MarkerCreate bool `json:"marker_created"`
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(data, &summary); err != nil {
+				t.Fatal(err)
+			}
+			if summary.ReplyCount != tt.wantReplies {
+				t.Errorf("reply_count = %d, want %d", summary.ReplyCount, tt.wantReplies)
+			}
+			_, markerErr := os.Stat(filepath.Join(dir, "accepted.marker"))
+			gotMarker := markerErr == nil
+			if gotMarker != tt.wantMarker || summary.MarkerCreate != tt.wantMarker {
+				t.Errorf("marker exists=%v summary=%v, want %v", gotMarker, summary.MarkerCreate, tt.wantMarker)
+			}
+			transcript, err := os.ReadFile(filepath.Join(dir, "transcript.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, response := range tt.responses {
+				if strings.Contains(response, "another-request") {
+					continue
+				}
+				if !strings.Contains(string(transcript), response) {
+					t.Errorf("transcript %q does not contain exact response %q", transcript, response)
+				}
+			}
+		})
+	}
+}
