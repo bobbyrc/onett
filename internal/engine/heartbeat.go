@@ -572,6 +572,9 @@ func (e *Engine) heartbeatItems(ctx context.Context, p *config.Project, stale ti
 		return nil, fmt.Errorf("list approvals: %w", err)
 	}
 	for _, a := range approvals {
+		if a.Kind == "command" {
+			continue
+		}
 		if a.Project == p.Name {
 			add(hbApproval, a.ID, "", fmt.Sprintf("%s approval pending for task %s: %s", a.Kind, a.TaskID, quote(a.Title)))
 		}

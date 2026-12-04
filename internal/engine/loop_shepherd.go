@@ -379,7 +379,7 @@ func (e *Engine) pendingApprovalsFor(ctx context.Context, taskID string) ([]doma
 	}
 	var out []domain.Approval
 	for _, a := range pending {
-		if a.TaskID == taskID {
+		if a.Kind == "merge" && a.TaskID == taskID {
 			out = append(out, a)
 		}
 	}
@@ -573,7 +573,7 @@ func (e *Engine) decidePendingApprovals(ctx context.Context, taskID string, stat
 		return
 	}
 	for _, a := range pending {
-		if a.TaskID != taskID {
+		if a.Kind != "merge" || a.TaskID != taskID {
 			continue
 		}
 		now := e.d.Now().UTC()
