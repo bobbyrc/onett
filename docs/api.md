@@ -146,7 +146,9 @@ contains only the safe display fields (`project`, `run_id`, optional `task_id`, 
 the protocol request ID or reply transport. The command-decision route requires an owner session
 and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
 kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
-merge decision route cannot decide command approvals. The broker claims a pending row as
+merge decision route cannot decide command approvals. Command request events use a web-only event
+type, so configured Telegram and Discord approval channels never receive command display text or
+offer unusable generic buttons. The broker claims a pending row as
 `deciding` before one bounded transport write; a write or settlement fault fails closed and is
 never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
 wait for it to finish before serving decisions or exposing pending rows. This invalidates

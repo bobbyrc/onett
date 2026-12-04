@@ -22,6 +22,7 @@ type CommandReply interface {
 type commandReplyBinding struct {
 	mu      sync.Mutex
 	reply   CommandReply
+	ready   bool
 	revoked bool
 }
 
@@ -80,13 +81,21 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if commandReplies.m[e] == nil {
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
-	commandReplies.m[e][created.ID] = &commandReplyBinding{reply: reply}
+	binding := &commandReplyBinding{reply: reply}
+	commandReplies.m[e][created.ID] = binding
 	commandReplies.Unlock()
 	data, _ := json.Marshal(created)
-	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
+	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
 		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
+	binding.mu.Lock()
+	if binding.revoked {
+		binding.mu.Unlock()
+		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
+	}
+	binding.ready = true
+	binding.mu.Unlock()
 	return created, nil
 }
 
@@ -122,7 +131,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	}
 	binding.mu.Lock()
 	defer binding.mu.Unlock()
-	if binding.revoked {
+	if binding.revoked || !binding.ready {
 		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
 	}
 	expired := false
@@ -205,6 +214,10 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		b := commandReply(e, a.ID)
 		if b != nil {
 			b.mu.Lock()
+			if b.revoked || !b.ready {
+				b.mu.Unlock()
+				continue
+			}
 		}
 		won := false
 		updated, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {

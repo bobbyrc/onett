@@ -146,7 +146,8 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 func TestCommandApprovalRevokesReplyWhenInvalidationStoreUpdateFails(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	reply := &fakeCommandReply{}
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo"}, reply, nil)
+	expires := env.e.d.Now().Add(time.Minute)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +161,13 @@ func TestCommandApprovalRevokesReplyWhenInvalidationStoreUpdateFails(t *testing.
 	}
 	if got := reply.calls.Load(); got != 0 {
 		t.Fatalf("reply calls = %d, want zero", got)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("expiry after failed invalidation wrote reply %d times, want zero", got)
 	}
 }
 

@@ -19,6 +19,7 @@ func TestCommandDecisionRequiresOwnerSessionAndStrictBody(t *testing.T) {
 	}{
 		{"unauthenticated", nil, http.StatusUnauthorized},
 		{"operator", []reqOpt{withCookie(x.newUserSession(t, "operator", domain.RoleOperator))}, http.StatusForbidden},
+		{"owner bearer token", []reqOpt{withToken(testToken)}, http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, tc.opts...)
@@ -26,11 +27,14 @@ func TestCommandDecisionRequiresOwnerSessionAndStrictBody(t *testing.T) {
 		})
 	}
 	owner := withCookie(x.newUserSession(t, "owner", domain.RoleOwner))
+	crossOriginOwner := []reqOpt{owner, withHeader("Origin", "https://attacker.example")}
+	rec := x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, crossOriginOwner...)
+	require.Equal(t, http.StatusForbidden, rec.Code)
 	for _, body := range []string{`{}`, `{"decision":"approve","extra":true}`, `{"decision":"accept"}`, `{"decision":"decline","decision":"approve"}`, `{"Decision":"approve"}`, `{"decision":"approve","Decision":"decline"}`} {
 		rec := x.authReq(t, http.MethodPost, path, body, owner)
 		require.Equal(t, http.StatusBadRequest, rec.Code, body)
 	}
-	rec := x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, owner)
+	rec = x.authReq(t, http.MethodPost, path, `{"decision":"approve"}`, owner)
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
