@@ -225,7 +225,7 @@
           {
             "key": "isolate",
             "type": "bool",
-            "help": "Isolate runs the agent without the owner's personal Claude Code setup (their MCP connectors, plugins, hooks and user-level settings). Default false: agents use the owner's setup. Set true to drop it, for example when connectors that come and go between turns keep breaking the prompt cache. Only claude-code has such a setup; other harness types ignore it. Read it with IsolateOn.",
+            "help": "Isolate runs the agent without the owner's personal CLI setup: for claude-code their MCP connectors, plugins, hooks and user-level settings; for codex their config.toml (--ignore-user-config; sign-in still works). Default false: agents use the owner's setup. Set true to drop it, for example when connectors that come and go between turns keep breaking the prompt cache. Other harness types ignore it. Read it with IsolateOn.",
             "default": false
           },
           {

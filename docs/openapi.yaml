@@ -2961,6 +2961,27 @@ components:
         schema:
           type: object
           description: Every setting, with its key, type, help text, fields (sections) or item (maps and lists).
+        harness_choices:
+          type: object
+          description: >-
+            For each harness type (`claude-code`, `codex`, `agy`), the models, efforts and
+            permission modes its adapter offers. A type that offers none (`exec`) is left out.
+          additionalProperties:
+            type: object
+            required: [models, efforts, permission_modes]
+            properties:
+              models:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              efforts:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              permission_modes:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
 
     PutConfigFileRequest:
       type: object

@@ -354,7 +354,14 @@ export interface ConversationSettingsView {
   settings: ConversationSettings;
   defaults: ConversationSettings;
   harness: string;
-  choices: { models: SettingsChoice[]; efforts: SettingsChoice[]; permission_modes: SettingsChoice[] };
+  choices: HarnessChoices;
+}
+
+/** What one harness type accepts for model, effort and permission mode, as its adapter lists them. */
+export interface HarnessChoices {
+  models: SettingsChoice[];
+  efforts: SettingsChoice[];
+  permission_modes: SettingsChoice[];
 }
 
 export interface ChatMessage {
@@ -811,6 +818,8 @@ export interface ConfigDocument {
   schema: SchemaNode;
   /** The built-in agent for each task kind; a kind falls back to it when the file drops its route. */
   default_routing: Record<string, string>;
+  /** The choices of each harness type (claude-code, codex, agy) for the Agents editor; absent from older servers. */
+  harness_choices?: Record<string, HarnessChoices>;
 }
 
 /** GET /config/file: the raw text of the file. */

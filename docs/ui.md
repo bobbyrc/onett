@@ -398,7 +398,10 @@ named in the agents config); a pick is saved at once and applies from the next t
 permission mode that skips safety checks (Claude's `bypassPermissions`, Codex's
 `dangerously-bypass-approvals-and-sandbox`) asks for confirmation first, once per conversation. The
 ring is the last run's context size (the prompt of its final model request, not the input tokens summed over the run) over the model's context window (turns amber at 70% and red at
-90%); it is hidden when the window is unknown. On a phone the permission picker shows only its icon.
+90%); it is hidden when the window is unknown. The window is the one the CLI reported for the run
+(Claude's `modelUsage`, Codex's `model_context_window`); a run still in progress has not reported
+it yet and borrows the window an earlier run of the same model reported, and only a conversation
+with no such run falls back to a guess from the model's name. On a phone the permission picker shows only its icon.
 In a task agent's thread the same pickers appear once the task has a conversation, next to the
 agent's role; before that, and for people who cannot operate, the footer shows the role, model,
 effort and permission mode read-only, from its last run. Only people who can operate see the pickers.
@@ -710,7 +713,13 @@ before Remove which routes go with it and which agent each kind then uses; Remov
 in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
 "New agent", which opens a sheet with name (refused when taken), description, harness (the
 configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
-`builtin:triager` or a path, or text written here. "Start from" copies another agent's settings
+`builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
+words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
+box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
+other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
+a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
+harness of another type clears the three, since the old harness's values mean nothing to the new
+one (Codex has no `opus`). "Start from" copies another agent's settings
 into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
 switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
 for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,
@@ -735,7 +744,11 @@ it has no add form. Its place holds a muted line that links to the Add project d
 Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
 with Remove, and an Add button. A setting with fixed choices, such as a notifier's `type`, is a
 dropdown. The `options` of a notifier, channel, deploy block or observer show the fields of the
-selected `type`. A setting that names an environment variable for a secret is a picker: a box that
+selected `type`. A harness shows only the provider section of its own type: `claude` on a
+`claude-code` harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one,
+none on `exec` or before a type is picked. A section of another type that the file already holds
+stays visible, so the owner can clear it (the server refuses it). The table is
+`web/src/lib/harnessSections.ts`. A setting that names an environment variable for a secret is a picker: a box that
 suggests the known names (marked set or not set), accepts a new name written in capitals, and offers
 a suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace) stores
 the secret through the Secrets API, with the same write-only rules. That is separate from the config

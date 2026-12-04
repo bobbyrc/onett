@@ -141,11 +141,11 @@ type Harness struct {
 	// overrides detection for every run. Subscription runs do not count toward
 	// limits.daily_budget_usd.
 	Billing string `yaml:"billing" json:"billing,omitempty"`
-	// Isolate runs the agent without the owner's personal Claude Code setup (their MCP
-	// connectors, plugins, hooks and user-level settings). Default false: agents use the
-	// owner's setup. Set true to drop it, for example when connectors that come and go
-	// between turns keep breaking the prompt cache. Only claude-code has such a setup; other
-	// harness types ignore it. Read it with IsolateOn.
+	// Isolate runs the agent without the owner's personal CLI setup: for claude-code their MCP
+	// connectors, plugins, hooks and user-level settings; for codex their config.toml
+	// (--ignore-user-config; sign-in still works). Default false: agents use the owner's setup.
+	// Set true to drop it, for example when connectors that come and go between turns keep
+	// breaking the prompt cache. Other harness types ignore it. Read it with IsolateOn.
 	Isolate *bool `yaml:"isolate" json:"isolate,omitempty" default:"false"`
 	// Claude holds options that only the claude-code harness has. It is an error on any other
 	// harness type. Provider-specific settings go in a section like this one, not at the top

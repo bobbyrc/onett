@@ -16,6 +16,7 @@ import {
   type Path,
 } from '../../lib/configDoc';
 import { cx } from '../../lib/format';
+import { showHarnessField } from '../../lib/harnessSections';
 import { AnyInput, ScalarInput, isScalarType } from './ConfigFieldInput';
 import { EntryTest } from './EntryTest';
 import { SecretPicker } from './SecretPicker';
@@ -97,7 +98,7 @@ function FieldList({
   const variant = fields.find((f) => f.type === 'variant');
   return (
     <div className="config-indent">
-      {fields.map((field) => (
+      {fields.filter((field) => showHarnessField(path, field.key, ctx.draft)).map((field) => (
         <NodeEditor
           key={field.key}
           node={field}
