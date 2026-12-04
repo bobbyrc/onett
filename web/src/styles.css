@@ -1970,7 +1970,8 @@ a.board-window:hover .board-name {
 .agent-editor-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  /* Top-aligned: hints of different lengths below the inputs must not push their labels up. */
+  align-items: flex-start;
   gap: 12px;
 }
 

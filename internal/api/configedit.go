@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/bobbyrc/onett/internal/config"
+	agentharness "github.com/bobbyrc/onett/internal/harness"
 )
 
 // Config editing is owner-only (see apiRoutes). The file is the source of truth: every save
@@ -30,6 +31,22 @@ type configDocument struct {
 	// DefaultRouting is the built-in agent for each task kind, which a kind falls back to when
 	// the file drops its route.
 	DefaultRouting map[string]string `json:"default_routing"`
+	// HarnessChoices is, for each harness type, the models, efforts and permission modes its
+	// adapter offers, so the agent editor can list them for whichever harness an agent picks. A
+	// type that offers none (exec) is left out.
+	HarnessChoices map[string]agentharness.Choices `json:"harness_choices"`
+}
+
+// harnessChoices returns the choices of every harness type that registered some.
+func harnessChoices() map[string]agentharness.Choices {
+	out := map[string]agentharness.Choices{}
+	for _, typ := range config.HarnessTypes {
+		c := agentharness.ChoicesFor(typ)
+		if len(c.Models)+len(c.Efforts)+len(c.PermissionModes) > 0 {
+			out[typ] = c
+		}
+	}
+	return out
 }
 
 // configSaved is the body of PUT /config/file and PATCH /config/document.
@@ -75,6 +92,7 @@ func (s *server) getConfigDocument(w http.ResponseWriter, r *http.Request) {
 		Schema:   config.Schema(),
 
 		DefaultRouting: config.DefaultRouting(),
+		HarnessChoices: harnessChoices(),
 	})
 }
 
