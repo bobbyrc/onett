@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import type { ChatMessage, Conversation, LogLine, TaskConversation } from '../src/types';
-import { CHAT_TASK_ID, CONV_ID, RUN_ID, tasks, runs } from './fixtures';
+import { CHAT_TASK_ID, CONV_ID, RUN_ID, tasks, runs, stats } from './fixtures';
 import { mockBackend } from './mock';
 
 const OUT = 'e2e-results/chat-shots';
@@ -221,17 +221,44 @@ const SCENES: Scene[] = [
     },
   },
   {
-    // A turn that stopped on a rate limit: the note, and Try again waiting for the hold to lift.
-    name: 'chat-turn-stopped',
+    // A turn cut short by a rate limit: the note, the yellow "Rate limited after" line, a disabled
+    // Try again that names the reset time, and the line above the composer. No "Run ended:" line.
+    name: 'chat-ratelimited',
+    path: `/chat/${CONV_ID}`,
+    ready: '.tr-turn-error',
+    setup: async (page) => {
+      const until = '2026-11-05T13:00:00Z';
+      const stopped = {
+        ...msg(30, CONV_ID, 'assistant', '_(The claude harness hit its rate limit: claude held: rate limit, resets 13:00 (55m left). Send your message again after that.)_', T2, RUN_ID),
+        kind: 'turn_error',
+        hold_until: until,
+      };
+      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [{ ...THREAD[0], run_id: RUN_ID }, stopped] });
+      await json(page, '**/api/v1/runs/*/logs*', THREAD_LOGS.slice(0, 2));
+      await json(page, '**/api/v1/runs/*', {
+        ...runs[0], harness: 'claude', status: 'cancelled', ended_at: '2026-11-05T11:50:40Z', started_at: T1,
+        error: 'rate limited: claude held: rate limit, resets 13:00 (55m left)',
+      });
+      await json(page, '**/api/v1/stats', { ...stats, holds: [{ harness: 'claude', until, hits: 1 }] });
+    },
+  },
+  {
+    // A run that failed: the note with Details closed, and an enabled Try again.
+    name: 'chat-failed',
     path: `/chat/${CONV_ID}`,
     ready: '.tr-turn-error',
     setup: async (page) => {
       const stopped = {
-        ...msg(30, CONV_ID, 'assistant', 'The harness hit its rate limit. Try again later.', T1),
+        ...msg(30, CONV_ID, 'assistant', "_(The orchestrator run ended: failed: agent exited with code 1)_", T2, RUN_ID),
         kind: 'turn_error',
-        hold_until: new Date(Date.now() + 3 * 3600_000).toISOString(),
       };
-      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [THREAD[0], stopped] });
+      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [{ ...THREAD[0], run_id: RUN_ID }, stopped] });
+      await json(page, '**/api/v1/runs/*/logs*', THREAD_LOGS.slice(0, 2));
+      await json(page, '**/api/v1/runs/*', {
+        ...runs[0], harness: 'claude', status: 'failed', ended_at: '2026-11-05T11:50:40Z', started_at: T1,
+        error: 'agent exited with code 1',
+      });
+      await json(page, '**/api/v1/stats', { ...stats, holds: [] });
     },
   },
   {

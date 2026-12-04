@@ -2,13 +2,14 @@ import './ActivityLine.css';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { cx } from '../lib/format';
+import { isRateLimited } from '../lib/stopNote';
 import { formatDuration, parseTime } from '../lib/time';
 import type { LogLine, Run } from '../types';
 
 /** A run with no output for this long gets the "output Ns ago" stall hint. */
 export const STALL_HINT_MS = 30_000;
 
-export type ActivityKind = 'working' | 'worked' | 'stopped' | 'failed';
+export type ActivityKind = 'working' | 'worked' | 'stopped' | 'limited' | 'failed';
 
 /** Why a thread that is not working needs a person: an approval to give, or a block to clear. */
 export type Attention = 'waiting' | 'blocked';
@@ -20,9 +21,10 @@ export function attentionFor(status: string | undefined): Attention | undefined 
   return undefined;
 }
 
-/** How a finished run reads: done, stopped by someone, or failed. */
-export function finishedKind(status: Run['status']): Exclude<ActivityKind, 'working'> {
+/** How a finished run reads: done, stopped by someone, held by a rate limit, or failed. */
+export function finishedKind(status: Run['status'], error?: string): Exclude<ActivityKind, 'working'> {
   if (status === 'succeeded') return 'worked';
+  if (status === 'cancelled' && isRateLimited(error)) return 'limited';
   if (status === 'cancelled' || status === 'interrupted') return 'stopped';
   return 'failed';
 }
@@ -91,6 +93,7 @@ export function ActivityLine({
   label,
   lines,
   attention,
+  task,
 }: {
   run?: Run;
   working: boolean;
@@ -98,29 +101,42 @@ export function ActivityLine({
   lines?: LogLine[];
   /** Set when the thread is idle but waits on the owner; it replaces the finished-run line. */
   attention?: Attention;
+  /** The task a task thread belongs to: the attention line links to it and quotes why it is blocked. */
+  task?: { id: string; blocked_reason?: string };
 }) {
   const now = useSecond(working);
   const started = parseTime(run?.started_at);
   if (!working && attention) {
     // No timer: the wait is not work. The lamp is static, since nothing is running.
+    const reason = attention === 'blocked' ? task?.blocked_reason?.split('\n')[0].trim() : undefined;
+    const text = attention === 'waiting' ? 'Waiting for your approval' : reason ? `Blocked: ${reason}` : 'Blocked';
     return (
       <p className={cx('activity-line', `activity-${attention}`)} role="status" aria-live="polite">
         <span className="activity-lamp" aria-hidden="true" />
-        <span className="activity-text">{attention === 'waiting' ? 'Waiting for you' : 'Blocked'}</span>
+        <span className="activity-text activity-clip" title={attention === 'blocked' ? task?.blocked_reason : undefined}>
+          {text}
+        </span>
+        {task ? (
+          <span className="activity-link">
+            {' · '}
+            <Link to={`/tasks/${task.id}`}>{attention === 'waiting' ? 'Review' : 'Open task'}</Link>
+          </span>
+        ) : null}
       </p>
     );
   }
   if (!working) {
     const ended = parseTime(run?.ended_at);
     if (!run || !started || !ended) return null;
-    const kind = finishedKind(run.status);
+    const kind = finishedKind(run.status, run.error);
     const ms = ended.getTime() - started.getTime();
     const visible = formatDuration(ms);
     const spoken = spokenDuration(ms);
     if (kind === 'worked') return null;
-    const text = kind === 'stopped' ? 'Stopped after' : 'Failed after';
+    const text = { stopped: 'Stopped after', limited: 'Rate limited after', failed: 'Failed after' }[kind];
     return (
       <p className={cx('activity-line', `activity-${kind}`)} role="status" aria-live="polite">
+        {kind === 'limited' ? <span className="activity-lamp" aria-hidden="true" /> : null}
         <span className="activity-text">
           {text} <span aria-hidden="true">{visible}</span>
           <span className="activity-sr">{spoken}</span>

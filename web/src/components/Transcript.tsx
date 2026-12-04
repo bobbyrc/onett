@@ -1,5 +1,6 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { cx, formatClock } from '../lib/format';
+import { STOP_WORD, stopSentence } from '../lib/stopNote';
 import { formatDuration, parseTime } from '../lib/time';
 import { clipLines, isInternalLine, type Entry } from '../lib/transcript';
 import type { TranscriptView } from '../lib/transcriptView';
@@ -8,6 +9,7 @@ import { CopyButton } from './CopyButton';
 import { Markdown } from './Markdown';
 import { MessageAttachments } from './MessageAttachments';
 import { RelTime } from './RelTime';
+import { TurnNote, type TurnNoteEntry } from './TurnNote';
 import { ToolLine, ToolRun } from './ToolRun';
 import { groupToolRuns, turnWork, type ToolEntry } from './toolRuns';
 import './Transcript.css';
@@ -55,8 +57,8 @@ export interface TranscriptProps {
   afterRun?: (runId: string) => ReactNode;
   /** Rendered in the note of a queued owner message, for Edit and Cancel. */
   queuedActions?: (messageId: string) => ReactNode;
-  /** Rendered in a "turn stopped" note, for Try again. Only the caller knows whether a retry is allowed. */
-  turnErrorActions?: (messageId: string, holdUntil?: string) => ReactNode;
+  /** Rendered in a "turn stopped" note: Try again, or a link to the task. Only the caller knows which fits. */
+  turnErrorActions?: (note: TurnNoteEntry) => ReactNode;
   /** The run that is producing output now. Without it, a trailing call with no result counts as live. */
   liveRunId?: string;
   /** Tokens each run used (input + output). The log has no per-call counts, so the total shows on the run's last tool row. */
@@ -206,11 +208,7 @@ function ConversationEntry({
       );
     case 'turn_error':
       return (
-        <div className="tr-note tr-turn-error" role="note">
-          <span className="tr-turn-stopped">Turn stopped</span>
-          <pre>{e.text}</pre>
-          {turnErrorActions ? turnErrorActions(e.messageId, e.holdUntil) : null}
-        </div>
+        <TurnNote entry={e} actions={turnErrorActions?.(e)} />
       );
     case 'denial':
       return (
@@ -366,8 +364,10 @@ function TerminalEntry({
     case 'turn_error':
       return (
         <TermLine time={e.time} marker="●" className="k-error">
-          <span className="tr-turn-stopped">Turn stopped</span> <pre>{e.text}</pre>
-          {turnErrorActions ? turnErrorActions(e.messageId, e.holdUntil) : null}
+          <span className="tr-turn-word">{STOP_WORD[e.cause]}</span>{' '}
+          {stopSentence(e.cause, { agent: e.agent, harness: e.harness, holdUntil: e.holdUntil, now: Date.now() })}
+          <pre>{e.text}</pre>
+          {turnErrorActions ? turnErrorActions(e) : null}
         </TermLine>
       );
     case 'denial':
