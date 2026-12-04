@@ -242,6 +242,9 @@ for (const vp of VIEWPORTS) {
         test(fileName(scene), async ({ page }) => {
           await page.clock.setFixedTime(new Date(d.FROZEN));
           await install(page, scene.variant);
+          if (scene.route === '/config') {
+            expect(d.configDocument.schema.fields?.map((field) => field.key)).toHaveLength(12);
+          }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
