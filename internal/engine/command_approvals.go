@@ -154,27 +154,26 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired during registration", api.ErrConflict)
 	}
 	binding := &commandReplyBinding{reply: reply}
-	binding.mu.Lock()
 	if commandReplies.m[e] == nil {
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
 	commandReplies.m[e][created.ID] = binding
-	// Publish while holding the registry lock from binding installation through
-	// readiness. Event consumers can refresh after fan-out and see a ready binding,
-	// while invalidation cannot slip between readiness validation and publication.
-	if !markCommandReplyReadyLocked(e, created.ID, binding, registration) {
+	// Readiness and revocation share this lock transition. Publish the refresh hint
+	// after releasing it so a stalled event append cannot block decisions or reads.
+	if !commandReplyCanBecomeReadyLocked(e, created.ID, binding, registration) {
 		commandReplies.Unlock()
-		binding.mu.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
+	binding.ready = true
+	commandReplies.Unlock()
 	publisher, ok := e.d.Bus.(events.ConditionalPublisher)
 	if !ok {
+		commandReplies.Lock()
 		binding.ready = false
 		binding.revoked = true
 		delete(commandReplies.m[e], created.ID)
 		commandReplies.Unlock()
-		binding.mu.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("command approval event bus does not support conditional publication")
 	}
@@ -182,18 +181,20 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return created.ExpiresAt != nil && e.d.Now().Before(*created.ExpiresAt)
 	})
 	if err != nil {
+		commandReplies.Lock()
 		binding.ready = false
 		binding.revoked = true
 		delete(commandReplies.m[e], created.ID)
 		commandReplies.Unlock()
-		binding.mu.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
 	if !published {
+		commandReplies.Lock()
 		binding.ready = false
 		binding.revoked = true
 		delete(commandReplies.m[e], created.ID)
+		commandReplies.Unlock()
 		won := false
 		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
@@ -204,8 +205,6 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 			return nil
 		})
 		cancel()
-		commandReplies.Unlock()
-		binding.mu.Unlock()
 		if settleErr == nil && won {
 			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = reply.Reply(writeCtx, false)
@@ -214,12 +213,19 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		}
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired before publication", api.ErrConflict)
 	}
+	commandReplies.Lock()
+	if commandReplies.m[e][created.ID] != binding || binding.revoked || !binding.ready || commandReplies.registering[e][created.ID] != registration {
+		commandReplies.Unlock()
+		e.cleanupRevokedRegistration(created.ID)
+		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during publication", api.ErrConflict)
+	}
 	// Publication may finish after expiry. The event is only a status-free refresh
 	// hint; list reads check the current deadline and remain authoritative.
 	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
 		binding.ready = false
 		binding.revoked = true
 		delete(commandReplies.m[e], created.ID)
+		commandReplies.Unlock()
 		won := false
 		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
@@ -230,8 +236,6 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 			return nil
 		})
 		cancel()
-		commandReplies.Unlock()
-		binding.mu.Unlock()
 		if settleErr == nil && won {
 			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = reply.Reply(writeCtx, false)
@@ -241,30 +245,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired during publication", api.ErrConflict)
 	}
 	commandReplies.Unlock()
-	binding.mu.Unlock()
 	return created, nil
-}
-
-// markCommandReplyReadyLocked makes readiness and revocation one registry transition.
-// commandReplies must be locked by the caller.
-func markCommandReplyReadyLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration) bool {
-	return markCommandReplyReadyAtLocked(e, id, binding, registration, nil)
-}
-
-func markCommandReplyReadyAtLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration, beforeReady func()) bool {
-	if !commandReplyCanBecomeReadyLocked(e, id, binding, registration) {
-		return false
-	}
-	if beforeReady != nil {
-		beforeReady()
-	}
-	// Recheck after the boundary so even a future split transition cannot resurrect a
-	// binding that invalidation revoked while readiness was being published.
-	if !commandReplyCanBecomeReadyLocked(e, id, binding, registration) {
-		return false
-	}
-	binding.ready = true
-	return true
 }
 
 func commandReplyCanBecomeReadyLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration) bool {

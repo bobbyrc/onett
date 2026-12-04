@@ -17,6 +17,7 @@ import (
 type fakeCommandReply struct {
 	calls    atomic.Int32
 	err      error
+	called   chan struct{}
 	mu       sync.Mutex
 	approved []bool
 }
@@ -61,6 +62,9 @@ func (f *fakeCommandReply) Reply(_ context.Context, approved bool) error {
 	f.mu.Lock()
 	f.approved = append(f.approved, approved)
 	f.mu.Unlock()
+	if f.called != nil {
+		close(f.called)
+	}
 	return f.err
 }
 
@@ -203,43 +207,42 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 		registered <- err
 	}()
 	<-gate.published
-	// A consumer that reacts to the event and refreshes must not observe a missing
-	// pending row. The publication call has fanned out but registration still owns
-	// the registry lock, so the refresh waits for readiness to become visible.
+	// A consumer may refresh while the event bus call remains stalled. The binding
+	// is ready before publication, so the pending row is already discoverable.
 	visible := make(chan bool, 1)
 	go func() {
 		visible <- env.e.CommandApprovalVisible(domain.Approval{ID: "publish-race", Status: domain.ApprovalPending, ExpiresAt: &expires})
 	}()
 	select {
 	case got := <-visible:
-		t.Fatalf("visibility refresh returned during publication with %v; want it blocked", got)
-	default:
+		if !got {
+			t.Fatal("visibility refresh missed ready approval during publication")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("visibility refresh blocked behind event publication")
 	}
 	eventsBeforeRelease, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(eventsBeforeRelease) != 1 || eventsBeforeRelease[0].Type != domain.EvCommandApprovalRequested {
 		t.Fatalf("events before publication release = %+v, %v; want only requested", eventsBeforeRelease, err)
 	}
-	close(gate.release)
-	if err := <-registered; err != nil {
-		t.Fatalf("registration error = %v, want success before invalidation", err)
-	}
-	if got := <-visible; !got {
-		t.Fatal("event-driven visibility refresh missed the registered row")
-	}
 	invalidated := make(chan error, 1)
 	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
+	if _, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after invalidation = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls before publication release = %d, want zero", reply.calls.Load())
+	}
+	close(gate.release)
 	if err := <-invalidated; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
-		t.Fatalf("decision after invalidation = %v, want conflict", err)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want conflict after invalidation", err)
 	}
 	ordered, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(ordered) != 2 || ordered[0].Type != domain.EvCommandApprovalRequested || ordered[1].Type != domain.EvApprovalDecided {
 		t.Fatalf("events after invalidation = %+v, %v; want requested then terminal", ordered, err)
-	}
-	if reply.calls.Load() != 0 {
-		t.Fatalf("reply calls = %d, want zero", reply.calls.Load())
 	}
 }
 
@@ -315,32 +318,58 @@ func TestCommandApprovalExpiresBeforePublicationWhenBusIsBlocked(t *testing.T) {
 	}
 }
 
-func TestCommandApprovalReadinessAndRevocationAreOneTransition(t *testing.T) {
+func TestCommandApprovalStalledHintDoesNotBlockReadOrDecision(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	reply := &fakeCommandReply{}
+	reply := &fakeCommandReply{called: make(chan struct{})}
 	expires := env.e.d.Now().Add(time.Minute)
-	if _, err := env.st.CreateApproval(env.ctx, domain.Approval{ID: "readiness-race", Project: "demo", RunID: "r", Kind: "command", Status: domain.ApprovalPending, ExpiresAt: &expires}); err != nil {
-		t.Fatal(err)
+	gate := &commandApprovalAppendGateStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	env.e.d.Bus = events.NewBus(gate, nil)
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "readiness-race", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.entered // Registration has readied the binding; only the hint append is stalled.
+	visible := make(chan bool, 1)
+	go func() {
+		rows, err := gate.ListApprovals(env.ctx, domain.ApprovalPending)
+		visible <- err == nil && len(rows) == 1 && env.e.CommandApprovalVisible(rows[0])
+	}()
+	select {
+	case got := <-visible:
+		if !got {
+			t.Fatal("pending row was not visible while the status-free hint append was stalled")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pending list blocked behind a stalled command approval hint")
 	}
-	binding := &commandReplyBinding{reply: reply}
-	registration := &commandRegistration{revokedCh: make(chan struct{})}
-	commandReplies.Lock()
-	commandReplies.m[env.e] = map[string]*commandReplyBinding{"readiness-race": binding}
-	commandReplies.registering[env.e] = map[string]*commandRegistration{"readiness-race": registration}
-	var decisionErr error
-	ready := markCommandReplyReadyAtLocked(env.e, "readiness-race", binding, registration, func() {
-		// Reproduce invalidation after readiness validation but before the ready write.
-		// The decision is issued in that gap and must see the revoked capability.
-		commandReplies.Unlock()
-		commandReplies.Lock()
-		revokeCommandReplyLocked(env.e, "readiness-race")
-		commandReplies.Unlock()
-		_, decisionErr = env.e.DecideCommandApproval(env.ctx, "readiness-race", "approve", "owner:alice")
-		commandReplies.Lock()
-	})
-	commandReplies.Unlock()
-	if ready || binding.ready || !errors.Is(decisionErr, api.ErrConflict) || reply.calls.Load() != 0 {
-		t.Fatalf("ready=%v binding.ready=%v decision=%v replies=%d; revocation in the readiness gap must stay unclaimable", ready, binding.ready, decisionErr, reply.calls.Load())
+	decided := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, "readiness-race", "approve", "owner:alice")
+		decided <- err
+	}()
+	select {
+	case <-reply.called:
+	case <-time.After(time.Second):
+		t.Fatal("owner decision could not claim and reply while hint append was stalled")
+	}
+	row, err := gate.GetApproval(env.ctx, "readiness-race")
+	if err != nil || row.Status != domain.ApprovalApproved {
+		t.Fatalf("durable decision while hint append was stalled = %+v, %v; want approved", row, err)
+	}
+	if reply.calls.Load() != 1 || len(reply.approved) != 1 || !reply.approved[0] {
+		t.Fatalf("reply values = %v; want exactly one approval", reply.approved)
+	}
+	close(gate.release)
+	if err := <-decided; err != nil {
+		t.Fatalf("decision after hint append release: %v", err)
+	}
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration after concurrent decision = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 1 {
+		t.Fatalf("reply calls = %d, want one", reply.calls.Load())
 	}
 }
 
@@ -490,6 +519,20 @@ type commandApprovalUpdateBarrierStore struct {
 	store.Store
 	entered chan struct{}
 	release chan struct{}
+}
+
+type commandApprovalAppendGateStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *commandApprovalAppendGateStore) AppendEvent(ctx context.Context, event domain.Event) (domain.Event, error) {
+	if event.Type == domain.EvCommandApprovalRequested {
+		close(s.entered)
+		<-s.release
+	}
+	return s.Store.AppendEvent(ctx, event)
 }
 
 func (s *commandApprovalUpdateBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
