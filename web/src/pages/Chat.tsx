@@ -49,6 +49,7 @@ import { useAttachmentUploads, useLocalAttachments } from '../components/Compose
 import { DEFAULT_MAX_PER_MESSAGE } from '../lib/attachments';
 import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
+import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
@@ -99,7 +100,7 @@ export function Chat() {
       created.current = null;
       navigate(`/chat/${conversationId}`, { state: { message: start.text, files: start.files } });
     } catch (err) {
-      setStartError(errorMessage(err));
+      setStartError(isUnreachable(err) ? CANNOT_REACH : errorMessage(err));
       throw err;
     }
   };
@@ -133,7 +134,7 @@ export function Chat() {
           {startError}
         </p>
       ) : null}
-      <ErrorLine error={conversations.error} />
+      <ErrorLine error={conversations.error} unreachable={CANNOT_REACH} />
       <div className={cx('chat-layout', !showList && 'no-list')}>
         {showList ? (
           <Sidebar
@@ -308,18 +309,29 @@ function StartChat({ starting, onStart }: { starting: boolean; onStart: (start: 
 
 // ---- pieces shared by both kinds of thread ----
 
+const CANNOT_REACH = 'Cannot reach onett.';
+const CANNOT_STOP = 'Cannot reach onett, so the turn was not stopped.';
+
+/** The text under the composer for a failed send: the draft stays, and an unreachable daemon says so. */
+export function sendFailure(err: unknown): string {
+  return isUnreachable(err)
+    ? 'Cannot reach onett. Your message is still in the box; send it again when onett is back.'
+    : errorMessage(err);
+}
+
 function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const down = isUnreachable(error);
   return (
     <ChatState
       icon="error"
-      title="Couldn't load this conversation"
+      title={down ? 'Cannot reach onett' : "Couldn't load this conversation"}
       action={
         <Button variant="secondary" onClick={onRetry}>
           Retry
         </Button>
       }
     >
-      {errorMessage(error)}
+      {down ? 'This conversation loads when onett answers again.' : errorMessage(error)}
     </ChatState>
   );
 }
@@ -600,7 +612,7 @@ function OrchestratorThread({
       clearDraft();
       attach.clear();
     } catch (err) {
-      setSendError(errorMessage(err));
+      setSendError(sendFailure(err));
     }
   };
 
@@ -761,7 +773,7 @@ function OrchestratorThread({
           A trigger&apos;s turns always run with the orchestrator&apos;s default model and permissions, so they cannot be changed here.
         </p>
       ) : null}
-      <ErrorLine error={stop.error} />
+      <ErrorLine error={stop.error} unreachable={CANNOT_STOP} />
       <ErrorLine error={flush.error} />
       {sendError ? (
         <p className="error-line" role="alert">
@@ -872,7 +884,7 @@ function TaskThread({
       clearDraft();
     } catch (err) {
       // A 409 carries the reason the agent cannot be messaged.
-      setSendError(errorMessage(err));
+      setSendError(sendFailure(err));
     }
   };
 
@@ -970,7 +982,7 @@ function TaskThread({
         </>
       )}
       <ErrorLine error={reopen.error} />
-      <ErrorLine error={stop.error} />
+      <ErrorLine error={stop.error} unreachable={CANNOT_STOP} />
       <ErrorLine error={flush.error} />
       {sendError ? (
         <p className="error-line" role="alert">

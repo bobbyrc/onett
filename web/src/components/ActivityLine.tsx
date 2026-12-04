@@ -1,6 +1,7 @@
 import './ActivityLine.css';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useLiveStatus } from '../events';
 import { cx } from '../lib/format';
 import { isRateLimited } from '../lib/stopNote';
 import { formatDuration, parseTime } from '../lib/time';
@@ -55,6 +56,24 @@ function useSecond(active: boolean): number {
   return now;
 }
 
+/** How long the stream may be down before the thread says it lost contact, so a quick reconnect does not flicker. */
+export const LOST_CONTACT_MS = 5_000;
+
+/** True once the event stream has not been live for LOST_CONTACT_MS. Goes false the moment it is live again. */
+export function useLostContact(): boolean {
+  const live = useLiveStatus() === 'live';
+  const [lost, setLost] = useState(false);
+  useEffect(() => {
+    if (live) {
+      setLost(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLost(true), LOST_CONTACT_MS);
+    return () => window.clearTimeout(timer);
+  }, [live]);
+  return lost && !live;
+}
+
 /**
  * The "Worked for 1m 40s ›" line above a finished turn's answer. The button collapses or expands the
  * work between the owner's message and the answer; a hairline follows it. The chevron is drawn in CSS.
@@ -104,8 +123,18 @@ export function ActivityLine({
   /** The task a task thread belongs to: the attention line links to it and quotes why it is blocked. */
   task?: { id: string; blocked_reason?: string };
 }) {
-  const now = useSecond(working);
+  const lost = useLostContact();
+  const now = useSecond(working && !lost);
   const started = parseTime(run?.started_at);
+  if (working && lost) {
+    // The cached "busy" may be stale: say so instead of ticking. A static Idle Grey lamp, no timer or run link.
+    return (
+      <p className="activity-line activity-lost" role="status" aria-live="polite">
+        <span className="activity-lamp" aria-hidden="true" />
+        <span className="activity-text">Lost contact with onett. Reconnecting…</span>
+      </p>
+    );
+  }
   if (!working && attention) {
     // No timer: the wait is not work. The lamp is static, since nothing is running.
     const reason = attention === 'blocked' ? task?.blocked_reason?.split('\n')[0].trim() : undefined;

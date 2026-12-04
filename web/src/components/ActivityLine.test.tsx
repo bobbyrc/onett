@@ -3,6 +3,8 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Run } from '../types';
+vi.mock('../events', () => ({ useLiveStatus: () => 'live' }));
+
 import { ActivityLine, WorkedToggle, spokenDuration } from './ActivityLine';
 
 const T0 = Date.parse('2026-01-01T12:00:00Z');

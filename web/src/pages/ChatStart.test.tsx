@@ -26,6 +26,7 @@ vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof i
 const can = vi.hoisted(() => ({ operate: true }));
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => can.operate }));
 
+import { ApiError } from '../api';
 import { Chat } from './Chat';
 
 const VIEW: ConversationSettingsView = {
@@ -134,7 +135,7 @@ describe('chat start screen composer', () => {
     const box = screen.getByLabelText('Message the orchestrator') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'go' } });
 
-    api.putConversationSettings.mockRejectedValueOnce(new Error('settings refused'));
+    api.putConversationSettings.mockRejectedValueOnce(new ApiError(422, 'settings refused'));
     fireEvent.keyDown(box, { key: 'Enter' });
     await screen.findByText('settings refused');
     expect(box.value).toBe('go');
