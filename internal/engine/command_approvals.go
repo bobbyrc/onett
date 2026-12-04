@@ -279,6 +279,10 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		commandReplies.Unlock()
 		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
 	}
+	// Consume pending visibility under the registry lock, then do storage work while
+	// holding only this request's lock. Other approvals and list reads stay independent.
+	binding.ready = false
+	commandReplies.Unlock()
 	expired := false
 	claimed, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
@@ -300,18 +304,55 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		a.DecidedBy = actor
 		return nil
 	})
-	if err == nil {
-		binding.ready = false
-	}
-	commandReplies.Unlock()
 	if err != nil {
+		// The commit outcome may be uncertain. Keep the row non-actionable until
+		// reconciliation rather than restoring a possibly consumed capability.
+		commandReplies.Lock()
+		binding.ready = false
+		binding.revoked = true
+		delete(commandReplies.m[e], id)
+		commandReplies.Unlock()
 		return domain.Approval{}, err
+	}
+	commandReplies.Lock()
+	revoked := binding.revoked
+	commandReplies.Unlock()
+	if revoked {
+		// Invalidation won the per-binding ownership race while the durable claim was
+		// in storage. Do not write; its caller will settle the claimed row.
+		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated", api.ErrConflict)
 	}
 	if expired {
 		deleteCommandReply(e, id)
 		return claimed, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
-	writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// Storage may have blocked past the deadline. The durable claim is one-shot, but
+	// it must not authorize a command after its request has expired.
+	if claimed.ExpiresAt == nil || !e.d.Now().Before(*claimed.ExpiresAt) {
+		settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer settleCancel()
+		expiredAt := e.d.Now()
+		settled, settleErr := e.d.Store.UpdateApproval(settleCtx, id, func(a *domain.Approval) error {
+			if a.Status != domain.ApprovalDeciding {
+				return fmt.Errorf("%w: command claim changed", api.ErrConflict)
+			}
+			a.Status, a.DecidedAt = domain.ApprovalExpired, &expiredAt
+			return nil
+		})
+		deleteCommandReply(e, id)
+		if settleErr != nil {
+			return domain.Approval{}, fmt.Errorf("settle expired command approval: %w", settleErr)
+		}
+		return settled, fmt.Errorf("%w: command approval expired", api.ErrConflict)
+	}
+	writeTimeout := 2 * time.Second
+	if remaining := claimed.ExpiresAt.Sub(e.d.Now()); remaining < writeTimeout {
+		writeTimeout = remaining
+	}
+	if writeTimeout <= 0 {
+		return domain.Approval{}, fmt.Errorf("%w: command approval expired", api.ErrConflict)
+	}
+	writeCtx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
 	writeErr := binding.reply.Reply(writeCtx, decision == "approve")
 	status := domain.ApprovalRejected
@@ -382,6 +423,8 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			b.mu.Unlock()
 			continue
 		}
+		b.ready = false
+		commandReplies.Unlock()
 		won := false
 		_, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 			if x.Status != domain.ApprovalPending {
@@ -394,11 +437,17 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			return nil
 		})
 		if updateErr == nil && won {
+			commandReplies.Lock()
+			b.revoked = true
+			delete(commandReplies.m[e], a.ID)
+			commandReplies.Unlock()
+		} else if updateErr != nil {
+			commandReplies.Lock()
 			b.ready = false
 			b.revoked = true
 			delete(commandReplies.m[e], a.ID)
+			commandReplies.Unlock()
 		}
-		commandReplies.Unlock()
 		b.mu.Unlock()
 		if updateErr != nil {
 			return updateErr

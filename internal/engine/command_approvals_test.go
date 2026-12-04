@@ -302,6 +302,130 @@ type commandApprovalUpdateBarrierStore struct {
 	release chan struct{}
 }
 
+type commandApprovalCallbackBarrierStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *commandApprovalCallbackBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	return s.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
+		if err := fn(a); err != nil {
+			return err
+		}
+		s.once.Do(func() {
+			close(s.entered)
+			<-s.release
+		})
+		return nil
+	})
+}
+
+func TestCommandApprovalDelayedClaimExpiresWithoutReply(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	decision := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice")
+		decision <- err
+	}()
+	<-gate.entered // The transaction callback claimed deciding, but SQLite has not committed.
+	env.now = expires
+	close(gate.release)
+	if err := <-decision; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("delayed decision error = %v, want expired conflict", err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("delayed claim row = %+v, %v; want expired", got, err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("delayed claim replies = %d, want zero", reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalBlockedClaimDoesNotBlockOtherApprovalReads(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	create := func(run string) (domain.Approval, *fakeCommandReply) {
+		reply := &fakeCommandReply{}
+		a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: run, Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, reply
+	}
+	first, _ := create("first")
+	second, _ := create("second")
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	decision := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, first.ID, "approve", "owner:alice")
+		decision <- err
+	}()
+	<-gate.entered
+	visible := make(chan bool, 1)
+	go func() { visible <- env.e.CommandApprovalVisible(second) }()
+	select {
+	case got := <-visible:
+		if !got {
+			t.Fatal("unrelated approval was hidden during blocked claim")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unrelated approval visibility blocked by another claim")
+	}
+	close(gate.release)
+	if err := <-decision; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommandApprovalBlockedExpiryDoesNotBlockOtherApprovalReads(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	firstReply := &fakeCommandReply{}
+	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "first", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, firstReply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondReply := &fakeCommandReply{}
+	second, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "second", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, secondReply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	env.now = expires
+	expiry := make(chan error, 1)
+	go func() { expiry <- env.e.ExpireCommandApprovals(env.ctx) }()
+	<-gate.entered
+	visible := make(chan bool, 1)
+	go func() { visible <- env.e.CommandApprovalVisible(second) }()
+	select {
+	case got := <-visible:
+		if !got {
+			t.Fatal("unrelated approval was hidden during blocked expiry")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unrelated approval visibility blocked by another expiry write")
+	}
+	close(gate.release)
+	if err := <-expiry; err != nil {
+		t.Fatal(err)
+	}
+	if firstReply.calls.Load() != 0 || secondReply.calls.Load() != 0 {
+		t.Fatalf("expiry replies = first %d, second %d; want zero", firstReply.calls.Load(), secondReply.calls.Load())
+	}
+}
+
 func (s *commandApprovalUpdateBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
 	close(s.entered)
 	<-s.release
