@@ -50,6 +50,7 @@ export const IDS = {
   gaveUpTask: ulid(31),
   cancelledTask: ulid(32),
   lastAttemptTask: ulid(33),
+  waitingTask: ulid(41),
   taskChat: ulid(13),
   goalRun: ulid(303),
 };
@@ -156,6 +157,24 @@ export const tasks: Task[] = [
   task(6, { kind: 'question', title: 'Why does the shepherd retry a failed merge every tick?', status: 'merged', updated_at: ago(2 * DAY) }),
   task(7, { title: 'Cap the shepherd backoff at 10 minutes', status: 'queued', queue_position: 1, project_queue_position: 1, updated_at: ago(2) }),
   task(8, { title: 'Add a retry button to a stalled run', status: 'cancelled', project: 'dotfiles-and-agent-configs', updated_at: ago(5 * DAY) }),
+  // A queued task waiting on the blocked one above, and a review of the awaiting-approval task.
+  task(9, {
+    id: IDS.waitingTask,
+    title: 'Show the screenshots in the PR body',
+    status: 'queued',
+    waiting_on: [ulid(104)],
+    updated_at: ago(20),
+  }),
+  task(10, {
+    kind: 'review',
+    title: 'Review: Show elapsed time on running tool rows from tool_progress',
+    role: 'reviewer',
+    status: 'running',
+    source: 'shepherd',
+    source_ref: `review:${IDS.task}:${SHA}`,
+    parent_id: IDS.task,
+    updated_at: ago(6),
+  }),
 ];
 
 // Tasks that stopped, for the Task detail scenes. They are kept out of `tasks` so the lists and the
