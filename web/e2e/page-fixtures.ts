@@ -47,6 +47,8 @@ export const IDS = {
   trigger: ulid(20),
   issueTrigger: ulid(21),
   triggerChat: ulid(26),
+  gaveUpTask: ulid(31),
+  cancelledTask: ulid(32),
   taskChat: ulid(13),
   goalRun: ulid(303),
 };
@@ -154,6 +156,39 @@ export const tasks: Task[] = [
   task(7, { title: 'Cap the shepherd backoff at 10 minutes', status: 'queued', queue_position: 1, project_queue_position: 1, updated_at: ago(2) }),
   task(8, { title: 'Add a retry button to a stalled run', status: 'cancelled', project: 'dotfiles-and-agent-configs', updated_at: ago(5 * DAY) }),
 ];
+
+// Tasks that stopped, for the Task detail scenes. They are kept out of `tasks` so the lists and the
+// Overview shots do not change.
+export const gaveUpTask: Task = task(31, {
+  id: IDS.gaveUpTask,
+  kind: 'bugfix',
+  title: 'Stop the shepherd from re-queuing a merge it already gave up on',
+  status: 'blocked',
+  attempts: 3,
+  pr_number: 301,
+  pr_url: `${PR}/301`,
+  branch: 'onett/01a1b0f2-6c1e-7a31-8c4d-2b9e5f7a0d11-stop-the-shepherd-from-re-queuing',
+  blocked_reason: 'CI failed: go-test, lint (gave up after 3 attempts)',
+  blocked_cause: 'CI failed: go-test, lint',
+  blocked_detail: [
+    '--- FAIL: TestShepherdGivesUp (0.02s)',
+    '    loop_shepherd_test.go:214: status = "queued", want "blocked"',
+    '    loop_shepherd_test.go:218: attempts = 3, want the task parked after the third',
+    'FAIL',
+    'FAIL\tgithub.com/bobbyrc/onett/internal/engine\t4.381s',
+    'internal/engine/loop_shepherd.go:77:2: declared and not used: parked',
+  ].join('\n'),
+  blocked_at: ago(8 * 60),
+  updated_at: ago(8 * 60),
+});
+
+export const cancelledTask: Task = task(32, {
+  id: IDS.cancelledTask,
+  title: 'Show the deploy health check in the task line',
+  status: 'cancelled',
+  blocked_reason: 'cancelled: it waited for task 01JC0317Q2M8V4XK6R9T3WZ5B, which is blocked and will not merge',
+  updated_at: ago(5 * 60),
+});
 
 export const runs: Run[] = [
   {
