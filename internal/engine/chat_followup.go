@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/api"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/store"
@@ -133,6 +134,15 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 			drop()
 		} else {
 			e.d.Logger.Error("chat followup: get conversation", "conversation", convID, "err", err)
+		}
+		return
+	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, api.ErrConflict) {
+			drop()
+		} else {
+			e.d.Logger.Error("chat followup: validate project scope", "conversation", convID, "err", err)
 		}
 		return
 	}

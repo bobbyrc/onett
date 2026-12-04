@@ -25,6 +25,27 @@ func TestAgentTokenIsDerivedAndStable(t *testing.T) {
 	}
 }
 
+func TestProjectConversationTokenIsAuthenticatedAndBound(t *testing.T) {
+	base := AgentToken("owner-secret")
+	token := ProjectConversationToken(base, "project-a-id", "conversation-a")
+	project, conversation, ok := ParseProjectConversationToken(token, base)
+	if !ok || project != "project-a-id" || conversation != "conversation-a" {
+		t.Fatalf("ParseProjectConversationToken() = %q, %q, %t", project, conversation, ok)
+	}
+	if _, _, ok := ParseProjectConversationToken(token, AgentToken("other-owner-secret")); ok {
+		t.Fatal("token authenticated with a different agent token")
+	}
+	if _, _, ok := ParseProjectConversationToken(ProjectConversationToken(base, "project-b-id", "conversation-a"), base); !ok {
+		t.Fatal("valid alternate scope token did not authenticate")
+	}
+	if got := ProjectConversationToken(base, "project-a-id", "conversation-b"); got == token {
+		t.Fatal("token did not bind its conversation")
+	}
+	if ProjectConversationToken("", "project-a-id", "conversation-a") != "" {
+		t.Fatal("empty base token must not mint authority")
+	}
+}
+
 func TestSetupCodeDiffersFromAgentToken(t *testing.T) {
 	code := SetupCode("owner-secret")
 	if !hex64.MatchString(code) {

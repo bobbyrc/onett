@@ -19,6 +19,7 @@ var tasks = entity[domain.Task]{
 		return []col{
 			{"id", t.ID},
 			{"project", t.Project},
+			{"project_id", t.ProjectID},
 			{"status", string(t.Status)},
 			{"kind", string(t.Kind)},
 			{"parent_id", t.ParentID},
@@ -49,6 +50,11 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.Attachments = nil
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		t.ProjectID, err = resolveProjectID(ctx, tx, t.Project, t.ProjectID)
+		if err != nil {
+			return err
+		}
 		if err := tasks.insert(ctx, tx, t); err != nil {
 			return err
 		}
@@ -96,6 +102,9 @@ func (s *Store) ListTasks(ctx context.Context, f store.TaskFilter) ([]domain.Tas
 	var c cond
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
+	}
+	if f.ProjectID != "" {
+		c.add("project_id = ?", f.ProjectID)
 	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))

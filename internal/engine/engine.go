@@ -194,6 +194,9 @@ func New(d Deps) (*Engine, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if err := d.Store.ReconcileProjects(context.Background(), configuredProjectIdentities(d.Config)); err != nil {
+		return nil, fmt.Errorf("engine: import project identities: %w", err)
+	}
 	if d.SchedulerTick == 0 {
 		d.SchedulerTick = 5 * time.Second
 	}

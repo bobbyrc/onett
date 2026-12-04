@@ -505,6 +505,59 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /projects/{name}/rename:
+    post:
+      operationId: renameProject
+      tags: [projects]
+      summary: Rename one project without changing its identity.
+      description: >-
+        Owner only. Rewrites the project key in the config file and preserves the SQLite project
+        ID and references. A direct YAML rename is reconciled as removal plus a new project ID.
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Renamed and reloaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  repo: {type: string}
+                  path: {type: string}
+                  archived: {type: boolean}
+                  version: {type: string}
+                  restart_required:
+                    type: array
+                    items: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /projects/{name}/pause:
     post:
       operationId: pauseProject
@@ -1726,7 +1779,11 @@ paths:
       operationId: createConversation
       tags: [conversations]
       summary: Start a conversation.
-      description: If `project` is set, it must name a configured project.
+      description: >-
+        `project` without `project_id` keeps legacy default-project behavior. Supplying `project_id`
+        binds the conversation to that immutable project identity. `first_message` is accepted only
+        with `project_id` and `idempotency_key`; the conversation and first queued message are stored
+        atomically, and a retry with the same key returns the existing rows.
       requestBody:
         required: true
         content:
@@ -1734,16 +1791,26 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateConversationRequest'
       responses:
-        '201':
-          description: The new conversation.
+        '200':
+          description: A first-send retry; returns the original conversation and message with created=false.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Conversation'
+                $ref: '#/components/schemas/CreateConversationResponse'
+        '201':
+          description: The new conversation, or the first scoped conversation and queued message.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Conversation'
+                  - $ref: '#/components/schemas/CreateConversationResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -3471,6 +3538,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         parent_id:
           type: string
         kind:
@@ -3572,6 +3642,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         role:
           type: string
         harness:
@@ -3751,6 +3824,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         task_id:
           type: string
         ref:
@@ -3788,6 +3864,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         source:
           type: string
           description: The observer that reported it.
@@ -3832,6 +3911,9 @@ components:
         project:
           type: string
           description: The project whose repository should get the issue.
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         run_id:
           type: string
         title:
@@ -3946,6 +4028,9 @@ components:
         project:
           type: string
           description: Default project for delegated work.
+        project_id:
+          type: string
+          description: Immutable SQLite project identity for fixed-scope project chat; absent on legacy conversations.
         session_id:
           type: string
         busy:
@@ -4115,6 +4200,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         title:
           type: string
         body:
@@ -4215,8 +4303,11 @@ components:
       allOf:
         - $ref: '#/components/schemas/Project'
         - type: object
-          required: [observe, deploy, paused, paused_by, counts]
+          required: [project_id, observe, deploy, paused, paused_by, counts]
           properties:
+            project_id:
+              type: string
+              description: Immutable SQLite identity used to create fixed-scope project chat.
             paused:
               type: boolean
               description: Effective pause state. True when paused_by is set, whether in onett.yaml or through the API.
@@ -4465,7 +4556,27 @@ components:
           type: string
         project:
           type: string
-          description: Must name a configured project when set.
+          description: Must name a configured project when set. Without project_id this is legacy default-project behavior.
+        project_id:
+          type: string
+          description: Immutable SQLite project identity. Required for fixed-scope project chat.
+        first_message:
+          type: string
+          description: First owner message, atomically queued with the new scoped conversation.
+        idempotency_key:
+          type: string
+          description: Required with first_message; retries with this project/key return the original rows.
+
+    CreateConversationResponse:
+      type: object
+      required: [conversation, message, created]
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        message:
+          $ref: '#/components/schemas/ChatMessage'
+        created:
+          type: boolean
 
     SendMessageRequest:
       type: object

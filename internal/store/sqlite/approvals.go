@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -31,6 +32,7 @@ var deployments = entity[domain.Deployment]{
 		return []col{
 			{"id", d.ID},
 			{"project", d.Project},
+			{"project_id", d.ProjectID},
 			{"state", string(d.State)},
 			{"started_at", nanos(d.StartedAt)},
 		}
@@ -87,7 +89,14 @@ func (s *Store) CreateDeployment(ctx context.Context, d domain.Deployment) (doma
 	if d.UpdatedAt.IsZero() {
 		d.UpdatedAt = now
 	}
-	if err := deployments.insert(ctx, s.db, d); err != nil {
+	if err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		d.ProjectID, err = resolveProjectID(ctx, tx, d.Project, d.ProjectID)
+		if err != nil {
+			return err
+		}
+		return deployments.insert(ctx, tx, d)
+	}); err != nil {
 		return domain.Deployment{}, fmt.Errorf("create deployment: %w", err)
 	}
 	return d, nil

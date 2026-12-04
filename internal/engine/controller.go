@@ -344,6 +344,10 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 		return fmt.Errorf("%w: %v", api.ErrInvalid, err)
 	}
 	e.cfgMu.Lock()
+	if err := e.d.Store.ReconcileProjects(ctx, configuredProjectIdentities(cfg)); err != nil {
+		e.cfgMu.Unlock()
+		return fmt.Errorf("reconcile project identities: %w", err)
+	}
 	e.cfg = cfg
 	e.cfgMu.Unlock()
 	e.resetPreflight()
@@ -469,6 +473,10 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	if cur.TaskID != "" {
 		return domain.ChatMessage{}, fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
 	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return domain.ChatMessage{}, err
+	}
 	var atts []domain.Attachment
 	if len(attachmentIDs) > 0 {
 		if e.d.Attachments == nil {
@@ -548,6 +556,83 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 		return domain.ChatMessage{}, err
 	}
 	return msg, nil
+}
+
+// StartStoredChatMessage starts the first turn from a message that the API has already stored
+// atomically with its conversation. Repeated calls cannot create another turn: a delivered
+// message is a no-op, and claiming the conversation's busy flag decides the first call.
+func (e *Engine) StartStoredChatMessage(ctx context.Context, conversationID, messageID string) error {
+	conv, err := e.d.Store.GetConversation(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return err
+	}
+	messages, err := e.d.Store.ListChatMessages(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	found := false
+	messageQueued := false
+	for _, m := range messages {
+		if m.ID != messageID {
+			continue
+		}
+		if m.ConversationID != conversationID || m.Role != "user" || m.Author != "" || m.Kind != "" {
+			return fmt.Errorf("%w: not an owner chat message", api.ErrInvalid)
+		}
+		if m.RunID != "" {
+			return nil
+		}
+		messageQueued = m.Queued
+		found = true
+		break
+	}
+	if !found {
+		return store.ErrNotFound
+	}
+	if !messageQueued {
+		if conv.Busy {
+			return nil // another call already claimed it for the active turn
+		}
+		alreadyDelivered := false
+		if _, err := e.d.Store.UpdateChatMessage(ctx, messageID, func(m *domain.ChatMessage) error {
+			if m.RunID != "" {
+				alreadyDelivered = true
+				return nil
+			}
+			m.Queued = true
+			return nil
+		}); err != nil {
+			return err
+		}
+		if alreadyDelivered {
+			return nil
+		}
+	}
+	won := false
+	conv, err = e.d.Store.UpdateConversation(ctx, conversationID, func(c *domain.Conversation) error {
+		if !c.Busy {
+			c.Busy, won = true, true
+		}
+		return nil
+	})
+	if err != nil || !won {
+		return err
+	}
+	queued, err := e.claimQueued(ctx, conv.ID)
+	if err != nil {
+		e.releaseConversation(ctx, conv.ID)
+		return err
+	}
+	texts, ids := chatTexts(queued)
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
+		e.restoreQueued(ctx, ids)
+		return err
+	}
+	return nil
 }
 
 // titleOf names a conversation from its first owner message, or its first attachment.
@@ -640,6 +725,12 @@ func messageTexts(msgs []domain.ChatMessage) (texts, ids []string) {
 // startTurn runs one orchestrator turn in the background with the given owner message texts
 // joined as its prompt. The conversation is already busy. On failure to start it clears the flag.
 func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids, images []string) error {
+	var err error
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		e.releaseConversation(ctx, conv.ID)
+		return err
+	}
 	prompt := strings.Join(texts, "\n\n")
 	// The reply outlives the request, so it does not use the request's context. It derives from
 	// Run's context instead, so shutdown cancels it.
@@ -666,6 +757,10 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	}
 	if cur.TaskID != "" {
 		return fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
+	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return err
 	}
 	if cur.Busy {
 		return nil
@@ -721,6 +816,10 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 	}
 	if cur.TaskID != "" {
 		return fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
+	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return err
 	}
 	if cur.Busy {
 		return fmt.Errorf("%w: A turn is running", api.ErrConflict)

@@ -147,6 +147,10 @@ func (e *Engine) takeOverChat(ctx context.Context, r domain.Run, log *slog.Logge
 		return false
 	}
 	conv := convs[i]
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return false
+	}
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
 	if err != nil {
 		return false
@@ -213,6 +217,12 @@ func (e *Engine) startReattached(ctx context.Context, r domain.Run, log *slog.Lo
 // resumeChat supervises a reattached orchestrator turn and finishes it, like the second half of
 // chatTurn followed by chatReply, and the goal's after-turn check when it was a goal turn.
 func (e *Engine) resumeChat(ctx context.Context, conv domain.Conversation, agent config.Agent, run domain.Run, sess harness.Session, ar *activeRun) {
+	if current, err := e.validateChatProject(ctx, conv); err != nil {
+		ar.reason.CompareAndSwap(nil, "project scope is no longer active")
+		sess.Cancel()
+	} else {
+		conv = current
+	}
 	res := e.superviseChat(ctx, conv, agent, run, sess, ar)
 	if !e.finishChat(ctx, conv, res, nil) {
 		return // shutting down again; the next start reattaches again

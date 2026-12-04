@@ -91,6 +91,10 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 		if p == nil {
 			p = &config.Project{Name: name}
 		}
+		projectID := ""
+		if identity, err := s.opts.Store.GetProjectIdentity(r.Context(), name); err == nil {
+			projectID = identity.ID
+		}
 		counts := make(map[string]int, len(projectCountStatuses))
 		for _, st := range projectCountStatuses {
 			counts[string(st)] = 0
@@ -102,7 +106,7 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 		return struct {
 			ProjectView
 			configSaved
-		}{ProjectView{Project: *p, Observe: observe, Deploy: p.Deploy, Counts: counts}, saved}
+		}{ProjectView{Project: *p, ProjectID: projectID, Observe: observe, Deploy: p.Deploy, Counts: counts}, saved}
 	})
 }
 
@@ -148,4 +152,79 @@ func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 		return config.ApplyChanges(current, changes)
 	}, func(saved configSaved, _ *config.Config) any { return saved })
+}
+
+// renameProject is the explicit operation that carries a database project identity across a
+// config-key rename. Direct YAML edits are reconciled as removal plus a new project identity.
+func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
+	oldName := chi.URLParam(r, "name")
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	newName := strings.TrimSpace(in.Name)
+	if !config.ProjectNamePattern.MatchString(newName) {
+		s.fail(w, invalidf("project name %q may use letters, digits, '.', '_' and '-'", newName))
+		return
+	}
+	cfg := s.opts.Controller.Config()
+	if cfg.Projects[oldName] == nil {
+		s.fail(w, fmt.Errorf("project %q: %w", oldName, store.ErrNotFound))
+		return
+	}
+	if oldName == newName {
+		identity, err := s.opts.Store.GetProjectIdentity(r.Context(), oldName)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, identity)
+		return
+	}
+	if cfg.Projects[newName] != nil {
+		s.fail(w, fmt.Errorf("%w: project %q already exists", ErrConflict, newName))
+		return
+	}
+	if _, err := s.opts.Store.GetProjectIdentity(r.Context(), oldName); err != nil {
+		s.fail(w, err)
+		return
+	}
+	var renamed domain.ProjectIdentity
+	s.saveConfigAsWithHooks(w, r, nil, func(current []byte) ([]byte, error) {
+		doc, err := config.DocumentTree(current)
+		if err != nil {
+			return nil, err
+		}
+		root, ok := doc.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("config root is not a mapping")
+		}
+		projects, ok := root["projects"].(map[string]any)
+		if !ok || projects[oldName] == nil {
+			return nil, fmt.Errorf("project %q: %w", oldName, store.ErrNotFound)
+		}
+		changes := []config.Change{
+			{Op: "set", Path: []string{"projects", newName}, Value: projects[oldName]},
+			{Op: "delete", Path: []string{"projects", oldName}},
+		}
+		if root["self_project"] == oldName {
+			changes = append(changes, config.Change{Op: "set", Path: []string{"self_project"}, Value: newName})
+		}
+		return config.ApplyChanges(current, changes)
+	}, func() error {
+		var err error
+		renamed, err = s.opts.Store.RenameProjectIdentity(r.Context(), oldName, newName)
+		return err
+	}, func() error {
+		_, err := s.opts.Store.RenameProjectIdentity(r.Context(), newName, oldName)
+		return err
+	}, func(saved configSaved, _ *config.Config) any {
+		return struct {
+			domain.ProjectIdentity
+			configSaved
+		}{renamed, saved}
+	})
 }

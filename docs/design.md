@@ -50,6 +50,37 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
 
 ## Principles
 
+### Fixed project scope for new project chat
+
+New project chat is bound to a database-issued immutable project ID as well as its conversation ID.
+The API returns `project_id` on scoped conversations, and the orchestrator receives a signed token
+whose claims bind those two IDs. The API checks the stored conversation and active project identity
+on every request. Project reads and delegated task or goal work must carry the same project ID;
+factory-wide, cross-project and unsupported actions fail closed with a direction to Factory chat.
+Factory chat and conversations created through the legacy `{title, project}` request retain their
+existing authority and default-project behavior.
+
+SQLite owns project IDs, archive state and the IDs attached to runtime project data. On startup and
+config reload, YAML is authoritative for the active project set and editable repository/path
+values, and reconciliation copies those values into SQLite. A matching active name retains its
+database identity, a removed name is archived, and a name that returns after archival gets a new
+identity. Repository and clone path are not rename signals. `POST /projects/{name}/rename` is the
+explicit operation that changes the YAML key and SQLite name while retaining the ID; a direct YAML
+rename is removal plus a new identity.
+
+Migrations 10–13 add the project identity table, durable first-send idempotency mapping, and
+immutable `project_id` references on tasks, goals, runs, deployments, signals and friction. The
+Signal and Friction unique keys include project ID so a project re-added under the same name cannot
+inherit old deduplication state. Startup/reload backfills an empty project ID only for records whose
+project name matches the active imported identity; nonempty historical references are not changed.
+Records that cannot be matched keep their original IDs and content but do not become visible to a
+scoped token.
+
+The migrations are additive and remain applied if the binary is rolled back. An older binary can
+continue reading legacy IDs and history, but it does not enforce fixed scope for new project
+conversations. Do not send a scoped conversation through an older binary; restore the fixed-scope
+version before using that conversation again.
+
 0. **The CEO model: full autonomy by default.** The owner acts like a CEO and the agents are
    employees. The owner states an idea; onett turns it into shipped, deployed software (goal,
    tasks, implementation, review, merge, deploy, health check) without further intervention. The

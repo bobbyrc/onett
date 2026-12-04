@@ -159,11 +159,14 @@ var crossOrigin = http.NewCrossOriginProtection()
 // session alive. agent is true when the request used the agent token (auth.AgentToken). token is
 // true for both tokens, so everything refused to a token is refused to the agent too.
 type principal struct {
-	token     bool
-	agent     bool
-	worker    bool
-	user      domain.User
-	sessionID string
+	token          bool
+	agent          bool
+	worker         bool
+	scoped         bool
+	projectID      string
+	conversationID string
+	user           domain.User
+	sessionID      string
 }
 
 type principalKey struct{}
@@ -203,6 +206,20 @@ func (s *server) principal(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withPrincipal(ctx, principal{token: true, agent: agent, worker: worker})))
 			return
 		}
+		if token := bearerValue(r); token != "" {
+			if projectID, conversationID, ok := auth.ParseProjectConversationToken(token, s.agentToken); ok {
+				var allowed auth.AgentAllowances
+				if cfg := s.opts.Controller.Config(); cfg != nil {
+					allowed = auth.AgentAllowances{ApproveMerges: cfg.Chat.AgentMayApproveMerges, Resume: cfg.Chat.AgentMayResume}
+				}
+				ctx = auth.WithAgent(ctx, allowed)
+				next.ServeHTTP(w, r.WithContext(withPrincipal(ctx, principal{
+					token: true, agent: true, scoped: true,
+					projectID: projectID, conversationID: conversationID,
+				})))
+				return
+			}
+		}
 		user, sid, err := s.sessionUser(r)
 		if err != nil {
 			if !errors.Is(err, errNoSession) {
@@ -222,6 +239,14 @@ func (s *server) principal(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r.WithContext(withPrincipal(ctx, principal{user: user, sessionID: sid})))
 	})
+}
+
+func bearerValue(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > len("Bearer ") && strings.EqualFold(h[:len("Bearer ")], "Bearer ") {
+		return h[len("Bearer "):]
+	}
+	return ""
 }
 
 // bearer reports whether the request carries a token, and whether it is the agent token or the

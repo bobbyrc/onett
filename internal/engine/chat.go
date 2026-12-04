@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/auth"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
@@ -130,6 +131,11 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	fail := func(err error) chatTurnResult {
 		return chatTurnResult{Reply: "I can't run: " + err.Error(), TurnError: true}
 	}
+	var err error
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return fail(err)
+	}
 	cfg := e.Config()
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
 	if err != nil {
@@ -172,7 +178,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	// The run row is bookkeeping for a reply that is already underway, so it is written even when
 	// shutdown has cancelled ctx; otherwise the reply would fail to start and leave no run.
 	run, err := e.d.Store.CreateRun(context.WithoutCancel(ctx), domain.Run{
-		Project: conv.Project, Role: chatAgentName, Harness: agent.Harness, Model: settings.Model,
+		Project: conv.Project, ProjectID: conv.ProjectID, Role: chatAgentName, Harness: agent.Harness, Model: settings.Model,
 		Effort: settings.Effort, PermissionMode: settings.PermissionMode,
 		Status: domain.RunStarting, Workdir: dir, GoalTurn: opts.goal, ConversationID: conv.ID,
 		StartedAt: now, LastOutputAt: now, DeadlineAt: &deadline,
@@ -203,7 +209,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	if _, ok := h.(harness.Reattacher); ok {
 		startCtx = context.WithoutCancel(runCtx)
 	}
-	prompt := text + factorySnapshot(cfg)
+	prompt := text + chatSnapshot(cfg, conv)
 	sess, err := h.Start(startCtx, harness.Spec{
 		RunID:           run.ID,
 		Workdir:         dir,
@@ -268,6 +274,9 @@ func (e *Engine) chatEnv(conv domain.Conversation, runID string) map[string]stri
 	}
 	for k, v := range e.d.OrchestratorEnv {
 		env[k] = v
+	}
+	if conv.ProjectID != "" {
+		env["ONETT_TOKEN"] = auth.ProjectConversationToken(env["ONETT_TOKEN"], conv.ProjectID, conv.ID)
 	}
 	env["ONETT_CONVERSATION_ID"] = conv.ID
 	env["ONETT_ROLE"] = "orchestrator"
@@ -374,6 +383,9 @@ func chatInstructions(conv domain.Conversation, base string) string {
 	if conv.Project != "" {
 		fmt.Fprintf(&b, "\n\nDefault project for this conversation: %s.", conv.Project)
 	}
+	if conv.ProjectID != "" {
+		fmt.Fprintf(&b, "\n\nThis is project-scoped chat for %s. Use Onett only for this project and this conversation. Keep all project reads, task or goal creation, and task or goal steering inside this project. Refuse Factory-wide or other-project requests here and direct the owner to Factory chat. Do not attempt to use another project by changing a project name or identifier.", conv.Project)
+	}
 	if conv.GoalID != "" {
 		b.WriteString(goalInstructions(conv.GoalID))
 	}
@@ -410,6 +422,33 @@ func factorySnapshot(cfg *config.Config) string {
 			who += "/" + a.Model
 		}
 		fmt.Fprintf(&b, "- **%s** (%s) — %s; handles: %s\n", name, who, a.Description, handledKinds(cfg, name))
+	}
+	return b.String()
+}
+
+// chatSnapshot gives a scoped conversation only its project's current context. Legacy and
+// Factory conversations retain the factory-wide snapshot.
+func chatSnapshot(cfg *config.Config, conv domain.Conversation) string {
+	if conv.ProjectID == "" {
+		return factorySnapshot(cfg)
+	}
+	p := cfg.Projects[conv.Project]
+	var b strings.Builder
+	b.WriteString("\n\n---\n## Project context\n\n")
+	fmt.Fprintf(&b, "This conversation is limited to project **%s**.\n", conv.Project)
+	if p == nil {
+		return b.String()
+	}
+	fmt.Fprintf(&b, "- Repository: %s\n- Local checkout: %s\n- Default branch: %s\n", p.Repo, p.Path, p.DefaultBranch)
+	if p.Instructions != "" {
+		b.WriteString("\nProject instructions:\n\n")
+		b.WriteString(p.Instructions)
+		b.WriteByte('\n')
+	}
+	if p.Paused {
+		b.WriteString("- Paused: yes (work follows the project's existing queue rules)\n")
+	} else {
+		b.WriteString("- Paused: no\n")
 	}
 	return b.String()
 }

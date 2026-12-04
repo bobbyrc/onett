@@ -20,18 +20,20 @@ var ErrConflict = errors.New("conflict")
 var ErrLastOwner = errors.New("the last owner cannot be removed or demoted")
 
 type TaskFilter struct {
-	Project  string
-	Statuses []domain.TaskStatus // empty = all
-	Kind     domain.TaskKind
-	ParentID string
-	GoalID   string
-	Limit    int // 0 = 200
+	Project   string
+	ProjectID string
+	Statuses  []domain.TaskStatus // empty = all
+	Kind      domain.TaskKind
+	ParentID  string
+	GoalID    string
+	Limit     int // 0 = 200
 }
 
 type GoalFilter struct {
-	Project  string
-	Statuses []domain.GoalStatus // empty = all
-	Limit    int                 // 0 = 200
+	Project   string
+	ProjectID string
+	Statuses  []domain.GoalStatus // empty = all
+	Limit     int                 // 0 = 200
 }
 
 // ConversationSummary is what the conversation list shows beyond the conversation itself.
@@ -45,6 +47,7 @@ type ConversationSummary struct {
 type RunFilter struct {
 	TaskID         string
 	Project        string
+	ProjectID      string
 	ConversationID string
 	SessionID      string
 	Statuses       []domain.RunStatus
@@ -67,6 +70,17 @@ type EventFilter struct {
 // an error from fn aborts the update.
 type Store interface {
 	Close() error
+
+	// Project identities are imported from the active config by name. Missing names are
+	// archived; an archived name that later returns gets a new identity. Only RenameProjectIdentity
+	// preserves an identity across a name change.
+	ReconcileProjects(ctx context.Context, projects []domain.ProjectIdentity) error
+	GetProjectIdentity(ctx context.Context, name string) (domain.ProjectIdentity, error)
+	GetProjectIdentityByID(ctx context.Context, id string) (domain.ProjectIdentity, error)
+	RenameProjectIdentity(ctx context.Context, oldName, newName string) (domain.ProjectIdentity, error)
+	// CreateConversationWithFirstMessage creates a project conversation and its accepted first
+	// message atomically. Reusing key returns the original pair with created=false.
+	CreateConversationWithFirstMessage(ctx context.Context, c domain.Conversation, m domain.ChatMessage, key string) (domain.Conversation, domain.ChatMessage, bool, error)
 
 	CreateTask(ctx context.Context, t domain.Task) (domain.Task, error)
 	GetTask(ctx context.Context, id string) (domain.Task, error)

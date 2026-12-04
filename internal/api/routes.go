@@ -70,6 +70,7 @@ func (s *server) apiRoutes(r chi.Router) {
 	s.administer(r, http.MethodDelete, "/projects/inspect/{name}", s.discardInspect)
 	s.administer(r, http.MethodGet, "/github/repos", s.listGithubRepos)
 	s.administer(r, http.MethodDelete, "/projects/{name}", s.deleteProject)
+	s.administer(r, http.MethodPost, "/projects/{name}/rename", s.renameProject)
 	s.administer(r, http.MethodGet, "/config/file", s.getConfigFile)
 	s.administer(r, http.MethodPut, "/config/file", s.putConfigFile)
 	s.administer(r, http.MethodGet, "/config/document", s.getConfigDocument)

@@ -100,9 +100,10 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /control` | | `{"paused":bool,"pause":PauseView\|null}` |
 | `POST /control/pause` | | `{"paused":bool,"pause":PauseView\|null}` |
 | `POST /control/resume` | | `{"paused":false,"pause":null}`; clears the reason |
-| `GET /projects` | | `[]ProjectView` |
+| `GET /projects` | | `[]ProjectView`, including each project's immutable `project_id` for creating fixed-scope chat |
 | `POST /projects` | `{"repo","name"?,"branch"?,"policy"?,"instructions"?,"setup"?,"checks"?}`; `setup` and `checks` are lists of `{"name","run"}` | `ProjectView` plus `ConfigSaved` fields (owner); same insertion as `onett project add`, comments kept. `repo` must have been checked first (`POST /projects/inspect`): 409 otherwise, with `check the repository first: POST /projects/inspect`. `name` defaults to the repository's name and `branch` to the checked default branch. `policy` defaults to `supervised` when it is left out; an existing config block that sets no policy keeps `default`, the loader's default, and is not rewritten. `path` is an unknown field (400). No copy is made here; 409 name taken, or a copy already sits at `<data_dir>/repos/<name>` for a different name; 422 `problems` |
 | `DELETE /projects/{name}` | `?force=true` | `ConfigSaved` (owner); removes the block from `onett.yaml` and reloads; 409 while the project has queued or running tasks (unless `force`); 404 unknown; deletes no files |
+| `POST /projects/{name}/rename` | `{"name":"new-name"}` | `{id,name,repo,path,archived,version,restart_required}` (owner); rewrites the YAML project key and preserves its SQLite ID. Direct edits to the YAML key are treated as removal plus a new identity |
 | `GET /github/repos` | | `{"gh":GhStatus,"repos":[]GitHubRepo}` (owner session only). The 100 repositories most recently pushed to, as the GitHub CLI (`gh`) on this machine lists them for its signed-in account. `gh` not signed in is a 200 with `gh.signed_in` false, `gh.fix` `"gh auth login"` and no repositories. A list that failed is a 200 with `gh.error` set. `project` names the configured project that uses the repository, or is null |
 | `POST /projects/inspect` | `{"repo":"…"}`: `owner/name`, a GitHub link or an absolute path | NDJSON stream of one check (owner session only; see below). Before the stream starts: 400 for an empty or unreadable repository text, 409 when a project already has the derived name or works on that repository, 409 `already being checked` when another check of the same name is running, 501 when adding projects is not set up |
 | `DELETE /projects/inspect/{name}` | | 204 (owner session only): discards the copy an unsaved check made under that name. 404 when there is no such copy; 409 while a project uses the name |
@@ -147,7 +148,9 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /config` | | `Config` with secrets replaced by `"***"`: every `env` value (projects and harnesses), every deploy, observer, notifier or channel option whose key contains `token`, `secret`, `password` or `key`, the ntfy `topic`, every value of six characters or more substituted for a `${NAME}` reference, and credentials written as literals in the commands and URLs of harnesses, loops, notifiers, channels and a project's deploy, observers, setup, checks and intake. The last is best effort: it finds the user and password of a URL, the value after a name that contains one of those four words, `Authorization` and bearer values, a `-u user:password` pair, and tokens with a well-known prefix such as `ghp_`. Agent `args` and prose (instructions, prompts, descriptions) are not scanned for literals |
 | `POST /config/reload` | | 204 |
 | `GET /conversations` | | `[]ConversationListItem`: each `Conversation` plus `last_turn` (`{run_id,status,rate_limited}`, the run of its newest message that has one, absent before any turn; `rate_limited` is true when the run's error starts `rate limited:`) and `queued` (the number of owner messages held until the agent's current run finishes) |
-| `POST /conversations` | `{"title":"…","project":"…"}` | `Conversation` (201) |
+| `POST /conversations` | `{"title":"…","project":"…"}` | `Conversation` (201); legacy request, where `project` remains a default for delegated work and does not fix the conversation's scope |
+| `POST /conversations` | `{"title":"…","project":"…","project_id":"…"}` | `Conversation` (201), with immutable `project_id` bound to the selected project identity |
+| `POST /conversations` | `{"title":"…","project":"…","project_id":"…","first_message":"…","idempotency_key":"…"}` | `{"conversation":Conversation,"message":ChatMessage,"created":true}` (201); atomically creates the scoped conversation and queues its first message. Retrying the same project/key returns the same rows (200, `created:false`). `first_message` requires `project_id` and `idempotency_key` |
 | `GET /conversations/{id}` | | 404 for a task agent's conversation (use `/tasks/{id}/conversation`). `{"conversation":Conversation,"messages":[]ChatMessage}` |
 | `POST /conversations/{id}/attachments` | multipart, one file in the field `file` | `{id,name,mime,size}` (201). Type is sniffed from the bytes; over `chat.attachments.max_size` is 413. 404 for a task agent's conversation. A signed-in person only (the API token gets 403) |
 | `GET /conversations/{id}/attachments/{aid}` | | The file. Images and PDFs inline, anything else as a download, always `nosniff`. 404 for another conversation's attachment or an expired one. A signed-in person only |
@@ -171,6 +174,15 @@ the harness hit its rate limit. Clients show it as a note about the turn rather 
 prose; the Telegram and Discord channels forward it as before. When a rate limit caused it,
 `hold_until` (RFC 3339) is when the hold lifts and a new turn can start; `POST
 /conversations/{id}/retry` then starts one.
+
+Project chat sends a server-issued token bound to both the conversation ID and the immutable
+SQLite project ID. With that token, `GET /conversations` lists only the bound conversation, and
+project task/goal/run/deployment/signal/friction reads and task/goal creation or steering are
+checked against the same project ID, including parent, waiting-on and goal references. Unsupported
+factory-wide or cross-project requests return 403 and direct the agent to Factory chat. The scoped
+token cannot create another chat, change configuration, inspect approvals, events, triggers or
+other projects. The normal agent token and Factory chat retain their existing permissions. Old
+conversations keep their IDs and content and continue to use the old token rules.
 
 Which role may call each route: every `GET` needs `viewer` or better (the token included). Every
 `POST` that acts on work (tasks, approvals, pause, loops, chat, `config/reload`, projects) needs
