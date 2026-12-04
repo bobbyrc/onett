@@ -511,6 +511,57 @@ the Projects page in the web UI. That takes effect at once and survives restarts
 nothing new starts. The `deploy_watch` and `prod_watch` loops keep running while paused, so a release
 in flight is still checked and rolled back.
 
+## Running roles on Codex
+
+Install the Codex CLI on the machine that runs onett, put `codex` on that user's PATH, and run
+`codex login` as that user. In `onett.yaml`, add a named harness under `harnesses:` and set
+`agents.<role>.harness` to its name. The same setting works for any worker role and for
+`chief-of-staff`, the role you chat with.
+
+```yaml
+harnesses:
+  codex-chat:
+    type: codex
+    codex:
+      app_server: true
+agents:
+  chief-of-staff:
+    harness: codex-chat
+    prompt: builtin:chief-of-staff
+    model: gpt-6.2-sol
+    effort: medium
+  senior-engineer:
+    harness: codex-chat
+    prompt: builtin:senior-engineer
+    model: gpt-6.2-sol
+    effort: high
+```
+
+Merge these entries into the existing sections. A top-level role entry replaces the built-in
+entry, so keep the prompt and any settings you still need. Use a Codex model ID and an effort
+that model supports. Onett offers `minimal`, `low`, `medium`, `high` and `xhigh`. Omit either
+setting to use the harness default. After defining the harness, you can make the same role
+change as an owner on the web UI's **Agents** page. Click **Edit** on the role and pick the
+harness, model and effort there.
+
+Run `./onett doctor` after editing. It runs `codex --version` and prints an `ok` line with the
+version when it can run the CLI. A missing CLI is a failure for a harness used by a role and a
+warning otherwise. With `app_server: true`, a second line shows whether onett has verified that
+version for app-server. Doctor checks the version and leaves sign-in to `codex login`.
+
+With a verified version, app-server lets a chat reuse one Codex process across turns, accept
+steering messages during a turn, and report live context usage and structured tool denials.
+The process can stay alive across an onett restart so the daemon can reattach. Onett uses one
+`codex exec` process per turn when the flag is off (the default) or the installed version is
+unverified. Doctor warns about an unverified version and the run log records the fallback.
+Onett also falls back if it cannot read the version or apply the configured `isolate` settings
+to app-server.
+
+Onett enables network access in Codex's chat sandbox so the onett CLI can reach the daemon
+over loopback. That setting enables network access generally. PDF attachments are passed as
+file paths in the prompt for the agent to open. Codex reports tokens, and onett can estimate the
+run's cost from `harnesses.<name>.price`, in USD per million tokens.
+
 ## 14. Run toolchains under Codex's sandbox
 
 Codex is the agent behind the `senior-engineer` and `platform-engineer` roles. Its default `workspace-write`
