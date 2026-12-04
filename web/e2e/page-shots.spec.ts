@@ -184,6 +184,7 @@ const SCENES: Scene[] = [
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
   { route: `/tasks/${d.IDS.cancelledTask}`, variant: 'default', name: 'task_detail_cancelled' },
   { route: `/tasks/${d.IDS.lastAttemptTask}`, variant: 'default', name: 'task_detail_last_attempt' },
+  { route: `/tasks/${d.IDS.waitingTask}`, variant: 'default', name: 'task_detail_waiting' },
   { route: `/runs/${d.IDS.chatRun}`, variant: 'default' },
   { route: `/chat/${d.IDS.goalChat}`, variant: 'default' },
   { route: `/goals/${d.IDS.doneGoal}`, variant: 'default' },

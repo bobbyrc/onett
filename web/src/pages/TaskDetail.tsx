@@ -26,6 +26,27 @@ import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
 import './TaskDetail.css';
 
+/** One task this one waits for: its title and status, an id chip while it loads, "a deleted task" on a 404. */
+function WaitingFor({ id }: { id: string }) {
+  const dep = useTask(id);
+  const gone = dep.isError && isNotFound(dep.error);
+  return (
+    <p className="muted">
+      Waiting for{' '}
+      {dep.data ? (
+        <>
+          <Link to={`/tasks/${id}`}>{dep.data.task.title}</Link> <StatusPill status={dep.data.task.status} />
+        </>
+      ) : gone ? (
+        'a deleted task'
+      ) : (
+        <IdChip id={id} />
+      )}{' '}
+      to merge.
+    </p>
+  );
+}
+
 const TERMINAL_NO_CANCEL = ['done', 'failed', 'cancelled'];
 const RETRYABLE = ['blocked', 'failed', 'cancelled'];
 
@@ -79,18 +100,9 @@ export function TaskDetail() {
         {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
       </p>
       <TaskLine status={task.status} hasPR={Boolean(task.pr_number)} approvalCount={approvals.length} />
-      {task.status === 'queued' && task.waiting_on?.length ? (
-        <p className="muted">
-          Waiting for{' '}
-          {task.waiting_on.map((id, i) => (
-            <span key={id}>
-              {i > 0 ? ', ' : ''}
-              <Link to={`/tasks/${id}`}>{id}</Link>
-            </span>
-          ))}{' '}
-          to merge.
-        </p>
-      ) : null}
+      {task.status === 'queued' && task.waiting_on?.length
+        ? task.waiting_on.map((depId) => <WaitingFor key={depId} id={depId} />)
+        : null}
 
       <div className="task-body">
         <div className="task-main">
