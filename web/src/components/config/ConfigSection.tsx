@@ -19,6 +19,7 @@ import { cx } from '../../lib/format';
 import { showHarnessField } from '../../lib/harnessSections';
 import { AnyInput, ScalarInput, isScalarType } from './ConfigFieldInput';
 import { EntryTest } from './EntryTest';
+import { HelpText } from './HelpText';
 import { SecretPicker } from './SecretPicker';
 import { useAgents } from '../../queries';
 
@@ -150,7 +151,7 @@ function BlockHead({
   return (
     <>
       <h3 className="config-section-title">{label}</h3>
-      {node.help ? <p className="config-field-help">{node.help}</p> : null}
+      {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
       <Issues messages={issuesAt(ctx, path)} />
     </>
   );
@@ -237,7 +238,7 @@ function FieldRow({
         )}
         <span className="config-field-path mono">{dotted(path)}</span>
       </div>
-      {node.help ? <p className="config-field-help">{node.help}</p> : null}
+      {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
       <div className="config-field-input">
         {node.secret_env && node.type === 'string' ? (
           <SecretPicker
@@ -318,7 +319,7 @@ function AnyEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
         </label>
         <span className="config-field-path mono">{dotted(path)}</span>
       </div>
-      {node.help ? <p className="config-field-help">{node.help}</p> : null}
+      {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
       <AnyInput
         id={id}
         value={value}
