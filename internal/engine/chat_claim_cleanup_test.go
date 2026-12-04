@@ -26,17 +26,20 @@ func (s *cancelChatClaimStore) ListChatMessages(ctx context.Context, id string) 
 }
 
 func TestCancelledFirstSendClaimReleasesConversation(t *testing.T) {
-	r := rtNewEngine(t, rtOpts{projects: []string{"alpha"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	r := rtNewEngine(t, rtOpts{
+		projects: []string{"alpha"},
+		wrapStore: func(s store.Store) store.Store {
+			return &cancelChatClaimStore{Store: s, cancel: cancel}
+		},
+	})
 	conv, err := r.st.CreateConversation(context.Background(), domain.Conversation{Project: "alpha"})
 	require.NoError(t, err)
 	message, err := r.st.AppendChatMessage(context.Background(), domain.ChatMessage{
 		ConversationID: conv.ID, Role: "user", Text: "start", Queued: true,
 	})
 	require.NoError(t, err)
-	r.e.d.Store = &cancelChatClaimStore{Store: r.st, cancel: cancel}
-
 	require.Error(t, r.e.StartStoredChatMessage(ctx, conv.ID, message.ID))
 	stored, err := r.st.GetConversation(context.Background(), conv.ID)
 	require.NoError(t, err)
@@ -48,17 +51,20 @@ func TestCancelledFirstSendClaimReleasesConversation(t *testing.T) {
 }
 
 func TestCancelledFlushClaimReleasesConversation(t *testing.T) {
-	r := rtNewEngine(t, rtOpts{projects: []string{"alpha"}})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	r := rtNewEngine(t, rtOpts{
+		projects: []string{"alpha"},
+		wrapStore: func(s store.Store) store.Store {
+			return &cancelChatClaimStore{Store: s, cancel: cancel}
+		},
+	})
 	conv, err := r.st.CreateConversation(context.Background(), domain.Conversation{Project: "alpha"})
 	require.NoError(t, err)
 	_, err = r.st.AppendChatMessage(context.Background(), domain.ChatMessage{
 		ConversationID: conv.ID, Role: "user", Text: "queued", Queued: true,
 	})
 	require.NoError(t, err)
-	r.e.d.Store = &cancelChatClaimStore{Store: r.st, cancel: cancel}
-
 	require.Error(t, r.e.FlushChat(ctx, conv.ID))
 	stored, err := r.st.GetConversation(context.Background(), conv.ID)
 	require.NoError(t, err)
