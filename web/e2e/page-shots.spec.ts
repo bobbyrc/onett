@@ -127,6 +127,7 @@ const SCREENSHOT_SVG =
   '<rect x="24" y="232" width="400" height="40" rx="6"/></g></svg>';
 
 async function install(page: Page, variant: Variant) {
+  const mockUsers: { username: string; role: string; created_at: string; updated_at: string }[] = [...d.users];
   await mockBackend(page);
   // The stream stays "reconnecting…" until a chat or run watch is confirmed, so answer subscribes.
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
@@ -139,6 +140,12 @@ async function install(page: Page, variant: Variant) {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
+    if (req.method() === 'POST' && path === '/users') {
+      const body = req.postDataJSON() as { username: string; role: string };
+      const user = { username: body.username, role: body.role, created_at: d.FROZEN, updated_at: d.FROZEN };
+      mockUsers.push(user);
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(user) });
+    }
     if (req.method() !== 'GET') return route.fallback();
     if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
     if (variant === 'deploysLoading' && path === '/deployments') return new Promise<void>(() => {});
@@ -148,7 +155,7 @@ async function install(page: Page, variant: Variant) {
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
       return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SCREENSHOT_SVG });
     }
-    const body = respond(path, variant, url.searchParams);
+    const body = path === '/users' ? mockUsers : respond(path, variant, url.searchParams);
     if (body === undefined) return route.fallback();
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -188,6 +195,7 @@ const SCENES: Scene[] = [
   { route: '/deploys', variant: 'deploysError', name: 'deploys_error' },
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
+  { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
@@ -273,7 +281,24 @@ for (const vp of VIEWPORTS) {
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).first().click();
-            await page.getByRole('dialog').waitFor();
+            if (scene.name === 'users_add') {
+              await page.locator('form.users-add').waitFor();
+              const role = page.locator('form.users-add select');
+              await expect(role).toHaveValue('operator');
+              await expect(role.locator('option').first()).toHaveAttribute('value', 'viewer');
+              await expect(role.locator('option').first()).toHaveText('Viewer');
+              await expect(role.locator('option').nth(1)).toHaveAttribute('value', 'operator');
+              await expect(role.locator('option').nth(1)).toHaveText('Operator');
+              await expect(role.locator('option').nth(2)).toHaveAttribute('value', 'owner');
+              await expect(role.locator('option').nth(2)).toHaveText('Owner');
+              await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Operator — also approves merges, retries and cancels tasks, chats');
+              await role.selectOption('viewer');
+              await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Viewer — reads operational data and can change their own password');
+              await role.selectOption('operator');
+              await expect(page.locator('form.users-add input[name="password"]')).toHaveAttribute('type', 'password');
+              await expect(page.getByText('At least 12 characters.')).toBeVisible();
+            }
+            else await page.getByRole('dialog').waitFor();
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();
@@ -319,6 +344,14 @@ for (const vp of VIEWPORTS) {
             png = next;
           }
           writeFileSync(`${OUT}/${fileName(scene)}-${vp.name}-${scheme}.png`, png);
+          if (scene.name === 'users_add') {
+            await page.getByLabel('Username').fill('new-viewer');
+            await page.locator('form.users-add select').selectOption('viewer');
+            await page.getByLabel('Password').fill('twelve chars!');
+            await page.getByRole('button', { name: 'Create user' }).click();
+            await expect(page.getByText('new-viewer', { exact: true })).toBeVisible();
+            await expect(page.getByLabel('Role for new-viewer')).toHaveValue('viewer');
+          }
         });
       }
     });
