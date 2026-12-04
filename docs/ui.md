@@ -585,7 +585,7 @@ give up their letter-spacing so all seven fit. Passed stations show the done lam
 its tone (running blinks); a stop is red and its label reads Blocked, Failed or Cancelled; skipped
 stations are hollow; stations not yet reached are dim. From 960px the page has two columns: the
 main column, and a 300px spec sheet that stays in view. The sheet lists risk with its reasons,
-pull request and branch, attempts, project, kind, role, source, parent, created, updated and ID.
+pull request and branch, attempts (a task still in flight on its final try reads "3 of 3 · last attempt"), project, kind, role, source, parent, created, updated and ID.
 Under 960px it is one column, with the sheet directly after "Needs you". The main column, top to
 bottom: Needs you (only when something waits: a callout titled "Blocked 8h ago" with the reason
 and, under it, the underlying error in monospace clamped to three lines with Show full error / Hide
@@ -593,8 +593,10 @@ error, then Retry and Cancel; a note that the project is paused; and pending app
 decide controls. A viewer sees "Waiting on an operator" and a line saying only an operator can
 retry or cancel, with no buttons); Stopped (a cancelled or failed task: a muted "Cancelled" callout
 with the cancel reason, or a "Failed" callout with the newest run error; "No reason was recorded."
-when there is none); Summary and Body
-(Markdown, when present); Runs (# is the attempt number in start order, then status, harness ·
+when there is none); Summary; Attempt notes (N) (when onett appended any: lines that read exactly
+`## Attempt N: why` or `## Note from the owner` / `orchestrator` are split out of the body, one
+disclosure each, newest first with the newest open, such as "Attempt 2 · reviewer requested
+changes", and the content renders as Markdown); Body (the text before the first note, when present); Runs (# is the attempt number in start order, then status, harness ·
 model, started, duration, cost and link; a task that is not queued and has no runs says "No agent ran this task."); Subtasks (when there are any); Decided approvals (one
 compact row each: decision, title, time and note).
 An ID the server does not know (deleted, or a wrong link) shows "Task not found", one line saying

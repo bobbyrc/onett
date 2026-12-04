@@ -49,6 +49,7 @@ export const IDS = {
   triggerChat: ulid(26),
   gaveUpTask: ulid(31),
   cancelledTask: ulid(32),
+  lastAttemptTask: ulid(33),
   taskChat: ulid(13),
   goalRun: ulid(303),
 };
@@ -188,6 +189,34 @@ export const cancelledTask: Task = task(32, {
   status: 'cancelled',
   blocked_reason: 'cancelled: it waited for task 01JC0317Q2M8V4XK6R9T3WZ5B, which is blocked and will not merge',
   updated_at: ago(5 * 60),
+});
+
+// A running task on its last try, with the notes onett appended after the spec.
+export const lastAttemptTask: Task = task(33, {
+  id: IDS.lastAttemptTask,
+  kind: 'bugfix',
+  title: 'Keep the shepherd from re-queuing a merge it gave up on',
+  status: 'running',
+  attempts: 3,
+  max_attempts: 3,
+  body: [
+    'The shepherd re-queues a task whose merge it already gave up on. Park the task instead and say why.',
+    '',
+    '## Attempt 1: CI failed: go-test',
+    'Failed checks: go-test.',
+    '',
+    '```',
+    '--- FAIL: TestShepherdGivesUp (0.02s)',
+    '    loop_shepherd_test.go:214: status = "queued", want "blocked"',
+    'FAIL\tgithub.com/bobbyrc/onett/internal/engine\t4.381s',
+    '```',
+    '',
+    '## Attempt 2: reviewer requested changes',
+    '1. The give-up path does not clear `waiting_on`, so the task can start again.',
+    '2. The new test sleeps for a second; use the fake clock.',
+  ].join('\n'),
+  created_at: ago(240),
+  updated_at: ago(4),
 });
 
 export const runs: Run[] = [

@@ -63,7 +63,7 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
       if (!a) return variant === 'emptyTasks' ? [] : byStatus(d.tasks);
       if (b === 'conversation') return d.taskConversation;
       return {
-        task: [...d.tasks, d.gaveUpTask, d.cancelledTask].find((t) => t.id === a) ?? d.tasks[0],
+        task: [...d.tasks, d.gaveUpTask, d.cancelledTask, d.lastAttemptTask].find((t) => t.id === a) ?? d.tasks[0],
         runs: d.runs.filter((r) => r.task_id === a),
         approvals: d.approvals.filter((x) => x.task_id === a),
         children: a === d.IDS.task ? d.tasks.slice(6, 8) : [],
@@ -183,6 +183,7 @@ const SCENES: Scene[] = [
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
   { route: `/tasks/${d.IDS.cancelledTask}`, variant: 'default', name: 'task_detail_cancelled' },
+  { route: `/tasks/${d.IDS.lastAttemptTask}`, variant: 'default', name: 'task_detail_last_attempt' },
   { route: `/runs/${d.IDS.chatRun}`, variant: 'default' },
   { route: `/chat/${d.IDS.goalChat}`, variant: 'default' },
   { route: `/goals/${d.IDS.doneGoal}`, variant: 'default' },
