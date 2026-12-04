@@ -141,6 +141,9 @@ func (f *fixture) sendApproval() {
 	f.requestSent = true
 	f.appendTranscript(requestRaw)
 	f.sendRaw(requestRaw)
+	if err := f.writeSummary(); err != nil {
+		f.transcriptErr = err
+	}
 }
 
 func (f *fixture) recordResponse(line []byte) error {
@@ -155,6 +158,9 @@ func (f *fixture) recordResponse(line []byte) error {
 	}
 	f.replyCount++
 	f.appendTranscript(line)
+	if err := f.writeSummary(); err != nil {
+		return err
+	}
 	now, err := f.currentTime()
 	if err != nil {
 		return err
@@ -173,6 +179,9 @@ func (f *fixture) recordResponse(line []byte) error {
 			return fmt.Errorf("close accepted marker: %w", err)
 		}
 		f.markerMade = true
+	}
+	if err := f.writeSummary(); err != nil {
+		return err
 	}
 	if f.replyCount == 1 {
 		f.completeTurn(accepted)
@@ -256,5 +265,22 @@ func writeJSON(path string, value any) error {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".summary-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
 }

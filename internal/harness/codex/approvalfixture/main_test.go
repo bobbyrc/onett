@@ -4,10 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestApprovalFixtureScenarios(t *testing.T) {
@@ -154,6 +157,74 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestApprovalFixturePublishesLiveSummary(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestApprovalFixtureLiveSummaryHelper$")
+	cmd.Env = append(os.Environ(), "APPROVAL_FIXTURE_HELPER=1", fixtureDirEnv+"="+dir)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	_, _ = fmt.Fprintln(stdin, `{"id":1,"method":"thread/start"}`)
+	_, _ = fmt.Fprintln(stdin, `{"id":2,"method":"turn/start"}`)
+	waitForReplyCount(t, dir, 0)
+	_, _ = fmt.Fprintln(stdin, `{"id":0,"result":{"decision":"accept"}}`)
+	waitForReplyCount(t, dir, 1)
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	cmd.Process = nil
+	var summary struct {
+		ReplyCount int  `json:"reply_count"`
+		Marker     bool `json:"marker_created"`
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.ReplyCount != 1 || !summary.Marker {
+		t.Fatalf("live summary = %+v, want one reply and marker", summary)
+	}
+}
+
+func TestApprovalFixtureLiveSummaryHelper(t *testing.T) {
+	if os.Getenv("APPROVAL_FIXTURE_HELPER") != "1" {
+		return
+	}
+	os.Exit(run([]string{"app-server"}, os.Stdin, os.Stdout))
+}
+
+func waitForReplyCount(t *testing.T, dir string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(filepath.Join(dir, "summary.json"))
+		if err == nil {
+			var summary struct {
+				ReplyCount int `json:"reply_count"`
+			}
+			if json.Unmarshal(data, &summary) == nil && summary.ReplyCount == want {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("summary.json did not reach reply_count %d", want)
 }
 
 func TestApprovalFixtureRejectsSecondTurn(t *testing.T) {
