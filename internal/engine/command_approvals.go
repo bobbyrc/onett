@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -28,6 +29,8 @@ type commandReplyBinding struct {
 	revoked bool
 }
 
+type commandRegistration struct{ revoked bool }
+
 func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
 	return e.decideCommandApproval(ctx, id, decision, actor)
 }
@@ -35,8 +38,8 @@ func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor 
 var commandReplies = struct {
 	sync.Mutex
 	m           map[*Engine]map[string]*commandReplyBinding
-	registering map[*Engine]map[string]bool
-}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]bool)}
+	registering map[*Engine]map[string]*commandRegistration
+}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
 
 var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|[\s'"` + "`" + `])(?:-u|--user)(?:\s*=\s*|\s+|[^\s])(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s]*:[^\s]+))`)
 
@@ -48,8 +51,8 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	}
 	command, cwd := a.Command, a.CWD
 	for _, text := range []string{a.Title, command, cwd, a.Reason} {
-		if commandCredentialPattern.MatchString(text) {
-			return domain.Approval{}, fmt.Errorf("%w: command approval contains credential-like text", api.ErrInvalid)
+		if commandCredentialPattern.MatchString(text) || (text == command && strings.ContainsAny(text, "'\"`")) {
+			return domain.Approval{}, fmt.Errorf("%w: command approval contains credential-like or ambiguous text", api.ErrInvalid)
 		}
 	}
 	a.Title = redactSecrets(a.Title, secretEnv)
@@ -79,9 +82,10 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	}
 	commandReplies.Lock()
 	if commandReplies.registering[e] == nil {
-		commandReplies.registering[e] = make(map[string]bool)
+		commandReplies.registering[e] = make(map[string]*commandRegistration)
 	}
-	commandReplies.registering[e][a.ID] = true
+	registration := &commandRegistration{}
+	commandReplies.registering[e][a.ID] = registration
 	commandReplies.Unlock()
 	defer func() {
 		commandReplies.Lock()
@@ -99,6 +103,11 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, err
 	}
 	commandReplies.Lock()
+	if registration.revoked {
+		commandReplies.Unlock()
+		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
+		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
+	}
 	if commandReplies.m[e] == nil {
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
@@ -232,14 +241,11 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		if a.Kind != "command" || a.ExpiresAt == nil || e.d.Now().Before(*a.ExpiresAt) {
 			continue
 		}
-		b := commandReply(e, a.ID)
+		b, registering := commandReplyState(e, a.ID)
 		// A pending row may be visible after insertion but before registration publishes
 		// its process-local capability. It is not eligible for expiry until that binding
 		// exists; startup recovery handles rows left without one after a crash.
 		if b == nil {
-			commandReplies.Lock()
-			registering := commandReplies.registering[e][a.ID]
-			commandReplies.Unlock()
 			if registering {
 				continue
 			}
@@ -296,7 +302,12 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain.ApprovalStatus) error {
 	// Revoke the process-local capability before touching storage. A failed update must not
 	// leave a live reply handle that can be used after the integration has invalidated it.
-	b := commandReply(e, id)
+	commandReplies.Lock()
+	if registration := commandReplies.registering[e][id]; registration != nil {
+		registration.revoked = true
+	}
+	b := commandReplies.m[e][id]
+	commandReplies.Unlock()
 	if b != nil {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -327,6 +338,12 @@ func commandReply(e *Engine, id string) *commandReplyBinding {
 	commandReplies.Lock()
 	defer commandReplies.Unlock()
 	return commandReplies.m[e][id]
+}
+
+func commandReplyState(e *Engine, id string) (*commandReplyBinding, bool) {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	return commandReplies.m[e][id], commandReplies.registering[e][id] != nil
 }
 
 func deleteCommandReply(e *Engine, id string) {

@@ -93,6 +93,8 @@ func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
 		"curl -uadmin:s3cretpass https://example.test",
 		`curl '-u'admin:s3cretpass https://example.test`,
 		`curl "--user"'=admin:s3cretpass' https://example.test`,
+		`curl '-'uadmin:s3cretpass https://example.test`,
+		`curl --'-user'=admin:s3cretpass https://example.test`,
 		"curl --user=admin:s3cretpass https://example.test",
 		`curl --user "admin:s3cret pass" https://example.test`,
 		"curl -H 'Authorization: Basic YWRtaW46c2VjcmV0' https://example.test",
@@ -105,10 +107,54 @@ func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
 	}
 }
 
+func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalInsertGate{Store: env.st, inserted: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.inserted
+	canceled, cancel := context.WithCancel(env.ctx)
+	cancel()
+	if err := env.e.InvalidateCommandApproval(canceled, "inflight-command"); err == nil {
+		t.Fatal("invalidation with canceled context unexpectedly succeeded")
+	}
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want conflict", err)
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, "inflight-command", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after invalidation = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls = %d, want zero", reply.calls.Load())
+	}
+}
+
 type commandApprovalInsertGate struct {
 	store.Store
 	inserted chan struct{}
 	release  chan struct{}
+}
+
+type commandApprovalListGate struct {
+	store.Store
+	listed  chan struct{}
+	release chan struct{}
+}
+
+func (s *commandApprovalListGate) ListApprovals(ctx context.Context, status domain.ApprovalStatus) ([]domain.Approval, error) {
+	rows, err := s.Store.ListApprovals(ctx, status)
+	if err == nil {
+		close(s.listed)
+		<-s.release
+	}
+	return rows, err
 }
 
 func (s *commandApprovalInsertGate) CreateApproval(ctx context.Context, a domain.Approval) (domain.Approval, error) {
@@ -147,6 +193,35 @@ func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+		t.Fatalf("expiry replies = %v, calls %d; want one decline", reply.approved, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalExpiryObservesBindingAndRegistrationAtomically(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	gate := &commandApprovalListGate{Store: env.st, listed: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	expired := make(chan error, 1)
+	go func() { expired <- env.e.ExpireCommandApprovals(env.ctx) }()
+	<-gate.listed
+	// Registration has completed before the sweep reads binding state. The binding and
+	// registration marker must be observed together, never from separate lock windows.
+	close(gate.release)
+	if err := <-expired; err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("expired row = %+v, %v; want expired", got, err)
+	}
+	if len(reply.approved) != 1 || reply.approved[0] || reply.calls.Load() != 1 {
 		t.Fatalf("expiry replies = %v, calls %d; want one decline", reply.approved, reply.calls.Load())
 	}
 }
