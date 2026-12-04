@@ -64,9 +64,10 @@ SQLite owns project IDs, archive state and the IDs attached to runtime project d
 config reload, YAML is authoritative for the active project set and editable repository/path
 values, and reconciliation copies those values into SQLite. A matching active name retains its
 database identity, a removed name is archived, and a name that returns after archival gets a new
-identity. Repository and clone path are not rename signals. `POST /projects/{name}/rename` is the
-explicit operation that changes the YAML key and SQLite name while retaining the ID; a direct YAML
-rename is removal plus a new identity.
+identity. Repository and clone path are not rename signals. Changing either under the same name
+archives the old identity and creates a new one; scoped conversations and queued work do not follow
+the replacement. `POST /projects/{name}/rename` is the explicit operation that changes the YAML
+key and SQLite name while retaining the ID; a direct YAML rename is removal plus a new identity.
 
 Migrations 10–13 add the project identity table, durable first-send idempotency mapping, and
 immutable `project_id` references on tasks, goals, runs, deployments, signals and friction. The

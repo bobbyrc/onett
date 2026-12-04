@@ -89,9 +89,9 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /users/{name}/password` | `{"password"}` | 204 (owner); ends that user's sessions; 403 for your own account: change it with `POST /auth/password`, which asks for the current password |
 | `DELETE /users/{name}` | | 204 (owner); 409 last owner |
 | `GET /config/file` | | `{"path","version","text"}` (owner) |
-| `PUT /config/file` | `{"version","text"}` | `ConfigSaved` (owner); 409 stale version; 422 `problems` |
+| `PUT /config/file` | `{"version","text"}` | `ConfigSaved` (owner); 409 stale version; 422 `problems`. A 500 saying the config was applied means its file and runtime project identities remain updated, but a reload hook failed |
 | `GET /config/document` | | `{"path","version","document","schema","default_routing","harness_choices"}` (owner); `default_routing` maps each task kind to its built-in agent; `harness_choices` maps each harness type (`claude-code`, `codex`, `agy`) to the `{"models","efforts","permission_modes"}` its adapter offers, the lists the Agents editor shows |
-| `PATCH /config/document` | `{"version","changes":[{"op":"set"\|"delete","path":[...],"value"}]}` | `ConfigSaved` (owner); keeps comments |
+| `PATCH /config/document` | `{"version","changes":[{"op":"set"\|"delete","path":[...],"value"}]}` | `ConfigSaved` (owner); keeps comments. A 500 saying the config was applied means its file and runtime project identities remain updated, but a reload hook failed |
 | `GET /events` | `?after=<id>` | SSE stream (below) |
 | `GET /ws` | `?after=<id>` | WebSocket stream for the web UI (below) |
 | `GET /events/history` | `?after=&project=&task_id=&limit=` (default 500) | `[]Event` |
@@ -162,6 +162,16 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /conversations/{id}/retry` | | 202; starts a new turn carrying the owner messages of the last turn, which did not succeed. No message rows are added: the same messages are stamped with the new run. 409 `The last turn succeeded`, 409 `A turn is running`, 409 `There is nothing to retry`; 404 for a task agent's conversation. If the last turn never got a run (the harness was held), its queued messages are sent as `/flush` does. A signed-in person only (the API token gets 403) |
 | `PATCH /messages/{id}` | `{"text":"…"}` | `ChatMessage`; 409 once delivered. A signed-in person only (the API token gets 403) |
 | `DELETE /messages/{id}` | | 204; 409 once delivered. A signed-in person only (the API token gets 403) |
+
+For a conversation created with `project_id`, the orchestrator token is bound to that project ID
+and conversation ID. Its reads and task or goal creation are limited to that project; cross-project,
+factory-wide and unsupported requests return 403 with a direction to Factory chat. The binding
+survives an explicit `POST /projects/{name}/rename`. Removing a project archives its identity:
+existing history remains readable to an authorised archive reader, but the scoped token cannot
+send or create work. Re-adding the same name creates a new identity. Changing a configured
+repository or clone path under the same name also creates a new identity; it does not carry scoped
+conversations or queued work into the replacement. Legacy conversations created without
+`project_id` keep their existing Factory authority and project default behavior.
 
 `ChatMessage.kind` is `"internal"` on a prompt onett wrote to the orchestrator itself (the follow-up
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -182,6 +183,28 @@ func TestProjectIDBackfillAndNameReuseStayIsolated(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, newRuns, 1)
 	assert.Equal(t, run.ID, newRuns[0].ID)
+}
+
+func TestLastHealthyDeploymentFiltersReusedProjectNameByIdentity(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "acme/old", Path: "/old"}}))
+	oldIdentity, err := s.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	old, err := s.CreateDeployment(ctx, domain.Deployment{Project: "alpha", ProjectID: oldIdentity.ID,
+		Ref: "old-ref", State: domain.DeployHealthy, StartedAt: time.Unix(1, 0)})
+	require.NoError(t, err)
+	require.NoError(t, s.ReconcileProjects(ctx, nil))
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "acme/new", Path: "/new"}}))
+	newIdentity, err := s.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	_, err = s.CreateDeployment(ctx, domain.Deployment{Project: "alpha", ProjectID: newIdentity.ID,
+		Ref: "new-ref", State: domain.DeployHealthy, StartedAt: time.Unix(2, 0)})
+	require.NoError(t, err)
+	got, err := s.LastHealthyDeployment(ctx, "alpha", newIdentity.ID)
+	require.NoError(t, err)
+	assert.NotEqual(t, old.ID, got.ID)
+	assert.Equal(t, "new-ref", got.Ref)
 }
 
 func TestReconcileRestoresFactoryAuthorityForLegacyGoalConversation(t *testing.T) {

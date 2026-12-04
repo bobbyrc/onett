@@ -59,6 +59,34 @@ func TestProjectTaskEnvUsesProjectBoundReadOnlyWorkerToken(t *testing.T) {
 	assert.Equal(t, "worker-base", factory["ONETT_TOKEN"], "Factory-created tasks retain the worker's existing authority")
 }
 
+func TestScopedConversationFollowUpPreservesWorkerScope(t *testing.T) {
+	r := rtNewEngine(t, rtOpts{projects: []string{"alpha"}})
+	ctx := context.Background()
+	r.e.d.AgentEnv = map[string]string{"ONETT_TOKEN": "worker-base"}
+	identity, err := r.st.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	root, err := r.st.CreateTask(ctx, domain.Task{
+		Project: "alpha", ProjectID: identity.ID, Scoped: true, Kind: domain.KindFeature,
+		Title: "root", Status: domain.TaskDone,
+	})
+	require.NoError(t, err)
+	newest, err := r.st.CreateTask(ctx, domain.Task{
+		Project: "alpha", ProjectID: identity.ID, Scoped: true, Kind: domain.KindFeature,
+		Title: "newest", Status: domain.TaskDone,
+	})
+	require.NoError(t, err)
+	r.e.startFollowUp(ctx, root, newest)
+	followups, err := r.st.ListTasks(ctx, store.TaskFilter{ParentID: newest.ID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, followups, 1)
+	assert.Equal(t, identity.ID, followups[0].ProjectID)
+	assert.True(t, followups[0].Scoped)
+	env := r.e.taskEnv(followups[0], domain.Run{}, r.e.Config().Projects["alpha"], workspace.Workspace{})
+	projectID, ok := auth.ParseProjectWorkerToken(env["ONETT_TOKEN"], "worker-base")
+	assert.True(t, ok)
+	assert.Equal(t, identity.ID, projectID)
+}
+
 func TestProjectChatRejectsArchivedProjectBeforeStoringSend(t *testing.T) {
 	r := rtNewEngine(t, rtOpts{projects: []string{"alpha", "beta"}})
 	ctx := context.Background()

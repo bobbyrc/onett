@@ -18,12 +18,20 @@ const scopedChatHint = "this project chat is scoped to its project; use Factory 
 func (s *server) projectScope(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := principalFrom(r.Context())
+		path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1"), "/")
 		if !ok || !p.scoped {
+			// Serialize Factory task creation with scoped tree mutations, so a cross-project child
+			// cannot appear after their descendant preflight and before the controller acts.
+			if r.Method == http.MethodPost && (path == "tasks" || strings.HasPrefix(path, "tasks/")) {
+				s.configMu.Lock()
+				defer s.configMu.Unlock()
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
-		// Config saves and explicit project lifecycle changes use the same mutex. Holding it
-		// through the handler keeps removal/re-add from racing an already-authorised action.
+		// Config saves, explicit project lifecycle changes and task-relationship writes use the
+		// same mutex. Holding it through the handler keeps a project replacement or cross-project
+		// child creation from racing an already-authorised action.
 		s.configMu.Lock()
 		defer s.configMu.Unlock()
 		identity, err := s.opts.Store.GetProjectIdentityByID(r.Context(), p.projectID)
@@ -118,7 +126,9 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 		}
 	case len(parts) >= 2 && parts[0] == "tasks":
 		if task, err := s.opts.Store.GetTask(r.Context(), parts[1]); err == nil && task.ProjectID == project.ID &&
-			(r.Method != http.MethodPost || len(parts) < 3 || parts[2] != "cancel" || s.taskTreeInProject(r, task.ID, project.ID)) {
+			(r.Method != http.MethodPost || len(parts) < 3 || parts[2] != "cancel" && parts[2] != "retry" ||
+				parts[2] == "cancel" && s.taskTreeInProject(r, task.ID, project.ID) ||
+				parts[2] == "retry" && s.retryReviewTreeInProject(r, task.ID, project.ID)) {
 			return true
 		}
 	case path == "goals":
@@ -155,6 +165,20 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 	}
 	scopedForbidden(w)
 	return false
+}
+
+// retryReviewTreeInProject checks every task RetryTask may cancel through stale-review cleanup.
+func (s *server) retryReviewTreeInProject(r *http.Request, rootID, projectID string) bool {
+	children, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{ParentID: rootID, Limit: 10000})
+	if err != nil {
+		return false
+	}
+	for _, child := range children {
+		if child.Kind == domain.KindReview && !s.taskTreeInProject(r, child.ID, projectID) {
+			return false
+		}
+	}
+	return true
 }
 
 // taskTreeInProject prevents a scoped cancellation from cascading into a child owned by another

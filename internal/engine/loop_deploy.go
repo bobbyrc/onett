@@ -98,6 +98,9 @@ func (e *Engine) deployLoop(ctx context.Context, p *config.Project) error {
 	}
 	releases = slices.DeleteFunc(releases, func(d domain.Deployment) bool { return d.ProjectID != identity.ID })
 	for _, d := range releases { // newest first
+		if err := e.validateDeploymentProject(ctx, p, identity.ID, d); err != nil {
+			return err
+		}
 		switch d.State {
 		case domain.DeployPending, domain.DeployDeploying, domain.DeployVerifying:
 			if d.TaskID != "" {
@@ -241,6 +244,9 @@ func (e *Engine) deployPIDFile(id string) string {
 
 // advanceRelease moves an active release along.
 func (e *Engine) advanceRelease(ctx context.Context, p *config.Project, dep deploy.Deployer, d domain.Deployment) error {
+	if err := e.validateDeploymentProject(ctx, p, d.ProjectID, d); err != nil {
+		return err
+	}
 	switch d.State {
 	case domain.DeployPending:
 		// Only a crash between recording the release and marking it deploying leaves a pending
@@ -262,6 +268,9 @@ func (e *Engine) advanceRelease(ctx context.Context, p *config.Project, dep depl
 // serving decides. The release goes to the health window, where it is kept if healthy and rolled
 // back if not. Without a health URL nothing can be checked, so it is failed with a rollback.
 func (e *Engine) advanceInterrupted(ctx context.Context, p *config.Project, dep deploy.Deployer, d domain.Deployment) error {
+	if err := e.validateDeploymentProject(ctx, p, d.ProjectID, d); err != nil {
+		return err
+	}
 	pidFile := e.deployPIDFile(d.ID)
 	// updaterRunning works for any PID file: it reports whether the process named in it is alive.
 	if updaterRunning(pidFile) {
@@ -301,6 +310,9 @@ func (e *Engine) advanceInterrupted(ctx context.Context, p *config.Project, dep 
 
 // advanceDeploying waits for the provider to finish building the release.
 func (e *Engine) advanceDeploying(ctx context.Context, p *config.Project, dep deploy.Deployer, d domain.Deployment) error {
+	if err := e.validateDeploymentProject(ctx, p, d.ProjectID, d); err != nil {
+		return err
+	}
 	if timeout := deployTimeout(p); e.d.Now().Sub(d.StartedAt) > timeout {
 		// Nothing new is serving yet, so there is nothing to roll back to.
 		return e.failRelease(ctx, p, dep, d, fmt.Sprintf("deploy still not ready after %s", timeout), false)
@@ -330,6 +342,9 @@ func (e *Engine) advanceDeploying(ctx context.Context, p *config.Project, dep de
 // advanceVerifying runs the health window. Three failed health checks in a row, or a new
 // production signal during the window, fail the release. A clean window marks it healthy.
 func (e *Engine) advanceVerifying(ctx context.Context, p *config.Project, dep deploy.Deployer, d domain.Deployment) error {
+	if err := e.validateDeploymentProject(ctx, p, d.ProjectID, d); err != nil {
+		return err
+	}
 	dp := p.Deploy
 	if dp.HealthURL != "" {
 		if err := deploy.CheckHealth(ctx, dp.HealthURL, deployHealthTimeout); err != nil {
@@ -477,12 +492,15 @@ func (e *Engine) resolveShippedTasksForProject(ctx context.Context, p *config.Pr
 // blocks the merged task it came from, and notifies. It rolls back to the last healthy release
 // when rollbackEligible is set and the project allows rollback.
 func (e *Engine) failRelease(ctx context.Context, p *config.Project, dep deploy.Deployer, d domain.Deployment, reason string, rollbackEligible bool) error {
+	if err := e.validateDeploymentProject(ctx, p, d.ProjectID, d); err != nil {
+		return err
+	}
 	notes := reason
 	state := domain.DeployFailed
 	// Service logs are read before any rollback, so they show the release that failed.
 	logs := serviceLogsEvidence(ctx, p)
 	if rollbackEligible && p.Deploy.RollbackEnabled() {
-		prev, err := e.d.Store.LastHealthyDeployment(ctx, p.Name)
+		prev, err := e.d.Store.LastHealthyDeployment(ctx, p.Name, d.ProjectID)
 		switch {
 		case err == nil:
 			if rerr := dep.Rollback(ctx, prev.ProviderID, prev.Ref); rerr != nil {
@@ -555,6 +573,26 @@ func (e *Engine) failRelease(ctx context.Context, p *config.Project, dep deploy.
 	}
 	e.notify(ctx, notify.PriorityHigh, "Release failed: "+label, notes, "/deploys")
 	return errors.Join(errs...)
+}
+
+// validateDeploymentProject pairs the captured config, release and originating task with one
+// current identity before any provider call can act on a reused project name.
+func (e *Engine) validateDeploymentProject(ctx context.Context, p *config.Project, projectID string, d domain.Deployment) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil || identity.ID != projectID || identity.Repo != p.Repo || identity.Path != p.Path ||
+		d.ProjectID != projectID || d.Project != p.Name {
+		return fmt.Errorf("deployment %s no longer belongs to active project %s", d.ID, p.Name)
+	}
+	if d.TaskID != "" {
+		task, err := e.d.Store.GetTask(ctx, d.TaskID)
+		if err != nil {
+			return fmt.Errorf("deployment %s task %s: %w", d.ID, d.TaskID, err)
+		}
+		if task.ProjectID != projectID || task.Project != p.Name {
+			return fmt.Errorf("deployment %s task %s does not belong to active project %s", d.ID, task.ID, p.Name)
+		}
+	}
+	return nil
 }
 
 // setDeployment applies fn to a deployment, stamps UpdatedAt, and emits deploy.updated.

@@ -132,8 +132,8 @@ type Store interface {
 	GetDeployment(ctx context.Context, id string) (domain.Deployment, error)
 	ListDeployments(ctx context.Context, project string, limit int) ([]domain.Deployment, error)
 	UpdateDeployment(ctx context.Context, id string, fn func(*domain.Deployment) error) (domain.Deployment, error)
-	// LastHealthyDeployment returns the newest deployment of project in state healthy.
-	LastHealthyDeployment(ctx context.Context, project string) (domain.Deployment, error)
+	// LastHealthyDeployment returns the newest healthy deployment for one immutable project identity.
+	LastHealthyDeployment(ctx context.Context, project, projectID string) (domain.Deployment, error)
 
 	// UpsertSignal inserts a new signal or updates count/last_seen/title/url/level of the one
 	// with the same (project, source, fingerprint). isNew reports an insert.

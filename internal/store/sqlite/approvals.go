@@ -137,9 +137,9 @@ func (s *Store) UpdateDeployment(ctx context.Context, id string, fn func(*domain
 }
 
 // LastHealthyDeployment returns the newest healthy deployment of project, or ErrNotFound.
-func (s *Store) LastHealthyDeployment(ctx context.Context, project string) (domain.Deployment, error) {
+func (s *Store) LastHealthyDeployment(ctx context.Context, project, projectID string) (domain.Deployment, error) {
 	return queryOne[domain.Deployment](ctx, s.db,
 		fmt.Sprintf("healthy deployment of %s", project),
-		`SELECT data FROM deployments WHERE project = ? AND state = ?
-		 ORDER BY started_at DESC, id DESC LIMIT 1`, project, string(domain.DeployHealthy))
+		`SELECT data FROM deployments WHERE project = ? AND project_id = ? AND state = ?
+		 ORDER BY started_at DESC, id DESC LIMIT 1`, project, projectID, string(domain.DeployHealthy))
 }

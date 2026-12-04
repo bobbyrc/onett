@@ -69,6 +69,8 @@ var cancellableStatuses = []domain.TaskStatus{
 // cancelled). It also cancels the task's open children, such as an in-flight review, and stops
 // their runs. The status check and the change happen in one store update.
 func (e *Engine) CancelTask(ctx context.Context, id, by string) error {
+	e.taskTreeMu.Lock()
+	defer e.taskTreeMu.Unlock()
 	t, err := e.setTask(ctx, id, "cancelled by owner", func(t *domain.Task) error {
 		switch t.Status {
 		case domain.TaskDone, domain.TaskFailed, domain.TaskCancelled:
@@ -137,6 +139,8 @@ func (e *Engine) cancelTree(ctx context.Context, id string) error {
 // finished are cancelled, so the new head gets a review of its own. The agent token cannot retry
 // a task blocked by a denial, and its note is headed as the orchestrator's.
 func (e *Engine) RetryTask(ctx context.Context, id, note string) error {
+	e.taskTreeMu.Lock()
+	defer e.taskTreeMu.Unlock()
 	t, err := e.d.Store.GetTask(ctx, id)
 	if err != nil {
 		return err
@@ -279,6 +283,9 @@ func (e *Engine) DecideApproval(ctx context.Context, id string, approve bool, no
 	if err != nil {
 		return domain.Approval{}, err
 	}
+	if !e.activeTaskProject(ctx, p, t) {
+		return domain.Approval{}, fmt.Errorf("%w: task %s no longer belongs to active project %s", api.ErrConflict, t.ID, t.Project)
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		return domain.Approval{}, fmt.Errorf("scm: %w", err)
@@ -355,7 +362,7 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 	e.wakeScheduler()
 	if e.d.AfterReload != nil {
 		if err := e.d.AfterReload(ctx, cfg); err != nil {
-			return fmt.Errorf("config applied, but: %w", err)
+			return fmt.Errorf("%w: %w", api.ErrConfigApplied, err)
 		}
 	}
 	return nil
@@ -536,7 +543,7 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	// or cancel of a queued message either lands before (and is respected) or conflicts.
 	queued, err := e.claimQueued(ctx, conv.ID)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	_, queuedIDs := messageTexts(queued)
@@ -545,7 +552,7 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	})
 	if err != nil {
 		e.restoreQueued(ctx, queuedIDs)
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	texts, ids := chatTexts(queued)
@@ -624,11 +631,11 @@ func (e *Engine) StartStoredChatMessage(ctx context.Context, conversationID, mes
 	}
 	queued, err := e.claimQueued(ctx, conv.ID)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	if len(queued) == 0 {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return nil
 	}
 	texts, ids := chatTexts(queued)
@@ -733,7 +740,7 @@ func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts,
 	var err error
 	conv, err = e.validateChatProject(ctx, conv)
 	if err != nil {
-		e.releaseConversation(context.WithoutCancel(ctx), claimedID)
+		e.releaseClaimedConversation(ctx, claimedID)
 		return err
 	}
 	prompt := strings.Join(texts, "\n\n")
@@ -747,7 +754,7 @@ func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts,
 		e.chatReply(runCtx, conv, prompt, ids, chatOpts{images: images})
 	})
 	if !started {
-		e.releaseConversation(context.WithoutCancel(ctx), conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return errStopped
 	}
 	return nil
@@ -794,11 +801,11 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	}
 	queued, err := e.claimQueued(ctx, conv.ID)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	if len(queued) == 0 {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return nil
 	}
 	texts, ids := chatTexts(queued)
@@ -988,6 +995,14 @@ func (e *Engine) releaseConversation(ctx context.Context, id string) {
 	}); err != nil {
 		e.d.Logger.Error("chat: release conversation", "conversation", id, "err", err)
 	}
+}
+
+const chatClaimCleanupTimeout = 5 * time.Second
+
+func (e *Engine) releaseClaimedConversation(ctx context.Context, id string) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatClaimCleanupTimeout)
+	defer cancel()
+	e.releaseConversation(cleanup, id)
 }
 
 // firstRunes returns at most the first n runes of s.

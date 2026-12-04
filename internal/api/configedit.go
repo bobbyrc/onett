@@ -197,6 +197,11 @@ func (s *server) saveConfigAsWithHooks(w http.ResponseWriter, r *http.Request, v
 	}
 	if err := s.opts.Controller.ReloadConfig(context.WithoutCancel(r.Context())); err != nil {
 		s.log.Error("api: reload after config save", "err", err)
+		if errors.Is(err, ErrConfigApplied) {
+			writeErrorMsg(w, http.StatusInternalServerError,
+				"the config was applied, but a reload hook failed: "+err.Error())
+			return
+		}
 		var rollbackErr error
 		if rollback != nil {
 			rollbackErr = rollback()

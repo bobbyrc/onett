@@ -422,7 +422,7 @@ func TestDeployments(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 
-	_, err := s.LastHealthyDeployment(ctx, "p")
+	_, err := s.LastHealthyDeployment(ctx, "p", "")
 	assert.True(t, errors.Is(err, store.ErrNotFound))
 
 	old, err := s.CreateDeployment(ctx, domain.Deployment{Project: "p", Ref: "a", State: domain.DeployHealthy})
@@ -434,7 +434,7 @@ func TestDeployments(t *testing.T) {
 	_, err = s.CreateDeployment(ctx, domain.Deployment{Project: "other", Ref: "c", State: domain.DeployHealthy})
 	require.NoError(t, err)
 
-	healthy, err := s.LastHealthyDeployment(ctx, "p")
+	healthy, err := s.LastHealthyDeployment(ctx, "p", "")
 	require.NoError(t, err)
 	assert.Equal(t, old.ID, healthy.ID)
 
@@ -453,7 +453,7 @@ func TestDeployments(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, domain.DeployHealthy, upd.State)
-	healthy, err = s.LastHealthyDeployment(ctx, "p")
+	healthy, err = s.LastHealthyDeployment(ctx, "p", "")
 	require.NoError(t, err)
 	assert.Equal(t, newest.ID, healthy.ID)
 

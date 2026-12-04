@@ -101,6 +101,8 @@ type Engine struct {
 	// convMu serialises the steps that decide how a task agent conversation continues, so two
 	// messages cannot both start a follow-up or both create the conversation.
 	convMu sync.Mutex
+	// taskTreeMu keeps task creation from changing a parent/child tree during cancellation or retry.
+	taskTreeMu sync.Mutex
 
 	runsMu sync.Mutex
 	active map[string]*activeRun // by run ID

@@ -158,6 +158,28 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	assert.False(t, after.Busy)
 }
 
+func TestMigratedActiveFactoryGoalChecksInWithFactoryAuthority(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	g.e.d.OrchestratorEnv = map[string]string{"ONETT_TOKEN": "factory-token"}
+	goal := g.newGoal(t)
+	identity, err := g.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	require.NoError(t, g.st.ReconcileProjects(ctx, configuredProjectIdentities(g.e.Config())))
+
+	storedGoal, err := g.st.GetGoal(ctx, goal.ID)
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, storedGoal.ProjectID, "reconciliation records ownership for an existing goal")
+	assert.False(t, storedGoal.Scoped, "migration does not change Factory origin")
+	conv, err := g.st.GetConversation(ctx, goal.ConversationID)
+	require.NoError(t, err)
+	assert.Empty(t, conv.ProjectID, "the legacy conversation keeps Factory authority")
+
+	g.tick(t)
+	assert.Equal(t, 1, g.turns(), "the migrated active goal still checks in")
+	assert.Equal(t, "factory-token", g.envs[0]["ONETT_TOKEN"], "the check-in retains Factory token authority")
+}
+
 func TestScopedGoalBindsItsConversationButFactoryGoalDoesNot(t *testing.T) {
 	g := newGoalRig(t)
 	ctx := context.Background()
