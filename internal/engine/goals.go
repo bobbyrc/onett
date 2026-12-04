@@ -142,6 +142,17 @@ func (e *Engine) checkGoalTask(ctx context.Context, t domain.Task) error {
 	if g.Project != t.Project {
 		return fmt.Errorf("%w: goal %s belongs to project %s", api.ErrInvalid, g.ID, g.Project)
 	}
+	projectID := t.ProjectID
+	if projectID == "" {
+		identity, err := e.d.Store.GetProjectIdentity(ctx, t.Project)
+		if err != nil {
+			return err
+		}
+		projectID = identity.ID
+	}
+	if g.ProjectID != "" && projectID != g.ProjectID {
+		return fmt.Errorf("%w: goal %s belongs to a different project identity", api.ErrInvalid, g.ID)
+	}
 	return nil
 }
 

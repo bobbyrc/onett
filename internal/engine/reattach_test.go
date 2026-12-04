@@ -422,3 +422,25 @@ func TestReattachStopsTheShimWhenItsTaskIsNoLongerRunning(t *testing.T) {
 	// engine is not cancelled in the middle of it.
 	time.Sleep(500 * time.Millisecond)
 }
+
+func TestReattachRejectsTaskFromArchivedProjectIdentity(t *testing.T) {
+	f := newReattachFixture(t, time.Hour, time.Hour)
+	e1, stop1 := f.engine(time.Now)
+	task := f.create(e1)
+	run := f.waitStoredBothLines(task.ID)
+	stop1()
+
+	oldIdentity, err := f.st.GetProjectIdentity(context.Background(), task.Project)
+	require.NoError(t, err)
+	require.NoError(t, f.st.ReconcileProjects(context.Background(), nil))
+	require.NoError(t, f.st.ReconcileProjects(context.Background(), configuredProjectIdentities(f.cfg)))
+	newIdentity, err := f.st.GetProjectIdentity(context.Background(), task.Project)
+	require.NoError(t, err)
+	require.NotEqual(t, oldIdentity.ID, newIdentity.ID)
+	status := f.shimStatus(run.ID)
+
+	_, _ = f.engine(time.Now)
+	f.waitShimGone(run.ID)
+	rtWait(t, 15*time.Second, "old agent to stop", func() bool { return syscall.Kill(-status.AgentPGID, 0) == syscall.ESRCH })
+	rtWait(t, 15*time.Second, "recovery to settle the run", func() bool { return f.run(task.ID).Status != domain.RunRunning })
+}

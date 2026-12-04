@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/bobbyrc/onett/internal/domain"
@@ -118,7 +119,7 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 			if !readScopedBody(w, r, &in) {
 				return false
 			}
-			if in.Project != project.Name || !s.taskReferencesInProject(r, in, project.ID) {
+			if in.Project != project.Name || in.Source != "" && in.Source != domain.SourceChatPrefix+conv.ID || !s.taskReferencesInProject(r, in, project.ID) {
 				scopedForbidden(w)
 				return false
 			}
@@ -127,7 +128,7 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 	case len(parts) >= 2 && parts[0] == "tasks":
 		if task, err := s.opts.Store.GetTask(r.Context(), parts[1]); err == nil && task.ProjectID == project.ID &&
 			(r.Method != http.MethodPost || len(parts) < 3 || parts[2] != "cancel" && parts[2] != "retry" ||
-				parts[2] == "cancel" && s.taskTreeInProject(r, task.ID, project.ID) ||
+				parts[2] == "cancel" && s.taskTreeInProject(r, task.ID, project.ID) && s.waitingDependentsInProject(r, task.ID, project.ID) ||
 				parts[2] == "retry" && s.retryReviewTreeInProject(r, task.ID, project.ID)) {
 			return true
 		}
@@ -165,6 +166,21 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 	}
 	scopedForbidden(w)
 	return false
+}
+
+// waitingDependentsInProject prevents cancellation from indirectly cancelling a foreign queued
+// task whose scheduler dependency points at the scoped task.
+func (s *server) waitingDependentsInProject(r *http.Request, taskID, projectID string) bool {
+	tasks, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{Limit: 10000})
+	if err != nil {
+		return false
+	}
+	for _, task := range tasks {
+		if task.ProjectID != projectID && slices.Contains(task.WaitingOn, taskID) {
+			return false
+		}
+	}
+	return true
 }
 
 // retryReviewTreeInProject checks every task RetryTask may cancel through stale-review cleanup.

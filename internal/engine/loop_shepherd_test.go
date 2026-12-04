@@ -278,6 +278,32 @@ func TestLoopShepherdSkipsArchivedTaskAfterProjectNameReuse(t *testing.T) {
 	}
 }
 
+func TestShepherdReviewTaskPreservesScopedAuthority(t *testing.T) {
+	env, task := lpShepherdEnv(t, lpNotesFile)
+	identity, err := env.st.GetProjectIdentity(env.ctx, task.Project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err = env.st.UpdateTask(env.ctx, task.ID, func(t *domain.Task) error {
+		t.ProjectID, t.Scoped = identity.ID, true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := scm.PR{Number: task.PRNumber, URL: task.PRURL, HeadSHA: env.head}
+	if err := env.e.ensureReview(env.ctx, env.e.Config().Projects[task.Project], task, pr); err != nil {
+		t.Fatal(err)
+	}
+	children, err := env.st.ListTasks(env.ctx, store.TaskFilter{ParentID: task.ID, Kind: domain.KindReview, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(children) != 1 || children[0].ProjectID != identity.ID || !children[0].Scoped {
+		t.Fatalf("review child = %+v, want project %s and scoped authority", children, identity.ID)
+	}
+}
+
 func TestLoopShepherdWithoutPRBlocks(t *testing.T) {
 	env, _ := lpShepherdEnv(t, lpNotesFile)
 	orphan, err := env.st.CreateTask(env.ctx, domain.Task{

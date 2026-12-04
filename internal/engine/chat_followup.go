@@ -151,6 +151,20 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 		drop()
 		return
 	}
+	if cur.ProjectID != "" {
+		f.mu.Lock()
+		if pending := f.pending[convID]; pending != nil {
+			for id := range pending.tasks {
+				if task, ok := byID[id]; !ok || task.ProjectID != cur.ProjectID {
+					delete(pending.tasks, id)
+				}
+			}
+			if len(pending.tasks) == 0 {
+				delete(f.pending, convID)
+			}
+		}
+		f.mu.Unlock()
+	}
 	if e.Paused() || (cur.Project != "" && e.projectPaused(cur.Project)) || cur.Busy {
 		return
 	}

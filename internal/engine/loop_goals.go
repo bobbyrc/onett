@@ -68,6 +68,15 @@ func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal)
 	if err != nil {
 		return err
 	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
+	}
 	for _, t := range tasks {
 		if !t.Status.Terminal() {
 			return nil // queued, running, in review, awaiting approval, merged or deploying

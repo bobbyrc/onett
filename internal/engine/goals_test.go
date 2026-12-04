@@ -408,6 +408,17 @@ func TestCreateTaskChecksGoal(t *testing.T) {
 	assert.True(t, errors.Is(err, api.ErrInvalid), "missing title: %v", err)
 }
 
+func TestCreateTaskRejectsGoalFromArchivedProjectIdentity(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	goal := g.newGoal(t)
+	require.NoError(t, g.st.ReconcileProjects(ctx, nil))
+	require.NoError(t, g.st.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "demo", Repo: "replacement/repo", Path: "/replacement"}}))
+
+	_, err := g.e.CreateTask(ctx, domain.Task{Project: "demo", Kind: domain.KindChore, Title: "wrong identity", GoalID: goal.ID})
+	assert.ErrorIs(t, err, api.ErrInvalid)
+}
+
 func TestGoalInstructionsOnlyInGoalConversations(t *testing.T) {
 	plain := chatInstructions(domain.Conversation{Project: "demo"}, "BASE")
 	assert.NotContains(t, plain, "runs a goal")

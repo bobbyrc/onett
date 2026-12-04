@@ -983,6 +983,8 @@ func (e *Engine) queueFollowups(ctx context.Context, t domain.Task, result domai
 		}
 		if _, err := e.createTask(ctx, domain.Task{
 			Project:   t.Project,
+			ProjectID: t.ProjectID,
+			Scoped:    t.Scoped,
 			ParentID:  t.ID,
 			Kind:      kind,
 			Title:     f.Title,

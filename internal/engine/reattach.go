@@ -76,11 +76,15 @@ func (e *Engine) reattachRun(ctx context.Context, r domain.Run) bool {
 // takeOver is the part of reattachRun that needs a live shim; false means the run was not taken.
 func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, cfg *config.Config) bool {
 	t, err := e.d.Store.GetTask(ctx, r.TaskID)
-	if err != nil || t.Status != domain.TaskRunning {
+	if err != nil || t.Status != domain.TaskRunning || t.ProjectID != r.ProjectID || t.Project != r.Project {
+		return false
+	}
+	identity, err := e.d.Store.GetProjectIdentity(ctx, t.Project)
+	if err != nil || identity.Archived || identity.ID != t.ProjectID || identity.Name != t.Project {
 		return false
 	}
 	p, ok := cfg.Projects[t.Project]
-	if !ok {
+	if !ok || p.Repo != identity.Repo || p.Path != identity.Path {
 		return false
 	}
 	h, agent, err := e.harnessFor(t.Project, t.Role)
@@ -94,7 +98,7 @@ func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, c
 	var parent *domain.Task
 	if t.Kind == domain.KindReview {
 		pt, err := e.d.Store.GetTask(ctx, t.ParentID)
-		if err != nil {
+		if err != nil || pt.ProjectID != t.ProjectID {
 			return false
 		}
 		parent = &pt

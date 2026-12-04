@@ -188,7 +188,9 @@ prose; the Telegram and Discord channels forward it as before. When a rate limit
 Project chat sends a server-issued token bound to both the conversation ID and the immutable
 SQLite project ID. With that token, `GET /conversations` lists only the bound conversation, and
 project task/goal/run/deployment/signal/friction reads and task/goal creation or steering are
-checked against the same project ID, including parent, waiting-on and goal references. Unsupported
+checked against the same project ID, including parent, waiting-on and goal references. A scoped
+task may link back only to its authenticated conversation; cancellation is refused when it would
+also cancel a task from another project through child or waiting-on relationships. Unsupported
 factory-wide or cross-project requests return 403 and direct the agent to Factory chat. The scoped
 token cannot create another chat, change configuration, inspect approvals, events, triggers or
 other projects. The normal agent token and Factory chat retain their existing permissions. Old

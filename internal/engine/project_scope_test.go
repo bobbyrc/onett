@@ -87,6 +87,24 @@ func TestScopedConversationFollowUpPreservesWorkerScope(t *testing.T) {
 	assert.Equal(t, identity.ID, projectID)
 }
 
+func TestScopedSuggestedFollowUpPreservesWorkerScope(t *testing.T) {
+	r := rtNewEngine(t, rtOpts{projects: []string{"alpha"}})
+	ctx := context.Background()
+	identity, err := r.st.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	parent, err := r.st.CreateTask(ctx, domain.Task{
+		Project: "alpha", ProjectID: identity.ID, Scoped: true, Kind: domain.KindFeature,
+		Title: "parent", Status: domain.TaskDone,
+	})
+	require.NoError(t, err)
+	r.e.queueFollowups(ctx, parent, domain.RunResult{Followups: []domain.FollowupTask{{Title: "suggested"}}})
+	followups, err := r.st.ListTasks(ctx, store.TaskFilter{ParentID: parent.ID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, followups, 1)
+	assert.Equal(t, identity.ID, followups[0].ProjectID)
+	assert.True(t, followups[0].Scoped)
+}
+
 func TestProjectChatRejectsArchivedProjectBeforeStoringSend(t *testing.T) {
 	r := rtNewEngine(t, rtOpts{projects: []string{"alpha", "beta"}})
 	ctx := context.Background()

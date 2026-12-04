@@ -369,6 +369,8 @@ func (e *Engine) ensureReview(ctx context.Context, p *config.Project, t domain.T
 	}
 	_, err = e.createTask(ctx, domain.Task{
 		Project:   p.Name,
+		ProjectID: t.ProjectID,
+		Scoped:    t.Scoped,
 		Kind:      domain.KindReview,
 		Title:     "Review: " + t.Title,
 		ParentID:  t.ID,

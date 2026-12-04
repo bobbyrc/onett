@@ -188,6 +188,8 @@ func (s *Store) ClaimNextTask(ctx context.Context, busyProjects []string, held .
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
 		var c cond
 		c.add("status = ?", string(domain.TaskQueued))
+		// Archived project work stays readable but must never start under a replacement project.
+		c.add("(project_id = '' OR EXISTS (SELECT 1 FROM project_identities p WHERE p.id = tasks.project_id AND p.archived = 0))")
 		// A task waiting on other tasks stays queued but is not eligible.
 		c.add("COALESCE(json_array_length(json_extract(data, '$.waiting_on')), 0) = 0")
 		if len(busyProjects) > 0 {
