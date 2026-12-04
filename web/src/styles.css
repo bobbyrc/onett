@@ -1737,6 +1737,7 @@ a.board-window:hover .board-name {
 /* ---- run log ---- */
 
 .log-panel {
+  position: relative;
   margin-top: 16px;
   display: flex;
   flex-direction: column;
@@ -1759,6 +1760,39 @@ a.board-window:hover .board-name {
   background: var(--panel);
   border: 1px solid var(--border);
   padding: 8px 0;
+}
+
+/* "Jump to latest" floats over the bottom of the log box (the box is the panel's last child). */
+.log-panel .log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  max-width: calc(100% - 16px);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.log-panel .log-jump .jump-count {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .log-panel .log-jump {
+    min-height: 44px;
+  }
 }
 
 .log-line {

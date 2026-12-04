@@ -604,6 +604,32 @@ for (const vp of VIEWPORTS) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
     });
 
+    test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
+      await mockBackend(page);
+      const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));
+      await page.route('**/api/v1/runs/*/logs*', (route) => route.fulfill({ json: many }));
+      await page.goto(`/runs/${RUN_ID}`);
+      const log = page.locator('.log');
+      await expect(log.getByText('line 120')).toBeVisible();
+      // A reader cannot scroll within the frame of the page's own pin to the end; wait it out.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await log.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      const pill = page.getByRole('button', { name: /Jump to latest/ });
+      await expect(pill).toBeVisible();
+      const pb = (await pill.boundingBox())!;
+      const lb = (await log.boundingBox())!;
+      expect(pb.height).toBeGreaterThanOrEqual(44);
+      expect(pb.x).toBeGreaterThanOrEqual(lb.x);
+      expect(pb.x + pb.width).toBeLessThanOrEqual(lb.x + lb.width);
+      expect(pb.y).toBeGreaterThanOrEqual(lb.y);
+      expect(pb.y + pb.height).toBeLessThanOrEqual(lb.y + lb.height);
+      await pill.click();
+      await expect(pill).toBeHidden();
+      expect(await log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24);
+    });
+
     test('chat error and loading states fit, and Retry is tappable', async ({ page }) => {
       const vw = page.viewportSize()!.width;
       await mockBackend(page);
