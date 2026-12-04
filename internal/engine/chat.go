@@ -285,7 +285,8 @@ func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, ag
 	}
 	if status != domain.RunSucceeded {
 		note := "_(The orchestrator run ended: " + string(status)
-		if reason != "" {
+		// A denial's reason already starts with "denied: ", the status word just written.
+		if reason = strings.TrimPrefix(reason, string(status)+": "); reason != "" {
 			note += ": " + reason
 		}
 		note += ".)_"
