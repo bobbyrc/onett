@@ -615,6 +615,8 @@ for (const vp of VIEWPORTS) {
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       await log.evaluate((el) => {
         el.scrollTop = 0;
+        // Synthetic scrollTop changes do not consistently dispatch scroll before the next frame.
+        el.dispatchEvent(new Event('scroll', { bubbles: true }));
       });
       const pill = page.getByRole('button', { name: /Jump to latest/ });
       await expect(pill).toBeVisible();
