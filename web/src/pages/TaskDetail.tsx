@@ -20,6 +20,7 @@ import { CancelTaskButton, RetryTaskControl } from '../components/TaskActions';
 import { formatCost, safeHref } from '../lib/format';
 import { elapsedMs, formatDuration, formatRelative, parseTime } from '../lib/time';
 import { NO_REASON } from '../lib/taskWhy';
+import { splitAttemptNotes } from '../lib/attemptNotes';
 import { useNow } from '../lib/clock';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
@@ -48,6 +49,10 @@ export function TaskDetail() {
   const blockedAt = parseTime(task.blocked_at) ?? parseTime(task.updated_at);
   const blockedTitle = blockedAt ? `Blocked ${formatRelative(blockedAt, now)}` : 'Blocked';
   const source = taskSourceLabel(task);
+  const { body, notes } = splitAttemptNotes(task.body ?? '');
+  const newestFirst = [...notes].reverse();
+  const lastAttempt =
+    ['queued', 'running', 'review', 'awaiting_approval'].includes(task.status) && task.attempts >= task.max_attempts;
   const kicker = [task.kind, task.project, agentLabel(task.role)].filter(Boolean).join(' · ');
   const actions = (
     <>
@@ -123,9 +128,19 @@ export function TaskDetail() {
                 <Markdown text={task.summary} />
               </Section>
             ) : null}
-            {task.body ? (
+            {notes.length > 0 ? (
+              <Section title={`Attempt notes (${notes.length})`} className="task-notes">
+                {newestFirst.map((n, i) => (
+                  <details key={notes.length - i} className="task-note" open={i === 0}>
+                    <summary>{n.title}</summary>
+                    {n.text ? <Markdown text={n.text} /> : <p className="muted">Nothing was written under this heading.</p>}
+                  </details>
+                ))}
+              </Section>
+            ) : null}
+            {body ? (
               <Section title="Body">
-                <Markdown text={task.body} />
+                <Markdown text={body} />
               </Section>
             ) : null}
             <Section title="Runs">
@@ -181,7 +196,7 @@ export function TaskDetail() {
               <span className="mono">{task.branch}</span>
             </SpecItem>
           ) : null}
-          <SpecItem label="Attempts">{`${task.attempts} of ${task.max_attempts}`}</SpecItem>
+          <SpecItem label="Attempts">{`${task.attempts} of ${task.max_attempts}${lastAttempt ? ' · last attempt' : ''}`}</SpecItem>
           <SpecItem label="Project">{task.project}</SpecItem>
           <SpecItem label="Kind">{task.kind}</SpecItem>
           {task.role ? <SpecItem label="Role">{agentLabel(task.role)}</SpecItem> : null}
