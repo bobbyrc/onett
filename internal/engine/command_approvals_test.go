@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,6 +55,13 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if a.Title != "Approve command" || a.Reason != "The command requires owner approval." {
+		t.Fatalf("stored display text = title %q, reason %q; want fixed broker text", a.Title, a.Reason)
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 1 || strings.Contains(string(events[0].Data), "agent requested permission") || strings.Contains(string(events[0].Data), "untrusted") {
+		t.Fatalf("request event = %+v, %v; want only fixed display text", events, err)
 	}
 	if got, err := env.e.DecideApproval(env.ctx, a.ID, true, ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("generic decision = %v (%+v), want not found", err, got)
@@ -118,6 +126,33 @@ func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
 		if !errors.Is(err, api.ErrInvalid) {
 			t.Errorf("credential-bearing command %q error = %v, want invalid", command, err)
 		}
+	}
+}
+
+func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
+	for _, command := range []string{
+		"psql postgres://fixture:synthetic@db.example/test",
+		"curl https://fixture:synthetic@example.test/",
+		"python -c print",
+		"sh -c echo hi",
+		"go test ./...; echo unsafe",
+	} {
+		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo", Reason: "untrusted reason with synthetic credentials"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Fatalf("unsupported command %q error = %v, want invalid", command, err)
+		}
+		rows, err := env.st.ListApprovals(env.ctx, "")
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("unsupported command persisted rows = %+v, %v", rows, err)
+		}
+		events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+		if err != nil || len(events) != 0 {
+			t.Fatalf("unsupported command emitted events = %+v, %v", events, err)
+		}
+	}
+	if !eligibleCommandDisplay("echo harmless") || !eligibleCommandDisplay("go test ./...") {
+		t.Fatal("supported literal commands were rejected")
 	}
 }
 

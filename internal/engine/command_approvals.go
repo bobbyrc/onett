@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -41,8 +40,6 @@ var commandReplies = struct {
 	registering map[*Engine]map[string]*commandRegistration
 }{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
 
-var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|[\s'"` + "`" + `])(?:-u|--user)(?:\s*=\s*|\s+|[^\s])(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s]*:[^\s]+)|(?:^|\s)--proxy-user(?:=|\s+)[^\s:]+:[^\s]+)`)
-
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
 // Codex integration must call this only after affirmative eligibility and display-safety checks.
 func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval, reply CommandReply, secretEnv []string) (domain.Approval, error) {
@@ -50,15 +47,15 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, fmt.Errorf("%w: incomplete command approval", api.ErrInvalid)
 	}
 	command, cwd := a.Command, a.CWD
-	for _, text := range []string{a.Title, command, cwd, a.Reason} {
-		if commandCredentialPattern.MatchString(text) || (text == command && strings.ContainsAny(text, "'\"`")) {
-			return domain.Approval{}, fmt.Errorf("%w: command approval contains credential-like or ambiguous text", api.ErrInvalid)
-		}
+	if !eligibleCommandDisplay(command) || !safeWorkingDirectory(cwd) {
+		return domain.Approval{}, fmt.Errorf("%w: command approval command or working directory is unsupported", api.ErrInvalid)
 	}
 	a.Title = redactSecrets(a.Title, secretEnv)
 	a.Command = redactSecrets(a.Command, secretEnv)
 	a.CWD = redactSecrets(a.CWD, secretEnv)
-	a.Reason = redactSecrets(a.Reason, secretEnv)
+	// Reasons originate in the agent request and are not safe to persist or publish.
+	a.Title = "Approve command"
+	a.Reason = "The command requires owner approval."
 	if a.Command != command || a.CWD != cwd {
 		return domain.Approval{}, fmt.Errorf("%w: command approval command and cwd must be shown exactly", api.ErrInvalid)
 	}
@@ -157,6 +154,61 @@ func safeCommandDisplay(s string, max int) bool {
 	}
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune(" _./:=+@%,-", r)) {
+			return false
+		}
+	}
+	return true
+}
+
+// eligibleCommandDisplay allows a small set of commands whose display is literal and useful.
+// Arbitrary shell syntax and command forms fail closed until an integration can prove argv.
+func eligibleCommandDisplay(s string) bool {
+	if !safeCommandDisplay(s, 4096) {
+		return false
+	}
+	parts := strings.Fields(s)
+	if len(parts) < 2 {
+		return false
+	}
+	switch parts[0] {
+	case "echo":
+		if len(parts) > 16 {
+			return false
+		}
+		for _, part := range parts[1:] {
+			if !safeWord(part) {
+				return false
+			}
+		}
+		return true
+	case "go":
+		return len(parts) == 3 && parts[1] == "test" && parts[2] == "./..."
+	default:
+		return false
+	}
+}
+
+func safeWorkingDirectory(s string) bool {
+	if !safeCommandDisplay(s, 1024) || !strings.HasPrefix(s, "/") {
+		return false
+	}
+	for _, part := range strings.Split(s, "/") {
+		if part == "." || part == ".." {
+			return false
+		}
+		if part != "" && !safeWord(part) {
+			return false
+		}
+	}
+	return true
+}
+
+func safeWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_.-", r)) {
 			return false
 		}
 	}
