@@ -297,6 +297,23 @@
     "v2/TurnSteerResponse.json": {
       "required": [],
       "uses": []
+    },
+    "v2/AccountRateLimitsUpdatedNotification.json#RateLimitSnapshot": {
+      "required": [],
+      "uses": [
+        "primary",
+        "secondary",
+        "rateLimitReachedType"
+      ]
+    },
+    "v2/AccountRateLimitsUpdatedNotification.json#RateLimitWindow": {
+      "required": [
+        "usedPercent"
+      ],
+      "uses": [
+        "usedPercent",
+        "resetsAt"
+      ]
     }
   },
   "serverRequestMethods": [

@@ -83,9 +83,11 @@ type appSession struct {
 	turn         turnAcc
 	items        map[string]*itemState
 	userAgent    string
-	// limits is the params of the latest account/rateLimits/updated, kept for the rate-limit
-	// handling that comes after the client core.
-	limits json.RawMessage
+	// limits is the rate-limit state the account/rateLimits/updated notifications add up to.
+	limits rateSnapshot
+	// lastErr is the latest `error` notification the server will not retry, for a turn whose
+	// turn/completed carries no error of its own.
+	lastErr *turnError
 }
 
 func newAppSession(cfg harness.Config, spec harness.Spec) *appSession {
@@ -397,6 +399,7 @@ func (s *appSession) onNotification(m rpcMsg, line string) []harness.Event {
 			s.turnID = n.Turn.ID
 			s.state = stTurn
 			s.turn = turnAcc{}
+			s.lastErr = nil
 		}
 		return nil
 	case "turn/completed":
@@ -414,8 +417,10 @@ func (s *appSession) onNotification(m rpcMsg, line string) []harness.Event {
 	case "thread/tokenUsage/updated":
 		return s.tokenUsage(m)
 	case "account/rateLimits/updated":
-		s.limits = m.Params
+		s.noteRateLimits(m.Params)
 		return nil
+	case "error":
+		return s.onErrorNotification(m, line)
 	case "serverRequest/resolved":
 		var r struct {
 			RequestID json.RawMessage `json:"requestId"`
@@ -511,9 +516,20 @@ func (s *appSession) turnCompleted(m rpcMsg, line string) []harness.Event {
 	case n.Turn.Error != nil:
 		res.FinalText = n.Turn.Error.Message
 	}
+	if n.Turn.Status == "failed" {
+		e := n.Turn.Error
+		if e == nil {
+			e = s.lastErr
+			if e != nil && res.FinalText == "" {
+				res.FinalText = e.Message
+			}
+		}
+		s.failedTurn(&res, e)
+	}
 	if n.Turn.Status == "interrupted" {
 		res.FinalText = "turn interrupted"
 	}
+	s.lastErr = nil
 	s.state = stIdle
 	s.turnID = ""
 	s.turn = turnAcc{}
