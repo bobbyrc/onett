@@ -1,0 +1,61 @@
+// @vitest-environment jsdom
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { AgentView } from '../types';
+import { AgentCard } from './AgentCard';
+
+const agent = (over: Partial<AgentView> = {}): AgentView => ({
+  name: 'senior-engineer',
+  origin: 'builtin',
+  disabled: false,
+  harness: 'claude',
+  harness_type: 'claude-code',
+  harness_cli_found: true,
+  model: '',
+  prompt: 'builtin:senior-engineer',
+  prompt_text: 'Instructions',
+  prompt_updates: true,
+  description: 'Implements changes.',
+  args: [],
+  kinds: [],
+  uses: [],
+  ...over,
+});
+
+describe('AgentCard diagnostics', () => {
+  it('shows enabled status, provenance, and execution checks before collapsed role details', () => {
+    render(<AgentCard agent={agent({ context: ['AGENTS.md'], tools: ['Read'] })} />);
+    expect(screen.getByText('built-in')).toBeInTheDocument();
+    expect(screen.getByText('Enabled')).toBeInTheDocument();
+    expect(screen.getByText('Harness:').parentElement).toHaveTextContent('Harness: claude (claude-code)');
+    expect(screen.getByText('Model:').parentElement).toHaveTextContent('Model: Harness default');
+    expect(screen.getByText('Command found')).toBeInTheDocument();
+    expect(screen.getByText('AGENTS.md')).not.toBeVisible();
+    expect(screen.getByText('Role details')).toBeInTheDocument();
+  });
+
+  it('explains a missing command, but does not treat an unknown or legacy lookup as success', () => {
+    const { rerender } = render(<AgentCard agent={agent({ harness_cli_found: false })} />);
+    expect(screen.getByText('Command missing')).toBeInTheDocument();
+    expect(screen.getByText('Ask the onett administrator to check the harness command on the daemon host.')).toBeInTheDocument();
+    rerender(<AgentCard agent={agent({ harness_type: 'future-adapter', harness_cli_found: true })} />);
+    expect(screen.getByText('Command check unavailable')).toBeInTheDocument();
+    rerender(<AgentCard agent={agent({ harness_cli_found: undefined })} />);
+    expect(screen.getByText('Command check unavailable')).toBeInTheDocument();
+  });
+
+  it('labels the source-confirmed commandless adapter and omits execution checks for removed roles', () => {
+    const { rerender } = render(<AgentCard agent={agent({ harness: 'fake', harness_type: 'fake' })} />);
+    expect(screen.getByText('No external command required')).toBeInTheDocument();
+    rerender(<AgentCard agent={agent({ disabled: true, harness_cli_found: false })} />);
+    expect(screen.getByText('Role removed')).toBeInTheDocument();
+    expect(screen.queryByText('Command missing')).not.toBeInTheDocument();
+  });
+
+  it('shows prompt failure details in a disclosure above role details', () => {
+    render(<AgentCard agent={agent({ prompt_error: 'prompt file is missing' })} />);
+    expect(screen.getByText('Prompt could not be loaded')).toBeInTheDocument();
+    expect(screen.getByText('Show details')).toBeInTheDocument();
+    expect(screen.getByText('prompt file is missing')).not.toBeVisible();
+  });
+});
