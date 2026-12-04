@@ -265,7 +265,7 @@ for (const vp of VIEWPORTS) {
           else await expect(page.getByText(/Loading/)).toHaveCount(0);
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
-            await page.getByRole('button', { name: scene.press, exact: true }).click();
+            await page.getByRole('button', { name: scene.press, exact: true }).first().click();
             await page.getByRole('dialog').waitFor();
           }
           if (scene.name === 'projects_add_repository_picker') {

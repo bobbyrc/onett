@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,7 @@ describe('Deploys outcomes', () => {
     const log = screen.getByRole('button', { name: 'View release log' });
     log.focus(); fireEvent.click(log);
     expect(await screen.findByRole('dialog', { name: 'Release 1234567 log' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(log);
@@ -55,5 +56,27 @@ describe('Deploys outcomes', () => {
     const failed = screen.getByText('failed').closest('tr')!;
     expect(failed).toHaveTextContent('No failure details recorded.');
     expect(failed).toHaveTextContent('No linked task or release log recorded.');
+  });
+
+  it('shows a failed outcome with its reason and rollback diagnostic', async () => {
+    renderPage([row({
+      state: 'failed',
+      notes: 'Health check failed; rollback diagnostic: service did not stop.',
+      task_id: 'task-merged',
+      log: 'release log',
+    })]);
+    const failed = (await screen.findByText('failed')).closest('tr')!;
+    expect(failed).toHaveTextContent('Health check failed; rollback diagnostic: service did not stop.');
+    expect(failed).toHaveTextContent('View release log');
+    expect(failed).toHaveTextContent('Open merged task');
+    expect(failed).not.toHaveTextContent('No failure details recorded.');
+  });
+
+  it('gives the Outcome label a fixed mobile content column', async () => {
+    renderPage([row({ state: 'rolled_back', notes: 'Health check failed.' })]);
+    const outcome = await screen.findByText('Previous release restored.');
+    const cell = outcome.closest('td')!;
+    expect(cell).toHaveAttribute('data-label', 'Outcome');
+    expect(cell.querySelector('.deploy-outcome')).toBeInTheDocument();
   });
 });

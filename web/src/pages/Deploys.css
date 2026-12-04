@@ -18,6 +18,21 @@
 }
 
 @media (max-width: 759px) {
+  .table td:has(.deploy-outcome) {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: start;
+    justify-content: initial;
+  }
+
+  .table td:has(.deploy-outcome)::before {
+    content: attr(data-label);
+  }
+
+  .deploy-outcome {
+    min-width: 0;
+  }
+
   .deploy-destinations {
     align-items: flex-start;
     flex-direction: column;
