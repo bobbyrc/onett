@@ -144,6 +144,7 @@ func (r *runner) procSpec(spec harness.Spec) (harness.ProcSpec, **harness.Proc) 
 		Shim:       r.cfg.Shim,
 		Stdin:      stdinText(spec),
 		ParseLine:  ps.parseLine,
+		QuietEvery: quietEvery,
 		OnExit: func(exitCode int, _ error) (harness.Result, error) {
 			var tail []string
 			if *proc != nil {

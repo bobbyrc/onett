@@ -102,6 +102,7 @@ func (r *runner) oneShotProcSpec(spec harness.Spec, s *appSession, o *oneShot, p
 		InheritEnv:    r.cfg.InheritEnv,
 		KeepStdinOpen: true,
 		Respond:       o.respond(s),
+		QuietEvery:    quietEvery,
 		RunID:         spec.RunID,
 		Shim:          r.cfg.Shim,
 		OnExit: func(int, error) (harness.Result, error) {
