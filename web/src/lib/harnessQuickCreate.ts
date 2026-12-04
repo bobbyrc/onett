@@ -41,7 +41,7 @@ export function parseCommand(command: string): string[] {
   let started = false;
   for (const char of command.trim()) {
     if (escaped) {
-      value += char;
+      value += quote === '"' && char !== '"' && char !== '\\' ? `\\${char}` : char;
       escaped = false;
       started = true;
     } else if (char === '\\' && quote !== "'") {
@@ -63,7 +63,9 @@ export function parseCommand(command: string): string[] {
       started = true;
     }
   }
-  if (escaped) value += '\\';
+  if (escaped) throw new Error('Finish the escape at the end of Command.');
+  if (quote) throw new Error('Close the quote in Command.');
   if (started) args.push(value);
+  if (!args[0]) throw new Error('Enter a program for this harness.');
   return args;
 }

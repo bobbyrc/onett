@@ -791,11 +791,13 @@ harness of another type clears the three, since the old harness's values mean no
 one (Codex has no `opus`). **New harness…** opens a form for Claude Code, Codex, Antigravity or a
 command you supply. It shows only that type's options; a Codex harness can enable app server and
 full access. Its editable name is unique by default, and the form saves the harness and role in one
-config change. Cancel restores the prior harness selection. A card whose CLI is missing says which
+config change. Cancel restores the prior harness selection and its model, effort and permission
+mode while keeping other edits in the sheet. A card whose CLI is missing says which
 program onett could not find and offers **Check again**. "Start from" copies another agent's settings
 into the sheet, or starts blank. Cancel also restores the role's original model, effort and
 permission mode. Command arguments may be quoted or escaped, so paths and values containing spaces
-stay a single argument. A refused harness save keeps the draft open and shows each problem beside
+stay a single argument; unmatched quotes, a trailing escape or an empty program show an error
+beside Command and block saving. A refused harness save keeps the draft open and shows each problem beside
 its field. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
 switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
 for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,

@@ -2041,17 +2041,16 @@ a.board-window:hover .board-name {
 }
 
 .harness-quick-create .field-checkbox .field-control {
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+  justify-content: start;
+  width: max-content;
+  max-width: 100%;
   gap: 8px;
 }
 
-.harness-quick-create .field-checkbox .field-label {
-  order: 1;
-}
-
 .harness-quick-create .field-checkbox input[type='checkbox'] {
-  order: 0;
   margin: 0;
 }
 

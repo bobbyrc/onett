@@ -87,6 +87,7 @@ export function AgentEditor({
   const [failure, setFailure] = useState<unknown>(null);
   const [newHarness, setNewHarness] = useState<{ type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm } | null>(null);
   const [harnessError, setHarnessError] = useState<string | null>(null);
+  const [commandError, setCommandError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const modelListId = useId();
 
@@ -114,13 +115,18 @@ export function AgentEditor({
   };
 
   const selectHarness = (value: string) => {
-    if (value === '__new__') {
+    if (value === 'action:new-harness') {
       setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness, previousForm: form });
       setHarnessError(null);
       return;
     }
+    const selected = value.startsWith('harness:') ? value.slice('harness:'.length) : value;
+    if (newHarness && selected === newHarness.previous) {
+      setForm((prev) => ({ ...prev, harness: selected, model: newHarness.previousForm.model, effort: newHarness.previousForm.effort, permissionMode: newHarness.previousForm.permissionMode }));
+    } else {
+      setForm((prev) => switchHarness(prev, selected, typeOf));
+    }
     setNewHarness(null);
-    setForm((prev) => switchHarness(prev, value, typeOf));
   };
 
   const updateNewHarness = (patch: Partial<NonNullable<typeof newHarness>>) => {
@@ -135,11 +141,12 @@ export function AgentEditor({
       return next;
     });
     setHarnessError(null);
+    setCommandError(null);
   };
 
   const changeNewHarnessType = (type: NewHarnessType | '') => {
     updateNewHarness({ type });
-    if (type && type !== harnessType) setForm((prev) => ({ ...prev, model: '', effort: '', permissionMode: '' }));
+    if (type && type !== (typeOf(newHarness?.previous ?? form.harness) ?? '') && type !== newHarness?.type) setForm((prev) => ({ ...prev, model: '', effort: '', permissionMode: '' }));
   };
 
   const update = (patch: Partial<AgentForm>) => setForm((prev) => ({ ...prev, ...patch }));
@@ -174,7 +181,11 @@ export function AgentEditor({
       if (!harnessName || !validHarnessName(harnessName)) return setHarnessError('Use lower-case letters, digits and dashes only.');
       if (documentHarnessNames.includes(harnessName)) return setHarnessError(`A harness named ${harnessName} already exists. Pick it from the Harness list, or choose another name.`);
       if (newHarness.type === 'exec' && !newHarness.command.trim()) return setHarnessError('Enter a command for this harness.');
-      harnessEntry = buildHarness(newHarness.type, newHarness.fullAccess, newHarness.appServer, newHarness.command);
+      try {
+        harnessEntry = buildHarness(newHarness.type, newHarness.fullAccess, newHarness.appServer, newHarness.command);
+      } catch (error) {
+        return setCommandError(error instanceof Error ? error.message : 'Check the command.');
+      }
     }
     if (mode === 'new') {
       if (!name) return setNameError('A name is required.');
@@ -236,14 +247,14 @@ export function AgentEditor({
 
       <div className="agent-editor-row">
         <Field label="Harness" hint="Which configured harness runs this agent.">
-          <select required value={newHarness ? '__new__' : form.harness} onChange={(event) => selectHarness(event.target.value)}>
+          <select required value={newHarness ? 'action:new-harness' : `harness:${form.harness}`} onChange={(event) => selectHarness(event.target.value)}>
             <option value="">Choose a harness</option>
             {harnessOptions.map((name) => (
-              <option key={name} value={name}>
+              <option key={name} value={`harness:${name}`}>
                 {harnessLabel(name)}
               </option>
             ))}
-            <option value="__new__">New harness…</option>
+            <option value="action:new-harness">New harness…</option>
           </select>
         </Field>
         <Field
@@ -300,10 +311,10 @@ export function AgentEditor({
               <input type="checkbox" checked={newHarness.fullAccess} onChange={(event) => updateNewHarness({ fullAccess: event.target.checked })} />
             </Field>
           ) : null}
-          {newHarness.type === 'exec' ? <><Field label="Command" hint="The program and its arguments, for example ./my-agent.sh --json."><input value={newHarness.command} onChange={(event) => updateNewHarness({ command: event.target.value })} /></Field>{fieldProblem('command') ? <p className="error-line" role="alert">{fieldProblem('command')}</p> : null}</> : null}
+          {newHarness.type === 'exec' ? <><Field label="Command" hint="The program and its arguments, for example ./my-agent.sh --json."><input aria-invalid={commandError !== null || fieldProblem('command') !== undefined} value={newHarness.command} onChange={(event) => updateNewHarness({ command: event.target.value })} /></Field>{commandError ? <p className="error-line" role="alert">{commandError}</p> : null}{fieldProblem('command') ? <p className="error-line" role="alert">{fieldProblem('command')}</p> : null}</> : null}
           {newHarness.type ? <><Field label="Name" hint="How the harness is listed. Lower-case letters, digits and dashes."><input value={newHarness.name} aria-invalid={harnessError !== null || fieldProblem('name') !== undefined} onChange={(event) => updateNewHarness({ name: event.target.value })} /></Field>{fieldProblem('name') ? <p className="error-line" role="alert">{fieldProblem('name')}</p> : null}</> : null}
           {harnessError ? <p className="error-line" role="alert">{harnessError}</p> : null}
-          <Button type="button" variant="ghost" onClick={() => { setForm(newHarness.previousForm); setNewHarness(null); setHarnessError(null); }}>Cancel new harness</Button>
+          <Button type="button" variant="ghost" onClick={() => { setForm((prev) => ({ ...prev, harness: newHarness.previous, model: newHarness.previousForm.model, effort: newHarness.previousForm.effort, permissionMode: newHarness.previousForm.permissionMode })); setNewHarness(null); setHarnessError(null); }}>Cancel new harness</Button>
         </section>
       ) : null}
 
