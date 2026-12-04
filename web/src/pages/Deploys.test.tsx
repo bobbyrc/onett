@@ -149,6 +149,38 @@ describe('Deploys loading and errors', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('advances the denial generation for every 403 while another filter request is in flight', async () => {
+    let resolveOnett!: (rows: Deployment[]) => void;
+    let call = 0;
+    api.listDeployments.mockImplementation(({ project }: { project: string }) => {
+      if (project === 'slow') return new Promise<Deployment[]>((resolve) => { resolveOnett = resolve; });
+      call++;
+      return Promise.reject(new ApiError(403, 'forbidden'));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function SwitchProject() {
+      const navigate = useNavigate();
+      return <><Deploys /><button onClick={() => navigate('/deploys?project=slow')}>Switch</button></>;
+    }
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<SwitchProject />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
+    await waitFor(() => expect(resolveOnett).toBeDefined());
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    expect(call).toBe(2);
+    resolveOnett([row({ log: 'stale private log' })]);
+    await waitFor(() => expect(client.getQueryData(keys.deploymentPageList({ project: 'slow' }))).toEqual({ kind: 'denied' }));
+
+    expect(client.getQueryData(['deployments', 'denial', ''])).toEqual({ epoch: 2, denied: true });
+    expect(client.getQueryData(keys.deploymentPageList({ project: 'slow' }))).toEqual({ kind: 'denied' });
+    expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.queryByText('stale private log')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
+    view.unmount();
+  });
+
   it('does not reuse deployment data cached for another account', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

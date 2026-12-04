@@ -184,8 +184,9 @@ export function useDeploymentsPage(project: string, account = '') {
         // A denial applies to every project filter for this account. Keep it authoritative
         // across filter changes and offline polling until a request succeeds.
         const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? denial;
-        if (currentDenial.denied) return { kind: 'denied' };
         if (error instanceof ApiError && error.status === 403) {
+          // Every 403 supersedes requests already in flight, even when access was denied
+          // earlier. A late success may only restore rows after the most recent denial.
           qc.setQueryData<DeploymentsDenial>(denialKey, { epoch: currentDenial.epoch + 1, denied: true });
           qc.setQueriesData<DeploymentsPageResult>({
             queryKey: ['deployments', 'page'],
@@ -196,6 +197,7 @@ export function useDeploymentsPage(project: string, account = '') {
           }, { kind: 'denied' });
           return { kind: 'denied' };
         }
+        if (currentDenial.denied) return { kind: 'denied' };
         throw error;
       }
     },
