@@ -326,6 +326,31 @@ const SCENES: Scene[] = [
     await expect(ready).toBeVisible();
     await ready.scrollIntoViewIfNeeded();
   } },
+  { name: 'j2-project-repository-saved', route: '/projects', steps: async (p) => {
+    const project = p.locator('.project-sheet', { hasText: 'bobbyrc/onett' });
+    await project.getByRole('link', { name: 'Edit settings' }).click();
+    const repo = configField(p, 'projects.onett.repo').getByRole('textbox');
+    const relatedFields = [
+      [configField(p, 'projects.onett.default_branch').getByRole('textbox'), 'main'],
+      [configField(p, 'projects.onett.deploy.health_url').getByRole('textbox'), DOC.projects.onett.deploy.health_url],
+      [p.locator('input[id="projects.onett.env.GOPROXY"]'), 'off'],
+      [configField(p, 'projects.onett.policy').getByRole('textbox'), ''],
+    ] as const;
+    await expect(repo).toHaveValue(DOC.projects.onett.repo);
+    for (const [field, value] of relatedFields) await expect(field).toHaveValue(value);
+
+    await repo.fill('example-org/onett-fork');
+    const patch = p.waitForRequest((req) =>
+      req.method() === 'PATCH' && new URL(req.url()).pathname === '/api/v1/config/document');
+    await saveConfig(p);
+    expect((await patch).postDataJSON().changes).toEqual([
+      { op: 'set', path: ['projects', 'onett', 'repo'], value: 'example-org/onett-fork' },
+    ]);
+    await p.reload();
+    await expect(repo).toHaveValue('example-org/onett-fork');
+    for (const [field, value] of relatedFields) await expect(field).toHaveValue(value);
+    await repo.scrollIntoViewIfNeeded();
+  } },
   { name: 'j2-project-edited', route: '/projects', steps: async (p) => {
     await p.getByRole('link', { name: 'Edit settings' }).first().click();
     const branch = p.getByLabel(/^Default branch/).first();
