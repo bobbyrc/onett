@@ -60,7 +60,7 @@ function open(existing: string[] = []) {
 
 /** Types a repository into the field and starts the check with the Check button. */
 function checkRepo(text: string) {
-  fireEvent.change(screen.getByPlaceholderText('Search, or paste owner/name or a GitHub link'), { target: { value: text } });
+  fireEvent.change(screen.getByPlaceholderText('Search or paste a repository'), { target: { value: text } });
   fireEvent.click(screen.getByRole('button', { name: 'Check' }));
 }
 
@@ -121,7 +121,8 @@ describe('AddProjectDialog', () => {
   it('names the repository field exactly Repository', async () => {
     open();
     const field = await screen.findByRole('textbox', { name: 'Repository' });
-    expect(field.getAttribute('placeholder')).toBe('Search, or paste owner/name or a GitHub link');
+    expect(field.getAttribute('placeholder')).toBe('Search or paste a repository');
+    expect(screen.getByText('Use owner/name or a GitHub link.')).toBeTruthy();
   });
 
   it('shows the gh auth login callout when the GitHub CLI is not signed in', async () => {

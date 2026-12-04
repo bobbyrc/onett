@@ -26,11 +26,13 @@ export function ConfigEditor({
   doc,
   refetch,
   onDirtyChange,
+  onOpenSetup,
 }: {
   doc: ConfigDocument;
   /** Refetches the document, so the editor starts again from the file on disk after a save. */
   refetch: () => Promise<{ error: unknown }>;
   onDirtyChange: (dirty: boolean) => void;
+  onOpenSetup: () => void;
 }) {
   const save = useSaveConfigDocument();
   const [changes, setChanges] = useState<ConfigChange[]>([]);
@@ -164,6 +166,12 @@ export function ConfigEditor({
         </nav>
 
         <div className="config-body">
+          {active.id === 'channels' ? (
+            <div className="config-channel-setup">
+              <p>Setting up Telegram, Discord or ntfy? The Setup tab does it step by step, token included.</p>
+              <button type="button" className="link-button" onClick={onOpenSetup}>Open Setup</button>
+            </div>
+          ) : null}
           <ConfigNotes
             state={{ saved, restart, problems, conflict, reloadFailed, error }}
             onDismissRestart={() => setRestart([])}

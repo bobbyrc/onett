@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -89,6 +90,45 @@ func (s *Store) FindTaskBySourceRef(ctx context.Context, project, sourceRef stri
 		return domain.Task{}, err
 	}
 	return s.withAttachments(ctx, t)
+}
+
+// FindIncidentTaskIDs resolves incident IDs for deployments in one query without loading details.
+func (s *Store) FindIncidentTaskIDs(ctx context.Context, deployments []domain.Deployment) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(deployments) == 0 {
+		return out, nil
+	}
+	type ref struct {
+		Project   string `json:"project"`
+		SourceRef string `json:"source_ref"`
+	}
+	refs := make([]ref, 0, len(deployments))
+	for _, d := range deployments {
+		refs = append(refs, ref{d.Project, "deploy:" + d.ID})
+	}
+	encoded, err := json.Marshal(refs)
+	if err != nil {
+		return nil, fmt.Errorf("encode task source refs: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH refs AS (SELECT json_extract(value, '$.project') project, json_extract(value, '$.source_ref') source_ref FROM json_each(?))
+		SELECT r.project, r.source_ref, t.id FROM refs r JOIN tasks t ON t.project = r.project AND t.source_ref = r.source_ref
+		WHERE t.id = (SELECT t2.id FROM tasks t2 WHERE t2.project = t.project AND t2.source_ref = t.source_ref
+			ORDER BY t2.created_at DESC, t2.id DESC LIMIT 1)`, string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var project, sourceRef, id string
+		if err := rows.Scan(&project, &sourceRef, &id); err != nil {
+			return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+		}
+		out[project+"\x00"+sourceRef] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+	}
+	return out, nil
 }
 
 // ListTasks returns tasks matching f, newest first.
