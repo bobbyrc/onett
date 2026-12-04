@@ -20,16 +20,20 @@ type CommandReply interface {
 	Reply(context.Context, bool) error
 }
 
-type commandReplyBinding struct {
-	mu      sync.Mutex
-	reply   CommandReply
-	ready   bool
-	revoked bool
-}
+type commandReplyPhase uint8
 
-type commandRegistration struct {
-	revoked   bool
-	revokedCh chan struct{}
+const (
+	commandReplyRegistering commandReplyPhase = iota
+	commandReplyReady
+	commandReplyClaimed
+	commandReplyRevoked
+)
+
+type commandReplyBinding struct {
+	mu               sync.Mutex
+	reply            CommandReply
+	phase            commandReplyPhase
+	registrationDone bool
 }
 
 func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
@@ -38,19 +42,21 @@ func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor 
 
 var commandReplies = struct {
 	sync.Mutex
-	m           map[*Engine]map[string]*commandReplyBinding
-	registering map[*Engine]map[string]*commandRegistration
-}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
+	m map[*Engine]map[string]*commandReplyBinding
+}{m: make(map[*Engine]map[string]*commandReplyBinding)}
 
 // CommandApprovalVisible exposes pending rows only while their live reply capability exists.
 func (e *Engine) CommandApprovalVisible(a domain.Approval) bool {
 	if a.Status != domain.ApprovalPending {
 		return true
 	}
-	commandReplies.Lock()
-	defer commandReplies.Unlock()
-	b := commandReplies.m[e][a.ID]
-	return b != nil && b.ready && !b.revoked && a.ExpiresAt != nil && e.d.Now().Before(*a.ExpiresAt)
+	b := commandReply(e, a.ID)
+	if b == nil {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.phase == commandReplyReady && a.ExpiresAt != nil && e.d.Now().Before(*a.ExpiresAt)
 }
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
@@ -93,23 +99,29 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		}
 		a.ID = hex.EncodeToString(id[:])
 	}
+	binding := &commandReplyBinding{reply: reply, phase: commandReplyRegistering}
 	commandReplies.Lock()
-	if commandReplies.m[e][a.ID] != nil || commandReplies.registering[e][a.ID] != nil {
+	if commandReplies.m[e][a.ID] != nil {
 		commandReplies.Unlock()
 		return domain.Approval{}, fmt.Errorf("%w: command approval id is already reserved", api.ErrConflict)
 	}
-	if commandReplies.registering[e] == nil {
-		commandReplies.registering[e] = make(map[string]*commandRegistration)
+	if commandReplies.m[e] == nil {
+		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
-	registration := &commandRegistration{revokedCh: make(chan struct{})}
-	commandReplies.registering[e][a.ID] = registration
+	commandReplies.m[e][a.ID] = binding
 	commandReplies.Unlock()
+	registered := false
 	defer func() {
-		commandReplies.Lock()
-		if commandReplies.registering[e][a.ID] == registration {
-			delete(commandReplies.registering[e], a.ID)
+		if registered {
+			return
 		}
-		commandReplies.Unlock()
+		binding.mu.Lock()
+		if binding.phase == commandReplyRegistering {
+			binding.phase = commandReplyRevoked
+		}
+		binding.registrationDone = true
+		binding.mu.Unlock()
+		deleteCommandReplyIf(e, a.ID, binding)
 	}()
 	a.Status = domain.ApprovalPending
 	a.CreatedAt = now
@@ -121,16 +133,12 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if err != nil {
 		return domain.Approval{}, err
 	}
-	commandReplies.Lock()
-	if registration.revoked {
-		commandReplies.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
-	}
-	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
-		registration.revoked = true
-		close(registration.revokedCh)
-		commandReplies.Unlock()
+	ready, expired := publishCommandReplyReadiness(binding, created.ExpiresAt, e.d.Now)
+	if !ready {
+		if !expired {
+			e.cleanupRevokedRegistration(created.ID)
+			return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
+		}
 		// Expiry is local cleanup. The integration owns stopping the command turn.
 		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		_, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
@@ -146,41 +154,8 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		}
 		return domain.Approval{}, fmt.Errorf("%w: command approval expired during registration", api.ErrConflict)
 	}
-	binding := &commandReplyBinding{reply: reply}
-	if commandReplies.m[e] == nil {
-		commandReplies.m[e] = make(map[string]*commandReplyBinding)
-	}
-	commandReplies.m[e][created.ID] = binding
-	// Readiness and revocation share this lock transition. Once ready, registration
-	// has succeeded; no fallible publication follows this point.
-	if !publishCommandReplyReadinessLocked(e, created.ID, binding, registration, nil, nil) {
-		commandReplies.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
-	}
-	commandReplies.Unlock()
+	registered = true
 	return created, nil
-}
-
-// publishCommandReplyReadinessLocked makes readiness one atomic state transition with
-// revocation. commandReplies must be locked by the caller.
-func publishCommandReplyReadinessLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration, beforeReady func(), afterCheck func()) bool {
-	if commandReplies.m[e][id] != binding || commandReplies.registering[e][id] != registration || binding.revoked || registration.revoked {
-		return false
-	}
-	if beforeReady != nil {
-		beforeReady()
-	}
-	// Keep this second check adjacent to the write. It makes the state transition
-	// robust to revocation observed at this boundary in tests and future callers.
-	if commandReplies.m[e][id] != binding || commandReplies.registering[e][id] != registration || binding.revoked || registration.revoked {
-		return false
-	}
-	if afterCheck != nil {
-		afterCheck()
-	}
-	binding.ready = true
-	return true
 }
 
 // cleanupRevokedRegistration settles a row after its process-local reply capability was
@@ -272,17 +247,9 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	if binding == nil {
 		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
 	}
-	binding.mu.Lock()
-	defer binding.mu.Unlock()
-	commandReplies.Lock()
-	if binding.revoked || !binding.ready {
-		commandReplies.Unlock()
+	if !transitionCommandReply(binding, commandReplyReady, commandReplyClaimed) {
 		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
 	}
-	// Consume pending visibility under the registry lock, then do storage work while
-	// holding only this request's lock. Other approvals and list reads stay independent.
-	binding.ready = false
-	commandReplies.Unlock()
 	expired := false
 	claimed, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
@@ -307,20 +274,8 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	if err != nil {
 		// The commit outcome may be uncertain. Keep the row non-actionable until
 		// reconciliation rather than restoring a possibly consumed capability.
-		commandReplies.Lock()
-		binding.ready = false
-		binding.revoked = true
-		delete(commandReplies.m[e], id)
-		commandReplies.Unlock()
+		deleteCommandReply(e, id)
 		return domain.Approval{}, err
-	}
-	commandReplies.Lock()
-	revoked := binding.revoked
-	commandReplies.Unlock()
-	if revoked {
-		// Invalidation won the per-binding ownership race while the durable claim was
-		// in storage. Do not write; its caller will settle the claimed row.
-		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated", api.ErrConflict)
 	}
 	if expired {
 		deleteCommandReply(e, id)
@@ -350,7 +305,21 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		writeTimeout = remaining
 	}
 	if writeTimeout <= 0 {
-		return domain.Approval{}, fmt.Errorf("%w: command approval expired", api.ErrConflict)
+		settleCtx, settleCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer settleCancel()
+		expiredAt := e.d.Now()
+		settled, settleErr := e.d.Store.UpdateApproval(settleCtx, id, func(a *domain.Approval) error {
+			if a.Status != domain.ApprovalDeciding {
+				return fmt.Errorf("%w: command claim changed", api.ErrConflict)
+			}
+			a.Status, a.DecidedAt = domain.ApprovalExpired, &expiredAt
+			return nil
+		})
+		deleteCommandReply(e, id)
+		if settleErr != nil {
+			return domain.Approval{}, fmt.Errorf("settle expired command approval: %w", settleErr)
+		}
+		return settled, fmt.Errorf("%w: command approval expired", api.ErrConflict)
 	}
 	writeCtx, cancel := context.WithTimeout(context.Background(), writeTimeout)
 	defer cancel()
@@ -396,14 +365,10 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		if a.Kind != "command" || a.ExpiresAt == nil || e.d.Now().Before(*a.ExpiresAt) {
 			continue
 		}
-		b, registering := commandReplyState(e, a.ID)
-		// A pending row may be visible after insertion but before registration publishes
-		// its process-local capability. It is not eligible for expiry until that binding
-		// exists; startup recovery handles rows left without one after a crash.
+		b := commandReply(e, a.ID)
+		// A missing process-local binding means the durable row is orphaned or already
+		// revoked, so it cannot be approved and should not remain pending.
 		if b == nil {
-			if registering {
-				continue
-			}
 			_, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 				if x.Status == domain.ApprovalPending {
 					now := e.d.Now()
@@ -417,15 +382,12 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			continue
 		}
 		b.mu.Lock()
-		commandReplies.Lock()
-		if b.revoked || !b.ready {
-			commandReplies.Unlock()
+		if b.phase != commandReplyReady {
 			b.mu.Unlock()
 			continue
 		}
-		b.ready = false
-		commandReplies.Unlock()
-		won := false
+		b.phase = commandReplyRevoked
+		b.mu.Unlock()
 		_, updateErr := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
 			if x.Status != domain.ApprovalPending {
 				return nil
@@ -433,22 +395,9 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			now := e.d.Now()
 			x.Status = domain.ApprovalExpired
 			x.DecidedAt = &now
-			won = true
 			return nil
 		})
-		if updateErr == nil && won {
-			commandReplies.Lock()
-			b.revoked = true
-			delete(commandReplies.m[e], a.ID)
-			commandReplies.Unlock()
-		} else if updateErr != nil {
-			commandReplies.Lock()
-			b.ready = false
-			b.revoked = true
-			delete(commandReplies.m[e], a.ID)
-			commandReplies.Unlock()
-		}
-		b.mu.Unlock()
+		deleteCommandReply(e, a.ID)
 		if updateErr != nil {
 			return updateErr
 		}
@@ -457,21 +406,26 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 }
 
 func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain.ApprovalStatus) error {
-	// Revoke the process-local capability before touching storage. A failed update must not
-	// leave a live reply handle that can be used after the integration has invalidated it.
-	commandReplies.Lock()
-	b := revokeCommandReplyLocked(e, id)
-	commandReplies.Unlock()
+	// Revoke before storage. Claimed requests belong to the decision that won the transition.
+	b := commandReply(e, id)
 	if b != nil {
 		b.mu.Lock()
-		defer b.mu.Unlock()
-		deleteCommandReply(e, id)
+		wasRegistering := b.phase == commandReplyRegistering
+		registrationDone := b.registrationDone
+		if wasRegistering || b.phase == commandReplyReady {
+			b.phase = commandReplyRevoked
+		}
+		revoked := b.phase == commandReplyRevoked
+		b.mu.Unlock()
+		if !wasRegistering && registrationDone && revoked {
+			deleteCommandReply(e, id)
+		}
 	}
 	_, err := e.d.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
 		if a.Kind != "command" {
 			return fmt.Errorf("%w: wrong approval kind", store.ErrNotFound)
 		}
-		if a.Status != domain.ApprovalPending && a.Status != domain.ApprovalDeciding {
+		if a.Status != domain.ApprovalPending {
 			return nil
 		}
 		now := e.d.Now()
@@ -485,30 +439,57 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 	return nil
 }
 
-// revokeCommandReplyLocked is the process-local half of invalidation. commandReplies must
-// be locked by the caller so registration cannot publish readiness after revocation.
-func revokeCommandReplyLocked(e *Engine, id string) *commandReplyBinding {
-	if registration := commandReplies.registering[e][id]; registration != nil && !registration.revoked {
-		registration.revoked = true
-		close(registration.revokedCh)
-	}
-	b := commandReplies.m[e][id]
-	if b != nil {
-		b.revoked = true
-	}
-	return b
-}
-
 func commandReply(e *Engine, id string) *commandReplyBinding {
 	commandReplies.Lock()
 	defer commandReplies.Unlock()
 	return commandReplies.m[e][id]
 }
 
-func commandReplyState(e *Engine, id string) (*commandReplyBinding, bool) {
+func transitionCommandReply(b *commandReplyBinding, from, to commandReplyPhase) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.phase != from || !validCommandReplyTransition(from, to) {
+		return false
+	}
+	b.phase = to
+	if from == commandReplyRegistering && to == commandReplyReady {
+		b.registrationDone = true
+	}
+	return true
+}
+
+func publishCommandReplyReadiness(b *commandReplyBinding, expiresAt *time.Time, now func() time.Time) (ready, expired bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.phase != commandReplyRegistering {
+		return false, false
+	}
+	if expiresAt == nil || !now().Before(*expiresAt) {
+		b.phase = commandReplyRevoked
+		return false, true
+	}
+	b.phase = commandReplyReady
+	b.registrationDone = true
+	return true, false
+}
+
+func validCommandReplyTransition(from, to commandReplyPhase) bool {
+	switch from {
+	case commandReplyRegistering:
+		return to == commandReplyReady || to == commandReplyRevoked
+	case commandReplyReady:
+		return to == commandReplyClaimed || to == commandReplyRevoked
+	default:
+		return false
+	}
+}
+
+func deleteCommandReplyIf(e *Engine, id string, b *commandReplyBinding) {
 	commandReplies.Lock()
 	defer commandReplies.Unlock()
-	return commandReplies.m[e][id], commandReplies.registering[e][id] != nil
+	if commandReplies.m[e][id] == b {
+		delete(commandReplies.m[e], id)
+	}
 }
 
 func deleteCommandReply(e *Engine, id string) {
@@ -525,7 +506,14 @@ func (e *Engine) RecoverCommandApprovals(ctx context.Context) error {
 	}
 	for _, a := range rows {
 		if a.Kind == "command" && (a.Status == domain.ApprovalPending || a.Status == domain.ApprovalDeciding) {
-			if err := e.invalidateCommand(ctx, a.ID, domain.ApprovalInvalidated); err != nil {
+			_, err := e.d.Store.UpdateApproval(ctx, a.ID, func(x *domain.Approval) error {
+				if x.Status == domain.ApprovalPending || x.Status == domain.ApprovalDeciding {
+					now := e.d.Now()
+					x.Status, x.DecidedAt = domain.ApprovalInvalidated, &now
+				}
+				return nil
+			})
+			if err != nil {
 				return err
 			}
 		}

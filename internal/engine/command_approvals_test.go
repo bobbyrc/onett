@@ -181,27 +181,25 @@ func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
 }
 
 func TestCommandApprovalReadinessAndRevocationUseOneLockedTransition(t *testing.T) {
-	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	binding := &commandReplyBinding{reply: &fakeCommandReply{}}
-	registration := &commandRegistration{revokedCh: make(chan struct{})}
-	commandReplies.Lock()
-	commandReplies.m[env.e] = map[string]*commandReplyBinding{"readiness-boundary": binding}
-	commandReplies.registering[env.e] = map[string]*commandRegistration{"readiness-boundary": registration}
-	lockWasHeld := false
-	ready := publishCommandReplyReadinessLocked(env.e, "readiness-boundary", binding, registration, nil, func() {
-		// Probe mutex ownership at the actual final check/write boundary. A test-only
-		// unlock/relock mutation lets invalidation acquire it here.
-		if commandReplies.TryLock() {
-			revokeCommandReplyLocked(env.e, "readiness-boundary")
-			commandReplies.Unlock()
-		} else {
-			lockWasHeld = true
-		}
-	})
-	commandReplies.Unlock()
-	defer deleteCommandReply(env.e, "readiness-boundary")
-	if !lockWasHeld || !ready || !binding.ready || binding.revoked || registration.revoked {
-		t.Fatalf("readiness transition = ready %v, lock held %v, binding %+v, registration revoked %v; want atomic ready transition under lock", ready, lockWasHeld, binding, registration.revoked)
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	clock := func() time.Time { return now }
+	registeringWins := &commandReplyBinding{reply: &fakeCommandReply{}, phase: commandReplyRegistering}
+	if !transitionCommandReply(registeringWins, commandReplyRegistering, commandReplyRevoked) {
+		t.Fatal("revocation did not win from registering")
+	}
+	if ready, expired := publishCommandReplyReadiness(registeringWins, &expires, clock); ready || expired || registeringWins.phase != commandReplyRevoked {
+		t.Fatal("readiness moved a revoked registration back to live")
+	}
+	readinessWins := &commandReplyBinding{reply: &fakeCommandReply{}, phase: commandReplyRegistering}
+	if ready, expired := publishCommandReplyReadiness(readinessWins, &expires, clock); !ready || expired {
+		t.Fatal("readiness did not win from registering")
+	}
+	if !transitionCommandReply(readinessWins, commandReplyReady, commandReplyRevoked) || readinessWins.phase != commandReplyRevoked {
+		t.Fatal("revocation did not win from ready")
+	}
+	if ready, expired := publishCommandReplyReadiness(readinessWins, &expires, clock); ready || expired {
+		t.Fatal("revoked binding transitioned back to ready")
 	}
 }
 
@@ -260,6 +258,15 @@ func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T
 	cancel()
 	if err := env.e.InvalidateCommandApproval(canceled, "inflight-command"); err == nil {
 		t.Fatal("invalidation with canceled context unexpectedly succeeded")
+	}
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "inflight-command", Status: domain.ApprovalPending, ExpiresAt: &expires}) {
+		t.Fatal("revoked in-flight registration became visible before its insert completed")
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, "inflight-command", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision during revoked insert = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls during revoked insert = %d, want zero", reply.calls.Load())
 	}
 	close(gate.release)
 	if err := <-registered; !errors.Is(err, api.ErrConflict) {
