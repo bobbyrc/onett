@@ -540,6 +540,13 @@ the session with the new flags. The choices per harness are
 listed in one place each (`choices.go` in the adapter). Only a signed-in person may change the
 settings: the agent token, which the orchestrator holds, cannot widen its own permissions.
 
+For delegated UI work, the chief of staff carries the approved criteria and the relevant existing
+settings or navigation interface into the task body. Repository artifacts are named by path; chat
+attachments are named by ID and passed with `--attach`, which copies them into the task worktree at
+`.onett-run/attachments/`. When a multi-step request becomes a goal, its body keeps the source
+attachment ID and applicable approved criteria so a later goal turn can attach the source to the
+implementation task.
+
 The owner can keep typing while the orchestrator works. If its harness takes input mid-run, the
 message goes straight to the live agent. Otherwise it is queued (`Queued` on the message) and
 sent as the next turn's prompt, joined with any other queued messages, but only after a turn that
