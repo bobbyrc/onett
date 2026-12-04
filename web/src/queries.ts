@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as api from './api';
 import { ApiError } from './api';
-import type { ConfigChange, ConversationSettings, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
+import type { ConfigChange, ConversationSettings, Deployment, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
 import { keys } from './keys';
 import { normaliseProject } from './lib/projects';
 
@@ -152,6 +152,24 @@ export function useDeployments(project: string, account = '') {
   return useQuery({
     queryKey: keys.deploymentList({ project, ...(account ? { account } : {}) }),
     queryFn: () => api.listDeployments({ project, limit: DEPLOYMENT_LIMIT }),
+    refetchInterval: LIST_REFRESH_MS,
+  });
+}
+
+/** A denied result is cached for this page's scope so a later failed poll cannot reveal old rows. */
+export type DeploymentsPageResult = { kind: 'rows'; rows: Deployment[] } | { kind: 'denied' };
+
+export function useDeploymentsPage(project: string, account = '') {
+  return useQuery<DeploymentsPageResult>({
+    queryKey: keys.deploymentPageList({ project, ...(account ? { account } : {}) }),
+    queryFn: async () => {
+      try {
+        return { kind: 'rows', rows: await api.listDeployments({ project, limit: DEPLOYMENT_LIMIT }) };
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403) return { kind: 'denied' };
+        throw error;
+      }
+    },
     refetchInterval: LIST_REFRESH_MS,
   });
 }

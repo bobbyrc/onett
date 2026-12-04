@@ -66,7 +66,7 @@ describe('Deploys loading and errors', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('healthy')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
     expect(await screen.findByText('Showing the last loaded results.')).toBeInTheDocument();
     expect(screen.getByText('healthy')).toBeInTheDocument();
   });
@@ -74,7 +74,7 @@ describe('Deploys loading and errors', () => {
   it('does not show cached deployment rows after access is denied', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentList({ project: '' }), [row({})]);
+    client.setQueryData(keys.deploymentPageList({ project: '' }), { kind: 'rows', rows: [row({})] });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
@@ -83,9 +83,18 @@ describe('Deploys loading and errors', () => {
   it('does not reuse deployment data cached for another account', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentList({ project: '', account: 'another-user' }), [row({})]);
+    client.setQueryData(keys.deploymentPageList({ project: '', account: 'another-user' }), { kind: 'rows', rows: [row({})] });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+  });
+
+  it('does not reuse deployment rows cached for another project filter', async () => {
+    api.listDeployments.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.deploymentPageList({ project: '' }), { kind: 'rows', rows: [row({})] });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText(/No deploys recorded for this project\./)).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
   });
 
@@ -93,22 +102,30 @@ describe('Deploys loading and errors', () => {
     api.listDeployments.mockResolvedValueOnce([row({ log: 'private log' })])
       .mockRejectedValueOnce(new ApiError(403, 'forbidden'))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValueOnce([row({ log: 'fresh log' })]);
+      .mockResolvedValue([row({ id: 'fresh', ref: 'freshref123456', state: 'deploying', log: 'fresh log' })]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('healthy')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View release log' }));
     expect(await screen.findByText('private log')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
-    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(3));
+    expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
-    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    view.unmount();
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    expect(await screen.findByText('deploying')).toBeInTheDocument();
     expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+    expect(screen.queryByText('private log')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View release log' }));
+    expect(await screen.findByText('fresh log')).toBeInTheDocument();
   });
 
   it('does not show the empty sheet when an empty list refresh fails', async () => {
@@ -116,7 +133,7 @@ describe('Deploys loading and errors', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
     expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
     expect(screen.queryByText('No deploys recorded yet.')).not.toBeInTheDocument();
   });
