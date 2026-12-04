@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import type { ConfigDocument } from '../types';
+import { loopChanges, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
+
+const document: ConfigDocument = {
+  path: '', version: 'v1', document: {
+    loops: { issue_intake: { enabled: true, every: '5m', label: 'onett' } },
+    projects: { inherited: { loops: {} }, custom: { loops: { issue_intake: { enabled: true, every: '12m', label: 'special' } } } },
+  },
+  schema: { key: '', type: 'section', fields: [{ key: 'loops', type: 'section', fields: [{ key: 'issue_intake', type: 'section' }, { key: 'triggers', type: 'section' }] }] },
+  default_routing: {},
+};
+
+describe('loopConfig', () => {
+  it('only includes editable loop settings and omits the fixed Triggers row', () => {
+    expect(loopSchema(document).map(({ key }) => key)).toEqual(['issue_intake']);
+  });
+
+  it('writes only changed factory enabled and interval values', () => {
+    expect(loopChanges(document, 'issue_intake', { enabled: false, every: '10m' })).toEqual([
+      { op: 'set', path: ['loops', 'issue_intake', 'enabled'], value: false },
+      { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+  });
+
+  it('writes only one project and reset preserves unrelated loop settings', () => {
+    expect(loopChanges(document, 'issue_intake', { enabled: null, every: null }, 'custom')).toEqual([
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'every'] },
+    ]);
+    expect(projectLoopValue(document, 'custom', 'issue_intake', 'label')).toBe('special');
+  });
+
+  it('accepts Go duration forms and rejects prose and zero', () => {
+    expect(validLoopDuration('30s')).toBe(true);
+    expect(validLoopDuration('1h30m')).toBe(true);
+    expect(validLoopDuration('5 minutes')).toBe(false);
+    expect(validLoopDuration('0s')).toBe(false);
+  });
+});

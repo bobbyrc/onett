@@ -1,0 +1,100 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, loopRows: [] as unknown[] }));
+vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
+vi.mock('../queries', () => ({
+  useLoops: () => ({ data: mocks.loopRows, isSuccess: true, error: null, refetch: async () => ({ isError: false }) }),
+  useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
+  useConfigDocument: () => ({ data: mocks.document, isLoading: false, error: null, refetch: async () => ({ isError: false }) }),
+  useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: false }),
+}));
+
+import { Loops } from './Loops';
+
+const configDoc = {
+  version: 'v1', path: '', default_routing: {},
+  document: {
+    self_project: 'onett',
+    loops: { issue_intake: { enabled: true, every: '5m', label: 'onett' }, self_update: { every: '5m' } },
+    projects: { onett: { loops: {} }, home: { loops: { issue_intake: { enabled: false, every: '12m', label: 'preserve-me' } } } },
+  },
+  schema: { key: '', type: 'section', fields: [{ key: 'loops', type: 'section', fields: [{ key: 'issue_intake', type: 'section', fields: [] }, { key: 'self_update', type: 'section', fields: [{ key: 'enabled', type: 'bool' }, { key: 'every', type: 'duration', default: '5m' }] }] }] },
+};
+
+const row = (project: string, enabled = true, every = '5m') => ({ name: 'issue_intake', project, enabled, every, last_run_at: '', last_error: '' });
+function renderPage() { return render(<MemoryRouter><Loops /></MemoryRouter>); }
+
+beforeEach(() => {
+  mocks.owner = true;
+  mocks.document = configDoc;
+  mocks.loopRows = [row('onett'), row('home', false, '12m')];
+  mocks.save.mockReset().mockResolvedValue({ version: 'v2' });
+});
+afterEach(cleanup);
+
+describe('Loops settings', () => {
+  it('keeps factory defaults available with zero runtime projects and saves only the selected loop fields', async () => {
+    mocks.loopRows = [];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Enabled'), { target: { value: 'off' } });
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['loops', 'issue_intake', 'enabled'], value: false },
+      { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+  });
+
+  it('keeps an invalid interval draft and names the expected duration form', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '5 minutes' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration such as 30s, 5m or 1h.'));
+    expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('5 minutes');
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('keeps project reset limited to enabled and interval', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+    ]);
+  });
+
+  it('hides editing controls from viewers', () => {
+    mocks.owner = false;
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Edit factory defaults' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('keeps Self-update Off until a command exists and links refused On saves to its settings', async () => {
+    mocks.loopRows = [row('onett', false), { ...row('onett', false), name: 'self_update' }];
+    mocks.save.mockRejectedValue(new Error('loops.self_update.command is required'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    expect(screen.getByText(/needs an update command/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Enabled'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=loops');
+    expect(screen.getByLabelText('Enabled')).toHaveValue('on');
+  });
+
+  it('keeps the Triggers schedule read-only and links to its rules', () => {
+    mocks.loopRows = [{ ...row('onett', true, '1m'), name: 'triggers' }];
+    renderPage();
+    expect(screen.getAllByRole('link', { name: 'Manage triggers' })[0]).toHaveAttribute('href', '/triggers');
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+});

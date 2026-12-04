@@ -13,6 +13,8 @@ vi.mock('../queries', async (importOriginal) => ({
   useGoals: () => loaded,
   useRuns: () => loaded,
   useLoops: () => loaded,
+  useConfigDocument: () => ({ data: undefined, isLoading: false, error: null, refetch: async () => ({ isError: false }) }),
+  useSaveConfigDocument: () => ({ mutateAsync: async () => ({ version: 'v2' }), isPending: false }),
   useProjects: () => loaded,
   useRunLoop: () => ({ mutate: () => {}, isPending: false, isSuccess: false, variables: undefined }),
 }));
