@@ -58,6 +58,9 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			var notifications int
 			var resolutions int
 			var approvalID json.RawMessage
+			var approvalItemID string
+			var startedCommandID string
+			var sawApproval bool
 			scanner := bufio.NewScanner(&stdout)
 			for scanner.Scan() {
 				var message struct {
@@ -71,6 +74,31 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 				if message.Method == "item/commandExecution/requestApproval" {
 					notifications++
 					approvalID = message.ID
+					if !sawApproval {
+						t.Errorf("approval request emitted before command item/started")
+					}
+					var params struct {
+						ItemID string `json:"itemId"`
+					}
+					if err := json.Unmarshal(message.Params, &params); err != nil {
+						t.Fatal(err)
+					}
+					approvalItemID = params.ItemID
+				}
+				if message.Method == "item/started" {
+					var params struct {
+						Item struct {
+							ID   string `json:"id"`
+							Type string `json:"type"`
+						} `json:"item"`
+					}
+					if err := json.Unmarshal(message.Params, &params); err != nil {
+						t.Fatal(err)
+					}
+					if params.Item.Type == "commandExecution" {
+						startedCommandID = params.Item.ID
+						sawApproval = true
+					}
 				}
 				if message.Method == "serverRequest/resolved" {
 					resolutions++
@@ -110,6 +138,9 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 			if string(approvalID) != "0" {
 				t.Errorf("approval request id = %s, want numeric 0", approvalID)
+			}
+			if startedCommandID != "approval-fixture-command" || approvalItemID != startedCommandID {
+				t.Errorf("command item ID started=%q approval=%q, want matching fixture ID", startedCommandID, approvalItemID)
 			}
 
 			var summary struct {

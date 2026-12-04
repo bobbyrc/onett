@@ -117,6 +117,10 @@ func (f *fixture) serve(in io.Reader) error {
 			f.turnStarted = true
 			f.send(map[string]any{"id": msg.ID, "result": map[string]any{"turn": map[string]any{"id": f.turnID, "status": "inProgress"}}})
 			f.send(map[string]any{"method": "turn/started", "params": map[string]any{"threadId": f.threadID, "turn": map[string]string{"id": f.turnID}}})
+			f.send(map[string]any{"method": "item/started", "params": map[string]any{
+				"threadId": f.threadID, "turnId": f.turnID,
+				"item": map[string]any{"type": "commandExecution", "id": "approval-fixture-command", "command": "printf approved > approval-marker", "cwd": "/approval-fixture", "status": "inProgress"},
+			}})
 			if err := f.sendApproval(); err != nil {
 				return err
 			}
