@@ -52,7 +52,7 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	reply := &fakeCommandReply{}
 	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{
 		Project: "demo", RunID: "run-1", Kind: "command", Title: "Run command",
-		Command: "go test ./...", CWD: "/repo", Reason: "agent requested permission",
+		Command: "echo onett-approval-check", CWD: "/repo", Reason: "agent requested permission",
 	}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 	for _, approval := range []domain.Approval{
 		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo knownsecret123", CWD: "/repo"},
-		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo/knownsecret123"},
+		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo/knownsecret123"},
 	} {
 		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 		_, err := env.e.RegisterCommandApproval(env.ctx, approval, &fakeCommandReply{}, []string{"ACCESS_TOKEN=knownsecret123"})
@@ -145,7 +145,7 @@ func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) 
 	reply := &fakeCommandReply{}
 	registered := make(chan error, 1)
 	go func() {
-		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "publish-race", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo"}, reply, nil)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "publish-race", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
 		registered <- err
 	}()
 	<-gate.published
@@ -217,8 +217,26 @@ func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
 			t.Fatalf("unsupported command emitted events = %+v, %v", events, err)
 		}
 	}
-	if !eligibleCommandDisplay("echo harmless") || !eligibleCommandDisplay("go test ./...") {
+	if !eligibleCommandDisplay("echo onett-approval-check") || !eligibleCommandDisplay("go test ./...") {
 		t.Fatal("supported literal commands were rejected")
+	}
+}
+
+func TestCommandApprovalRejectsUnsupportedCommandWithoutPersistence(t *testing.T) {
+	for _, command := range []string{"echo ghp_syntheticfixturetoken", "echo arbitrary", "curl https://user:password@example.test"} {
+		env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("unsupported command %q error = %v, want invalid", command, err)
+		}
+		rows, err := env.st.ListApprovals(env.ctx, "")
+		if err != nil || len(rows) != 0 {
+			t.Errorf("rows for %q = %+v, %v; want none", command, rows, err)
+		}
+		events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+		if err != nil || len(events) != 0 {
+			t.Errorf("events for %q = %+v, %v; want none", command, events, err)
+		}
 	}
 }
 
@@ -230,11 +248,11 @@ func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T
 	reply := &fakeCommandReply{}
 	registered := make(chan error, 1)
 	go func() {
-		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 		registered <- err
 	}()
 	<-gate.inserted
-	if _, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r2", Kind: "command", Title: "cmd", Command: "echo other", CWD: "/repo"}, &fakeCommandReply{}, nil); !errors.Is(err, api.ErrConflict) {
+	if _, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r2", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("duplicate registration error = %v, want conflict", err)
 	}
 	canceled, cancel := context.WithCancel(env.ctx)
@@ -292,7 +310,7 @@ func TestCommandApprovalExpirySkipsInsertBeforeBindingWindow(t *testing.T) {
 	reply := &fakeCommandReply{}
 	registered := make(chan error, 1)
 	go func() {
-		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 		registered <- err
 	}()
 	<-gate.inserted
@@ -319,7 +337,7 @@ func TestCommandApprovalExpiryObservesBindingAndRegistrationAtomically(t *testin
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
 	reply := &fakeCommandReply{}
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +365,7 @@ func TestCommandApprovalExpiryObservesBindingAndRegistrationAtomically(t *testin
 func TestCommandApprovalConcurrentDecisionsWriteOnce(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	reply := &blockingCommandReply{entered: make(chan struct{}), release: make(chan struct{})}
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo"}, reply, nil)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +398,7 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
 	reply := &fakeCommandReply{err: errors.New("write outcome unknown")}
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +409,7 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 
 	expires = env.e.d.Now().Add(time.Minute)
 	live := &fakeCommandReply{}
-	b, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, live, nil)
+	b, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, live, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +426,7 @@ func TestCommandApprovalRevokesReplyWhenInvalidationStoreUpdateFails(t *testing.
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	reply := &fakeCommandReply{}
 	expires := env.e.d.Now().Add(time.Minute)
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +454,7 @@ func TestCommandApprovalExpiryPassAndRecoveryInvalidateRows(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
 	reply := &fakeCommandReply{}
-	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +483,7 @@ func TestCommandApprovalExpiryPassAndRecoveryInvalidateRows(t *testing.T) {
 func TestCommandApprovalExpiryClosesOrphanWithoutReply(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	expires := env.e.d.Now().Add(time.Minute)
-	a, err := env.st.CreateApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo", Status: domain.ApprovalPending, ExpiresAt: &expires})
+	a, err := env.st.CreateApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", Status: domain.ApprovalPending, ExpiresAt: &expires})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -185,29 +185,9 @@ func safeCommandDisplay(s string, max int) bool {
 // eligibleCommandDisplay allows a small set of commands whose display is literal and useful.
 // Arbitrary shell syntax and command forms fail closed until an integration can prove argv.
 func eligibleCommandDisplay(s string) bool {
-	if !safeCommandDisplay(s, 4096) {
-		return false
-	}
-	parts := strings.Fields(s)
-	if len(parts) < 2 {
-		return false
-	}
-	switch parts[0] {
-	case "echo":
-		if len(parts) > 16 {
-			return false
-		}
-		for _, part := range parts[1:] {
-			if !safeWord(part) {
-				return false
-			}
-		}
-		return true
-	case "go":
-		return len(parts) == 3 && parts[1] == "test" && parts[2] == "./..."
-	default:
-		return false
-	}
+	// Match whole source-defined literals only. Even a harmless-looking argument
+	// can contain a credential or change the operation shown to the owner.
+	return s == "echo onett-approval-check" || s == "go test ./..."
 }
 
 func safeWorkingDirectory(s string) bool {

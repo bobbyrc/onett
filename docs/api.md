@@ -179,9 +179,10 @@ before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprov
 so unattended requests are settled and their live transport receives a decline at expiry. The
 broker replaces the title and reason with fixed text and refuses registration if redaction would
 alter the command or working directory so the displayed operation always matches the live request.
-The broker's initial allowlist supports only literal `echo <simple words>` and `go test ./...`
-displays with a simple absolute working directory; every other command form is ineligible until an
-integration can prove an exact safe display. It rejects oversized or ambiguous fields and any
+The broker initially accepts only the exact source-defined command literals
+`echo onett-approval-check` and `go test ./...`, with a simple absolute working directory; every
+other command form is ineligible until an integration can prove an exact safe display. It rejects
+oversized or ambiguous fields and any
 command or working directory containing a supplied secret, including short values, keeping
 unsupported arguments and untrusted reason text out of rows and events. Callers must still supply
 the run's secret environment for this check.
