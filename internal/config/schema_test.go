@@ -48,7 +48,8 @@ func TestSchemaHelpIsOneParagraph(t *testing.T) {
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
 	assert.Equal(t, "float", daily.Type)
 	assert.NotContains(t, daily.Help, "\n")
-	assert.Contains(t, daily.Help, "chat with the chief of staff do not count")
+	assert.Contains(t, daily.Help, "Chat with the chief of staff can still start")
+	assert.Contains(t, daily.Help, "its metered cost counts toward the threshold")
 }
 
 func TestSchemaHasNoInternalFieldsAndValidTypes(t *testing.T) {
@@ -93,7 +94,7 @@ func TestSchemaHelpStartsWithYAMLKeyNotGoField(t *testing.T) {
 func TestSchemaHelpNamesKeyWithUnderscoresAsSpaces(t *testing.T) {
 	limits := schemaField(t, Schema().Fields, "limits")
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
-	assert.True(t, strings.HasPrefix(daily.Help, "Stop starting new task runs"), daily.Help)
+	assert.True(t, strings.HasPrefix(daily.Help, "Once today's metered agent cost"), daily.Help)
 	assert.NotContains(t, daily.Help, "DailyBudgetUSD")
 }
 

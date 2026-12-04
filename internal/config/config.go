@@ -99,10 +99,11 @@ type Limits struct {
 	StallTimeout      Duration `yaml:"stall_timeout" json:"stall_timeout"`               // default 15m
 	RunTimeout        Duration `yaml:"run_timeout" json:"run_timeout"`                   // default 2h
 	MaxAttempts       int      `yaml:"max_attempts" json:"max_attempts"`                 // default 3
-	// Stop starting new task runs, automatic goal turns and trigger runs once today's pay-per-token
-	// agent cost reaches this amount. Work already running can spend more. 0 means no limit. Flat-rate
-	// subscription runs and chat with the chief of staff do not count. Codex runs count only when
-	// prices are set for that harness.
+	// Once today's metered agent cost reaches this amount, onett stops starting new task runs,
+	// automatic goal turns and trigger runs. Work already running can spend more. Chat with the chief
+	// of staff can still start, but its metered cost counts toward the threshold. 0 means no limit.
+	// Flat-rate subscription runs do not count. Codex runs count only when prices are set for that
+	// harness.
 	//
 	// Implementation: subscription billing is configured on a harness; Codex needs a price because
 	// it does not report a dollar cost.
