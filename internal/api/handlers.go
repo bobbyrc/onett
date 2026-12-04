@@ -197,6 +197,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 		if p.scoped {
 			projectID = p.projectID
 			scoped = true
+			source = domain.SourceChatPrefix + p.conversationID
 		}
 	}
 	if projectID == "" && in.Project != "" {
@@ -1124,6 +1125,13 @@ func (s *server) createConversation(w http.ResponseWriter, r *http.Request) {
 	if in.FirstMessage != "" && (identity.ID == "" || in.ProjectID == "" || in.IdempotencyKey == "") {
 		s.fail(w, invalidf("first_message requires project_id and idempotency_key"))
 		return
+	}
+	if in.FirstMessage != "" {
+		p, ok := principalFrom(r.Context())
+		if !ok || p.token || p.user.Role != domain.RoleOwner {
+			writeErrorMsg(w, http.StatusForbidden, "only a signed-in owner may start project chat")
+			return
+		}
 	}
 	if in.FirstMessage == "" && in.IdempotencyKey != "" {
 		s.fail(w, invalidf("idempotency_key requires first_message"))

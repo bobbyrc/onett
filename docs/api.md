@@ -150,7 +150,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /conversations` | | `[]ConversationListItem`: each `Conversation` plus `last_turn` (`{run_id,status,rate_limited}`, the run of its newest message that has one, absent before any turn; `rate_limited` is true when the run's error starts `rate limited:`) and `queued` (the number of owner messages held until the agent's current run finishes) |
 | `POST /conversations` | `{"title":"…","project":"…"}` | `Conversation` (201); legacy request, where `project` remains a default for delegated work and does not fix the conversation's scope |
 | `POST /conversations` | `{"title":"…","project":"…","project_id":"…"}` | `Conversation` (201), with immutable `project_id` bound to the selected project identity |
-| `POST /conversations` | `{"title":"…","project":"…","project_id":"…","first_message":"…","idempotency_key":"…"}` | `{"conversation":Conversation,"message":ChatMessage,"created":true}` (201); atomically creates the scoped conversation and queues its first message. Retrying the same project/key returns the same rows (200, `created:false`). `first_message` requires `project_id` and `idempotency_key` |
+| `POST /conversations` | `{"title":"…","project":"…","project_id":"…","first_message":"…","idempotency_key":"…"}` | `{"conversation":Conversation,"message":ChatMessage,"created":true}` (201); a signed-in owner atomically creates the scoped conversation and queues its first message. Retrying the same project/key returns the same rows (200, `created:false`). `first_message` requires `project_id` and `idempotency_key`; API tokens and non-owner sessions receive 403 |
 | `GET /conversations/{id}` | | 404 for a task agent's conversation (use `/tasks/{id}/conversation`). `{"conversation":Conversation,"messages":[]ChatMessage}` |
 | `POST /conversations/{id}/attachments` | multipart, one file in the field `file` | `{id,name,mime,size}` (201). Type is sniffed from the bytes; over `chat.attachments.max_size` is 413. 404 for a task agent's conversation. A signed-in person only (the API token gets 403) |
 | `GET /conversations/{id}/attachments/{aid}` | | The file. Images and PDFs inline, anything else as a download, always `nosniff`. 404 for another conversation's attachment or an expired one. A signed-in person only |
@@ -198,8 +198,10 @@ conversations keep their IDs and content and continue to use the old token rules
 
 Task agents delegated from a project chat receive a separate read-only worker token bound to the
 same immutable project ID. It can read tasks, goals and deployments in that project only; it cannot
-read another project or use any write route. Factory-delegated workers keep the existing
-factory-wide read-only worker token.
+read another project or use any write route. Scoped chat can read or steer only task conversations
+whose task is marked as scoped and whose source names that exact chat; project ownership alone
+does not grant conversation authority. Factory-delegated workers keep the existing factory-wide
+read-only worker token.
 
 Project IDs are issued by SQLite. Reconciliation keeps an ID only while both the configured
 repository and clone path stay the same; an explicit project rename keeps the ID, while removal

@@ -201,7 +201,8 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 	}
 	e.d.Bus.Emit(ctx, domain.EvChatMessage, conv.Project, "", "", "tasks settled; orchestrator follows up", msg)
 	if err := e.startTurn(ctx, conv, []string{prompt}, nil, nil); err != nil {
-		return // shutting down; startTurn released the conversation
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return // shutting down; the claimed conversation has been released
 	}
 	f.mu.Lock()
 	delete(f.pending, convID)

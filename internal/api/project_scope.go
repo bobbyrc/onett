@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/bobbyrc/onett/internal/domain"
@@ -126,10 +125,12 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 			return true
 		}
 	case len(parts) >= 2 && parts[0] == "tasks":
+		taskConversationRoute := strings.Contains(path, "/conversation") || strings.HasSuffix(path, "/messages")
 		if task, err := s.opts.Store.GetTask(r.Context(), parts[1]); err == nil && task.ProjectID == project.ID &&
+			(!taskConversationRoute || s.scopedTaskConversation(r, task, conv)) &&
 			(r.Method != http.MethodPost || len(parts) < 3 || parts[2] != "cancel" && parts[2] != "retry" ||
-				parts[2] == "cancel" && s.taskTreeInProject(r, task.ID, project.ID) && s.waitingDependentsInProject(r, task.ID, project.ID) ||
-				parts[2] == "retry" && s.retryReviewTreeInProject(r, task.ID, project.ID)) {
+				parts[2] == "cancel" && s.taskMutationClosureInProject(r, task.ID, project.ID, false) ||
+				parts[2] == "retry" && s.taskMutationClosureInProject(r, task.ID, project.ID, true)) {
 			return true
 		}
 	case path == "goals":
@@ -174,73 +175,55 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 	return false
 }
 
-// waitingDependentsInProject prevents cancellation from indirectly cancelling a foreign queued
-// task whose scheduler dependency points at the scoped task.
-func (s *server) waitingDependentsInProject(r *http.Request, taskID, projectID string) bool {
-	tasks, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{Limit: 10000})
+// taskMutationClosureInProject checks the full cascade before cancel or retry changes state.
+// Parent/child cancellation and scheduler waiters can interleave, so both edges are traversed
+// from every task that the operation may affect.
+func (s *server) taskMutationClosureInProject(r *http.Request, taskID, projectID string, retry bool) bool {
+	tasks, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{Limit: int(^uint(0) >> 1)})
 	if err != nil {
 		return false
 	}
-	seen := map[string]bool{}
-	var visit func(string) bool
-	visit = func(id string) bool {
-		if seen[id] {
-			return true
-		}
-		seen[id] = true
+	byID := make(map[string]domain.Task, len(tasks))
+	for _, task := range tasks {
+		byID[task.ID] = task
+	}
+	if _, ok := byID[taskID]; !ok {
+		return false
+	}
+	set := map[string]bool{taskID: true}
+	changed := true
+	for changed {
+		changed = false
 		for _, task := range tasks {
-			if !slices.Contains(task.WaitingOn, id) {
+			if set[task.ID] {
 				continue
 			}
-			if task.ProjectID != projectID || !visit(task.ID) {
-				return false
+			parentIncluded := set[task.ParentID]
+			waitsOnIncluded := false
+			for _, id := range task.WaitingOn {
+				waitsOnIncluded = waitsOnIncluded || set[id]
+			}
+			staleReview := retry && task.Kind == domain.KindReview && task.ParentID == taskID
+			if parentIncluded || waitsOnIncluded || staleReview {
+				set[task.ID] = true
+				changed = true
 			}
 		}
-		return true
 	}
-	return visit(taskID)
-}
-
-// retryReviewTreeInProject checks every task RetryTask may cancel through stale-review cleanup.
-func (s *server) retryReviewTreeInProject(r *http.Request, rootID, projectID string) bool {
-	children, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{ParentID: rootID, Limit: 10000})
-	if err != nil {
-		return false
-	}
-	for _, child := range children {
-		if child.Kind == domain.KindReview && !s.taskTreeInProject(r, child.ID, projectID) {
+	for id := range set {
+		if byID[id].ProjectID != projectID {
 			return false
 		}
 	}
 	return true
 }
 
-// taskTreeInProject prevents a scoped cancellation from cascading into a child owned by another
-// project. Factory-created parent/child links can cross project boundaries.
-func (s *server) taskTreeInProject(r *http.Request, rootID, projectID string) bool {
-	seen := map[string]bool{}
-	var visit func(string) bool
-	visit = func(id string) bool {
-		if seen[id] {
-			return true
-		}
-		seen[id] = true
-		task, err := s.opts.Store.GetTask(r.Context(), id)
-		if err != nil || task.ProjectID != projectID {
-			return false
-		}
-		children, err := s.opts.Store.ListTasks(r.Context(), store.TaskFilter{ParentID: id, Limit: 10000})
-		if err != nil {
-			return false
-		}
-		for _, child := range children {
-			if !visit(child.ID) {
-				return false
-			}
-		}
-		return true
+func (s *server) scopedTaskConversation(r *http.Request, task domain.Task, authority domain.Conversation) bool {
+	if !task.Scoped || task.ChatConversationID() != authority.ID {
+		return false
 	}
-	return visit(rootID)
+	c, err := s.opts.Store.GetConversation(r.Context(), task.ChatConversationID())
+	return err == nil && c.ProjectID == task.ProjectID && c.ProjectID == authority.ProjectID
 }
 
 func scopeProjectQuery(w http.ResponseWriter, r *http.Request, project domain.ProjectIdentity) bool {

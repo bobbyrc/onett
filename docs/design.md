@@ -86,8 +86,11 @@ and receive a read-only token bound to the same project ID.
 
 The migrations are additive and remain applied if the binary is rolled back. An older binary can
 continue reading legacy IDs and history, but it does not enforce fixed scope for new project
-conversations. Do not send a scoped conversation through an older binary; restore the fixed-scope
-version before using that conversation again.
+conversations. Its name-based signal and friction queries can also mix archived and replacement
+records when a project name is reused. To roll back safely, stop the daemon, back up the database,
+restore the previous binary, and do not operate project chat, signals or friction for a reused
+name; restore the fixed-scope version before resuming those operations. Do not delete or reverse
+the additive migrations.
 
 0. **The CEO model: full autonomy by default.** The owner acts like a CEO and the agents are
    employees. The owner states an idea; onett turns it into shipped, deployed software (goal,

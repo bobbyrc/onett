@@ -1783,7 +1783,8 @@ paths:
         `project` without `project_id` keeps legacy default-project behavior. Supplying `project_id`
         binds the conversation to that immutable project identity. `first_message` is accepted only
         with `project_id` and `idempotency_key`; the conversation and first queued message are stored
-        atomically, and a retry with the same key returns the existing rows.
+        atomically, and a retry with the same key returns the existing rows. Starting project chat
+        with `first_message` requires a signed-in owner; API tokens and non-owner sessions receive 403.
       requestBody:
         required: true
         content:

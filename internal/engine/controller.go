@@ -351,14 +351,17 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 		return fmt.Errorf("%w: %v", api.ErrInvalid, err)
 	}
 	e.cfgMu.Lock()
-	if err := e.d.Store.ReconcileProjects(ctx, configuredProjectIdentities(cfg)); err != nil {
-		e.cfgMu.Unlock()
-		return fmt.Errorf("reconcile project identities: %w", err)
-	}
 	states, err := e.d.Store.ListLoopStates(ctx)
 	if err != nil {
 		e.cfgMu.Unlock()
 		return fmt.Errorf("load project pauses: %w", err)
+	}
+	// Reconciliation archives or creates identities transactionally. Keep it as the last
+	// fallible store operation before publishing the config, so a later read failure cannot
+	// leave SQLite ahead of the active config after a caller rolls its file back.
+	if err := e.d.Store.ReconcileProjects(ctx, configuredProjectIdentities(cfg)); err != nil {
+		e.cfgMu.Unlock()
+		return fmt.Errorf("reconcile project identities: %w", err)
 	}
 	e.projMu.Lock()
 	e.projPaused = make(map[string]bool, len(cfg.Projects))
@@ -660,6 +663,7 @@ func (e *Engine) StartStoredChatMessage(ctx context.Context, conversationID, mes
 	texts, ids := chatTexts(queued)
 	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		e.restoreQueued(ctx, ids)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	return nil
@@ -753,13 +757,12 @@ func messageTexts(msgs []domain.ChatMessage) (texts, ids []string) {
 }
 
 // startTurn runs one orchestrator turn in the background with the given owner message texts
-// joined as its prompt. The conversation is already busy. On failure to start it clears the flag.
+// joined as its prompt. The caller owns the busy claim and must restore messages before releasing
+// it when this returns an error.
 func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids, images []string) error {
-	claimedID := conv.ID
 	var err error
 	conv, err = e.validateChatProject(ctx, conv)
 	if err != nil {
-		e.releaseClaimedConversation(ctx, claimedID)
 		return err
 	}
 	prompt := strings.Join(texts, "\n\n")
@@ -773,7 +776,6 @@ func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts,
 		e.chatReply(runCtx, conv, prompt, ids, chatOpts{images: images})
 	})
 	if !started {
-		e.releaseClaimedConversation(ctx, conv.ID)
 		return errStopped
 	}
 	return nil
@@ -830,6 +832,7 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	texts, ids := chatTexts(queued)
 	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		e.restoreQueued(ctx, ids)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	return nil
@@ -911,7 +914,11 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
 	}
 	texts, ids := chatTexts(retry)
-	return e.startTurn(ctx, conv, texts, ids, chatImages(retry))
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(retry)); err != nil {
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return err
+	}
+	return nil
 }
 
 // EditQueuedMessage changes the text of a message that has not been delivered yet.

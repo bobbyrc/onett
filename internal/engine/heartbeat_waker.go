@@ -112,6 +112,7 @@ func (e *Engine) wakeConversation(ctx context.Context, conv domain.Conversation,
 	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		_, qids := messageTexts(queued)
 		e.restoreQueued(ctx, qids)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	return stored, nil

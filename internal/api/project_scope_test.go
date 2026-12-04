@@ -128,6 +128,7 @@ func TestScopedProjectChatRestrictsReadsAndDelegatedActions(t *testing.T) {
 	assert.Equal(t, http.StatusCreated, createA.Code, createA.Body.String())
 	assert.Equal(t, a.ID, x.ctl.created.ProjectID)
 	assert.True(t, x.ctl.created.Scoped)
+	assert.Equal(t, domain.SourceChatPrefix+convA.ID, x.ctl.created.Source)
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/tasks", `{"project":"onett","kind":"feature","title":"forged source","source":"chat:`+convB.ID+`"}`, withToken(token)).Code)
 	createGoal := x.authReq(t, http.MethodPost, "/api/v1/goals", `{"project":"onett","title":"scoped goal"}`, withToken(token))
 	require.Equal(t, http.StatusCreated, createGoal.Code, createGoal.Body.String())
@@ -167,6 +168,11 @@ func TestScopedFirstSendIsIdempotentAndRequiresProjectID(t *testing.T) {
 
 	body := `{"title":"","project":"onett","project_id":"` + a.ID + `","first_message":"hello","idempotency_key":"first-send-1"}`
 	first := x.authReq(t, http.MethodPost, "/api/v1/conversations", body, withToken(testToken))
+	assert.Equal(t, http.StatusForbidden, first.Code, first.Body.String())
+	operator := x.newUserSession(t, "operator", domain.RoleOperator)
+	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/conversations", body, withCookie(operator)).Code)
+	cookie := x.newUserSession(t, "owner", domain.RoleOwner)
+	first = x.authReq(t, http.MethodPost, "/api/v1/conversations", body, withCookie(cookie))
 	require.Equal(t, http.StatusCreated, first.Code, first.Body.String())
 	var one struct {
 		Conversation domain.Conversation `json:"conversation"`
@@ -179,7 +185,7 @@ func TestScopedFirstSendIsIdempotentAndRequiresProjectID(t *testing.T) {
 	assert.Equal(t, "hello", one.Conversation.Title)
 	assert.Equal(t, one.Conversation.ID, one.Message.ConversationID)
 
-	second := x.authReq(t, http.MethodPost, "/api/v1/conversations", body, withToken(testToken))
+	second := x.authReq(t, http.MethodPost, "/api/v1/conversations", body, withCookie(cookie))
 	require.Equal(t, http.StatusOK, second.Code, second.Body.String())
 	var two struct {
 		Conversation domain.Conversation `json:"conversation"`
@@ -203,6 +209,22 @@ func TestScopedFirstSendIsIdempotentAndRequiresProjectID(t *testing.T) {
 	var old domain.Conversation
 	decode(t, legacy, &old)
 	assert.Empty(t, old.ProjectID, "legacy default-project requests keep their old unscoped semantics")
+}
+
+func TestScopedChatCannotReadOrSteerFactoryTaskConversation(t *testing.T) {
+	x := newHarness(t)
+	a, _ := seedScopeProjects(t, x)
+	ctx := context.Background()
+	conv, err := x.st.CreateConversation(ctx, domain.Conversation{Title: "A", Project: a.Name, ProjectID: a.ID})
+	require.NoError(t, err)
+	legacyTask, err := x.st.CreateTask(ctx, domain.Task{Project: a.Name, ProjectID: a.ID, Source: domain.SourceChatPrefix + conv.ID, Status: domain.TaskRunning})
+	require.NoError(t, err)
+	legacyTask.Scoped = false // ownership is not delegated authority
+	_, err = x.st.UpdateTask(ctx, legacyTask.ID, func(task *domain.Task) error { task.Scoped = false; return nil })
+	require.NoError(t, err)
+	token := scopedAgentToken(a.ID, conv.ID)
+	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodGet, "/api/v1/tasks/"+legacyTask.ID+"/conversation", "", withToken(token)).Code)
+	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/tasks/"+legacyTask.ID+"/messages", `{"text":"steer"}`, withToken(token)).Code)
 }
 
 func TestProjectWorkerTokenReadsOnlyItsProject(t *testing.T) {
