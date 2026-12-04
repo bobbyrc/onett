@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { cx, formatTokens } from '../lib/format';
 import { formatDuration, parseTime } from '../lib/time';
+import { useLostContact } from './ActivityLine';
 import { changedFiles, isLiveRun, liveLabel, summarizeRun, type ToolEntry } from './toolRuns';
 import './ToolRun.css';
 
@@ -17,6 +18,9 @@ const lampLabel: Record<LampState, string> = { live: 'Running', done: 'Completed
 
 /** The lamp sits before the text. The status words ride in the metadata, so the lamp never carries it alone. */
 const Lamp = ({ state }: { state: LampState }) => <span className={cx('tl-lamp', `tl-lamp-${state}`)} aria-hidden="true" />;
+
+/** A live lamp stops blinking while contact is lost: the "running" it shows may be stale. */
+const shownLamp = (lamp: LampState, lost: boolean): LampState => (lamp === 'live' && lost ? 'off' : lamp);
 
 const Chevron = ({ open }: { open: boolean }) => <span className={cx('tl-chev', open && 'open')} aria-hidden="true" />;
 
@@ -47,13 +51,14 @@ function Meta({ status, danger, duration, tokens }: { status: string; danger?: b
 /** One tool call: verb, main argument, `+n −m` for edits. Opens to its input and output. */
 export function ToolLine({ entry, live = false, until, tokens }: { entry: ToolEntry; live?: boolean; /** Time of whatever came next, to say how long the call took. */ until?: string; /** Token total of the run this call ends. */ tokens?: number }) {
   const [open, setOpen] = useState(false);
+  const lost = useLostContact();
   const { tool } = entry;
   const hasDiff = tool.added !== undefined || tool.removed !== undefined;
   const lamp: LampState = entry.resultError ? 'failed' : entry.result !== undefined ? 'done' : live ? 'live' : 'off';
   return (
     <div className="tl">
       <button type="button" className="tl-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Lamp state={lamp} />
+        <Lamp state={shownLamp(lamp, lost)} />
         <span className="tl-text">
           <span className="tl-name">{tool.name}</span>
           {tool.arg ? <span className="tl-arg">{tool.arg}</span> : null}
@@ -63,7 +68,8 @@ export function ToolLine({ entry, live = false, until, tokens }: { entry: ToolEn
         <Meta
           status={lampLabel[lamp].toLowerCase()}
           danger={lamp === 'failed'}
-          duration={lamp === 'live' ? liveElapsed(entry) : spanLabel(entry.time, until)}
+          // The heartbeat figure is frozen at the last one received, so hide it rather than show a stale count.
+          duration={lamp === 'live' ? (lost ? undefined : liveElapsed(entry)) : spanLabel(entry.time, until)}
           tokens={lamp === 'live' ? undefined : tokens}
         />
       </button>
@@ -87,6 +93,7 @@ export function ToolLine({ entry, live = false, until, tokens }: { entry: ToolEn
  */
 export function ToolRun({ calls, active, until, tokens }: { calls: ToolEntry[]; active: boolean; /** Time of the entry after the run, to say how long it took. */ until?: string; /** Token total of the agent run this group ends. */ tokens?: number }) {
   const [open, setOpen] = useState(false);
+  const lost = useLostContact();
   const live = active && isLiveRun(calls);
   const files = changedFiles(calls);
   const added = files.reduce((n, f) => n + f.added, 0);
@@ -96,7 +103,7 @@ export function ToolRun({ calls, active, until, tokens }: { calls: ToolEntry[]; 
   return (
     <div className="tl tl-run">
       <button type="button" className="tl-row tl-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Lamp state={lamp} />
+        <Lamp state={shownLamp(lamp, lost)} />
         {/* Polite, and only the text changes: a new call or the settled summary is announced, a repeat is not. */}
         <span className={cx('tl-summary', live && 'live')} aria-live="polite" aria-atomic="true">
           {live ? liveLabel(calls[calls.length - 1]) : summarizeRun(calls)}
