@@ -61,6 +61,7 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			var approvalItemID string
 			var startedCommandID string
 			var sawApproval bool
+			var commandCompletions int
 			scanner := bufio.NewScanner(&stdout)
 			for scanner.Scan() {
 				var message struct {
@@ -74,7 +75,7 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 				if message.Method == "item/commandExecution/requestApproval" {
 					notifications++
 					approvalID = message.ID
-					if !sawApproval {
+					if !sawApproval || startedCommandID == "" {
 						t.Errorf("approval request emitted before command item/started")
 					}
 					var params struct {
@@ -110,6 +111,7 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 					}
 				}
 				if message.Method == "item/completed" && strings.Contains(string(message.Params), `"type":"commandExecution"`) {
+					commandCompletions++
 					var params struct {
 						Item struct {
 							Status string `json:"status"`
@@ -128,6 +130,13 @@ func TestApprovalFixtureScenarios(t *testing.T) {
 			}
 			if notifications != 1 {
 				t.Fatalf("approval requests = %d, want 1", notifications)
+			}
+			wantCompletions := 0
+			if tt.wantReplies > 0 {
+				wantCompletions = 1
+			}
+			if commandCompletions != wantCompletions {
+				t.Errorf("command completions = %d, want %d", commandCompletions, wantCompletions)
 			}
 			wantResolutions := 0
 			if tt.wantReplies > 0 {
