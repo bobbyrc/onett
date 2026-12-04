@@ -200,6 +200,12 @@ var migrations = []string{
 		data TEXT NOT NULL
 	);
 	CREATE INDEX trigger_firings_trigger ON trigger_firings (trigger_id, at);`,
+
+	// Find the run that produced a chat session without reading the transcript.
+	`CREATE INDEX runs_conversation_session ON runs (
+		json_extract(data, '$.conversation_id'), json_extract(data, '$.session_id'),
+		started_at DESC, id DESC
+	) WHERE json_extract(data, '$.conversation_id') IS NOT NULL;`,
 }
 
 // migrate applies every migration whose version is not yet recorded, each in its own transaction.

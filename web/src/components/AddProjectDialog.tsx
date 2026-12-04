@@ -194,7 +194,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 type="text"
                 autoFocus
                 aria-describedby={signedOut ? hintId : undefined}
-                placeholder="Search, or paste owner/name or a GitHub link"
+                placeholder="Search or paste a repository"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -208,6 +208,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 Check
               </button>
             </span>
+            <span className="field-hint">Use owner/name or a GitHub link.</span>
             {signedOut ? (
               <span id={hintId} className="field-hint">
                 owner/name or a GitHub link. You can check a public repository now; Add stays off until the GitHub CLI is
