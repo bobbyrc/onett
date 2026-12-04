@@ -47,11 +47,11 @@ afterEach(() => {
   saveMutate.mockReset();
 });
 
-function mount(harness = 'claude') {
+function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
-  const initial = { ...blankForm(), name: 'chief-of-staff', harness, model: 'opus', effort: 'high', permissionMode: 'auto' };
+  const initial = { ...blankForm(), name: 'chief-of-staff', harness, model: harness === 'codex' ? 'gpt-6.2-sol' : 'opus', effort: harness === 'codex' ? 'xhigh' : 'high', permissionMode: harness === 'codex' ? 'read-only' : 'auto', ...settings };
   act(() =>
     root!.render(
       <AgentEditor
@@ -131,6 +131,18 @@ describe('AgentEditor harness choices', () => {
       { op: 'set', path: ['harnesses', 'codex-app-server'], value: { type: 'codex', codex: { full_access: false, app_server: true } } },
       expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-app-server' }) }),
     ]);
+  });
+
+  it('restores Codex settings after switching draft type away and back before saving', () => {
+    mount('codex');
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    pick(type, 'codex');
+    expect(control('Permission mode').value).toBe('read-only');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', permission_mode: 'read-only' }) }));
   });
 
   it('canceling new harness creation restores the prior harness settings', () => {
