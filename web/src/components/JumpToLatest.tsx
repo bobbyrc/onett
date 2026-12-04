@@ -1,14 +1,16 @@
-// The "Jump to latest" pill shown above the composer while the reader is away from the end.
+// The "Jump to latest" pill shown above the composer (or, with `className`, elsewhere) while the reader is away from the end.
 interface Props {
   unread: number;
   onClick: () => void;
+  /** Extra class for a place other than the chat composer. */
+  className?: string;
 }
 
-export function JumpToLatest({ unread, onClick }: Props) {
+export function JumpToLatest({ unread, onClick, className }: Props) {
   return (
     <button
       type="button"
-      className="jump-latest"
+      className={className ? `jump-latest ${className}` : 'jump-latest'}
       onClick={onClick}
       // Keep focus where it is (usually the composer) on a pointer press; keyboard activation still works.
       onMouseDown={(e) => e.preventDefault()}
