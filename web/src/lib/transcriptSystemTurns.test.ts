@@ -27,7 +27,7 @@ describe('a conversation the system started', () => {
     const logs = { r1: [log(1, 'system', 'session started (model x)'), log(2, 'text', 'Done.')] };
     const e = orchestratorEntries(messages, logs);
     expect(e.map((x) => x.kind)).toEqual(['divider', 'system', 'text']);
-    expect(e[0]).toMatchObject({ text: 'Automatic update' });
+    expect(e[0]).toMatchObject({ text: 'Automatic follow-up: tasks finished' });
     expect(e[2]).toMatchObject({ text: 'Done.' });
   });
 
@@ -39,6 +39,27 @@ describe('a conversation the system started', () => {
     ];
     const e = orchestratorEntries(messages, { r1: [log(1, 'text', 'one')] });
     expect(e.map((x) => (x as Extract<Entry, { kind: 'text' }>).text)).toEqual(['one', 'two']);
+  });
+});
+
+describe('the divider for a turn the daemon started', () => {
+  const messages = [
+    msg({ id: 's', role: 'system', kind: 'internal', run_id: 'r1', text: '[onett] wake-up' }),
+    msg({ id: 'a', role: 'assistant', run_id: 'r1', text: 'Done.' }),
+  ];
+  const logs = { r1: [log(1, 'text', 'Done.')] };
+  const word = (origin: Parameters<typeof orchestratorEntries>[3]) =>
+    orchestratorEntries(messages, logs, {}, origin).find((x) => x.kind === 'divider');
+
+  it('names the source by the conversation kind', () => {
+    expect(word({ goal_id: 'g1' })).toMatchObject({ text: 'Goal check-in' });
+    expect(word({ kind: 'operations' })).toMatchObject({ text: 'Heartbeat check' });
+    expect(word({ kind: 'trigger' })).toMatchObject({ text: 'Trigger fired' });
+    expect(word({})).toMatchObject({ text: 'Automatic follow-up: tasks finished' });
+  });
+
+  it('puts a goal first when a goal conversation also has a kind', () => {
+    expect(word({ goal_id: 'g1', kind: 'operations' })).toMatchObject({ text: 'Goal check-in' });
   });
 });
 

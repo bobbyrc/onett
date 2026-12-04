@@ -1,7 +1,7 @@
 // Small rules the Chat page applies, kept pure so they are testable: what the composer allows and
 // which lamp a task agent shows. A lamp always comes with a text label, so colour is never the
 // only signal.
-import type { AgentConversation, Conversation, TaskStatus } from '../types';
+import type { AgentConversation, Conversation, GoalStatus, TaskStatus } from '../types';
 import { humanize } from './format';
 
 export interface ComposerInput {
@@ -37,7 +37,8 @@ export function composerState(input: ComposerInput): ComposerState {
   return { enabled: true, placeholder };
 }
 
-export type ChatLamp = 'run' | 'call' | 'stop' | 'done';
+/** `ok` is a lit green that does not blink (a goal that is active); `idle` is a resting grey. */
+export type ChatLamp = 'run' | 'ok' | 'idle' | 'call' | 'stop' | 'done';
 
 export interface ChatLampState {
   lamp: ChatLamp;
@@ -61,6 +62,14 @@ export function taskLamp(status: TaskStatus): ChatLampState {
   if (status === 'blocked' || status === 'failed') return { lamp: 'stop', label };
   if (status === 'awaiting_approval') return { lamp: 'call', label };
   return { lamp: 'done', label };
+}
+
+/** The lamp on the chip under an orchestrator turn that created a goal. */
+export function goalLamp(status: GoalStatus): ChatLampState {
+  if (status === 'active') return { lamp: 'ok', label: 'active' };
+  if (status === 'paused') return { lamp: 'idle', label: 'paused' };
+  if (status === 'blocked') return { lamp: 'stop', label: 'blocked' };
+  return { lamp: 'done', label: 'done' };
 }
 
 const ERROR_TURN_STATUSES = new Set(['failed', 'denied', 'stalled', 'timed_out']);

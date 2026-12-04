@@ -481,7 +481,14 @@ divider ("New session") where a retry started a new session; a run with no recor
 labelled "Task (prompt not recorded)". A run that did not succeed ends with a "turn stopped" note
 (below), because a stalled or denied run has no last words of its own. Lines of the live run arrive as `run.log` events, so tool
 rows appear as they happen. When an orchestrator turn created tasks, a chip under that turn shows
-each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links.
+each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links. A turn
+that created a goal gets a goal chip beside them: the lamp, "Goal: {title}", the status word, and
+"open goal" (`/goals/:id`) and "conversation" (`/chat/:conversation_id`) links. It matches the goal's
+`created_by_run` to the turn's run. Active is a green lamp that does not blink, paused a grey one,
+blocked red and done the grey of finished work. A goal's own thread adds "goal {title}" to its
+header sub line, linked to the goal (on a phone, the second row ends in "goal ›"). The divider for a
+turn the daemon started names its source: "Goal check-in", "Heartbeat check" (the operations
+conversation), "Trigger fired", or "Automatic follow-up: tasks finished" for an ordinary chat.
 
 While a run is live a line shows "Working · 3m 41s · output 2s ago" with a link to the run and a
 **Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has

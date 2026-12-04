@@ -156,6 +156,7 @@ export const goals: Goal[] = [
     stalled_turns: 1,
     last_turn_at: NOW,
     summary: LONG_TITLE,
+    created_by_run: RUN_ID,
     created_at: EARLIER,
     updated_at: NOW,
   },
