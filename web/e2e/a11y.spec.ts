@@ -72,6 +72,46 @@ test.describe('keyboard, desktop', () => {
     await expect(page.getByText('Cannot reach onett.')).toHaveCount(0);
   });
 
+  test('Deploys keeps a recovered session notice when returning to a denied filter offline', async ({ page }) => {
+    let allProjectCalls = 0;
+    await page.route('**/api/v1/deployments*', async (route) => {
+      const url = new URL(route.request().url());
+      const project = url.searchParams.get('project') ?? '';
+      if (project === 'onett') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+          { id: 'fresh', project: 'onett', ref: 'fresh-ref-123456', provider_id: 'local', state: 'healthy', log: 'fresh release log', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+        ]) });
+      }
+      allProjectCalls++;
+      if (allProjectCalls === 1) return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"forbidden"}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 'recovered', project: 'onett', ref: 'recovered-ref-1234', provider_id: 'local', state: 'deploying', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+      ]) });
+    });
+    await page.goto('/deploys');
+    await expect(page.getByText('You don’t have access to deploys.')).toBeVisible();
+    await page.locator('.filter-bar select').selectOption('onett');
+    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('You don’t have access to deploys.')).toHaveCount(0);
+
+    await page.context().setOffline(true);
+    await page.locator('.filter-bar select').selectOption('');
+    await expect(page.getByText('Cannot reach onett.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('You don’t have access to deploys.')).toHaveCount(0);
+    await expect(page.getByText('healthy')).toHaveCount(0);
+    await expect(page.getByText('fresh release log')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View release log' })).toHaveCount(0);
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await page.context().setOffline(false);
+    await expect(page.getByText('deploying')).toBeVisible();
+    await expect(page.getByText('Cannot reach onett.')).toHaveCount(0);
+  });
+
   test('the first Tab stop skips to the page content', async ({ page }) => {
     await page.goto('/tasks');
     await page.locator('main.main').waitFor();

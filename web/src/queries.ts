@@ -168,8 +168,18 @@ export function useDeploymentsPage(project: string, account = '') {
   // The app clears the query client when the session ends. Keep this account-level marker for
   // that whole session so query garbage collection cannot make a prior 403 disappear.
   qc.setQueryDefaults(['deployments', 'denial'], { gcTime: Infinity });
+  // Observe the account marker separately from each filter's discarded result. A filter may
+  // remain marked denied after another filter has already restored access for this session.
+  const denial = useQuery<DeploymentsDenial>({
+    queryKey: denialKey,
+    queryFn: async () => ({ epoch: 0, denied: false }),
+    enabled: false,
+    initialData: { epoch: 0, denied: false },
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
   const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}), session });
-  return useQuery<DeploymentsPageResult>({
+  const deployments = useQuery<DeploymentsPageResult>({
     queryKey: listKey,
     queryFn: async () => {
       const denial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
@@ -209,6 +219,7 @@ export function useDeploymentsPage(project: string, account = '') {
     },
     refetchInterval: LIST_REFRESH_MS,
   });
+  return { ...deployments, sessionDenied: denial.data.denied };
 }
 
 export function useSignals(project: string) {

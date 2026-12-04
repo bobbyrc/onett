@@ -8,9 +8,18 @@ import { ApiError } from '../api';
 import { keys } from '../keys';
 import { getAuthSessionGeneration, loadAuthState, signIn, UNAUTHORIZED_EVENT } from '../auth';
 
-const api = vi.hoisted(() => ({ listDeployments: vi.fn(), listProjects: vi.fn() }));
-vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
+const api = vi.hoisted(() => ({
+  listDeployments: vi.fn(),
+  listProjects: vi.fn(),
+  realListDeployments: undefined as unknown as typeof import('../api').listDeployments,
+}));
+vi.mock('../api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../api')>();
+  api.realListDeployments = original.listDeployments;
+  return { ...original, listDeployments: api.listDeployments, listProjects: api.listProjects };
+});
 import { Deploys } from './Deploys';
+import { useMe } from '../auth';
 
 const row = (overrides: Partial<Deployment>): Deployment => ({
   id: 'dep1', project: 'onett', ref: '1234567890abcdef', provider_id: 'local', state: 'healthy',
@@ -111,7 +120,7 @@ describe('Deploys loading and errors', () => {
   });
 
   it('clears cached rows across project filters when access is denied', async () => {
-    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden')).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden')).mockRejectedValue(new TypeError('Failed to fetch'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     client.setQueryData(pageKey('onett'), { kind: 'rows', rows: [row({})] }, { updatedAt: 0 });
     client.setQueryData(pageKey(''), { kind: 'rows', rows: [row({ id: 'other' })] });
@@ -129,7 +138,7 @@ describe('Deploys loading and errors', () => {
 
   it('keeps account-wide denial visible on an uncached filter when its request fails offline', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      .mockRejectedValue(new TypeError('Failed to fetch'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
@@ -141,6 +150,41 @@ describe('Deploys loading and errors', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
     onlineManager.setOnline(true);
+  });
+
+  it('uses current session access after another filter succeeds, while hiding a denied filter offline', async () => {
+    api.listDeployments.mockImplementation(({ project }: { project: string }) => {
+      if (!project) return Promise.reject(new ApiError(403, 'forbidden'));
+      if (project === 'onett') return Promise.resolve([row({ id: 'fresh', log: 'fresh log' })]);
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function SwitchProject() {
+      const navigate = useNavigate();
+      return <><Deploys /><button onClick={() => navigate('/deploys?project=onett')}>Onett</button><button onClick={() => navigate('/deploys')}>All projects</button></>;
+    }
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<SwitchProject />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Onett' }));
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+
+    onlineManager.setOnline(false);
+    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    await client.refetchQueries({ queryKey: pageKey('') });
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.queryByText('fresh log')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
+
+    api.listDeployments.mockResolvedValue([row({ id: 'recovered' })]);
+    onlineManager.setOnline(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    expect(screen.queryByText('Cannot reach onett.')).not.toBeInTheDocument();
+    view.unmount();
   });
 
   it('keeps account denial after inactive list queries are evicted', async () => {
@@ -317,9 +361,22 @@ describe('Deploys loading and errors', () => {
   });
 
   it('leaves 401 handling to the app sign-in flow', async () => {
-    api.listDeployments.mockRejectedValueOnce(new ApiError(401, 'unauthorized'));
-    renderPage([]);
-    await waitFor(() => expect(api.listDeployments).toHaveBeenCalled());
+    const user = { username: 'owner', role: 'owner', created_at: '', updated_at: '' };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      if (path.endsWith('/auth/state')) return new Response(JSON.stringify({ setup_required: false, user }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path.endsWith('/deployments')) return new Response('{"error":"unauthorized"}', { status: 401, headers: { 'Content-Type': 'application/json' } });
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await loadAuthState();
+    api.listDeployments.mockImplementation(api.realListDeployments);
+    function AuthBoundary() {
+      return useMe() ? <Deploys /> : <p>Sign in</p>;
+    }
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<AuthBoundary />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('Sign in')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/deployments?limit=200', expect.objectContaining({ method: 'GET' }));
     expect(screen.queryByText('Could not load deploys.')).not.toBeInTheDocument();
     expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
   });

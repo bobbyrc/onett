@@ -22,15 +22,16 @@ export function Deploys() {
   const account = me?.username ?? '';
   const deployments = useDeploymentsPage(project, account);
   const [open, setOpen] = useState<Deployment | null>(null);
-  const denied = deployments.data?.kind === 'denied';
+  const denied = deployments.sessionDenied;
+  const discarded = deployments.data?.kind === 'denied';
   const rows = deployments.data?.kind === 'rows' ? deployments.data.rows : undefined;
   const paused = deployments.fetchStatus === 'paused';
   const recoverableError = deployments.isError || paused;
-  const canShowRows = rows !== undefined && !denied && !(deployments.error instanceof ApiError && deployments.error.status === 401);
+  const canShowRows = rows !== undefined && !discarded && !denied && !(deployments.error instanceof ApiError && deployments.error.status === 401);
 
   useEffect(() => {
-    if (denied) setOpen(null);
-  }, [denied]);
+    if (denied || discarded) setOpen(null);
+  }, [denied, discarded]);
 
   const columns: Column<Deployment>[] = [
     { key: 'project', header: 'Project', cell: (d) => d.project },
@@ -75,7 +76,7 @@ export function Deploys() {
       <div className="filter-bar">
         <ProjectSelect value={project} onChange={setProject} showLoadError />
       </div>
-      {deployments.isPending && !paused ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
+      {(deployments.isPending || (deployments.isFetching && discarded)) && !paused && !denied ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
       {denied ? (
         <p className="muted">You don’t have access to deploys.</p>
       ) : recoverableError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
