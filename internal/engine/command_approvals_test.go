@@ -313,6 +313,12 @@ func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T
 	if err := <-registered; !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("registration error = %v, want conflict", err)
 	}
+	if pending, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending); err != nil || len(pending) != 0 {
+		t.Fatalf("pending approvals after revoked registration cleanup = %+v, %v; want none", pending, err)
+	}
+	if rows, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100}); err != nil || len(rows) != 1 || rows[0].Type != domain.EvApprovalDecided {
+		t.Fatalf("events after revoked registration cleanup = %+v, %v; want one terminal event", rows, err)
+	}
 	if _, err := env.e.DecideCommandApproval(env.ctx, "inflight-command", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
 		t.Fatalf("decision after invalidation = %v, want conflict", err)
 	}

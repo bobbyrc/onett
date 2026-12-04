@@ -114,7 +114,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	commandReplies.Lock()
 	if registration.revoked {
 		commandReplies.Unlock()
-		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
+		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
 	// Lock before making the binding visible. Invalidation can find it as soon as
@@ -132,13 +132,14 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	data, _ := json.Marshal(created)
 	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
 		binding.mu.Unlock()
-		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
+		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
 	commandReplies.Lock()
 	if binding.revoked || registration.revoked {
 		commandReplies.Unlock()
 		binding.mu.Unlock()
+		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
 	// Readiness and revocation share the same boundary: whichever acquires the
@@ -147,6 +148,15 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	commandReplies.Unlock()
 	binding.mu.Unlock()
 	return created, nil
+}
+
+// cleanupRevokedRegistration settles a row after its process-local reply capability was
+// revoked. Use a bounded context because the caller's context may have been cancelled after
+// invalidation linearized but before its durable update completed.
+func (e *Engine) cleanupRevokedRegistration(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = e.invalidateCommand(ctx, id, domain.ApprovalInvalidated)
 }
 
 func containsSuppliedSecret(text string, secretEnv []string) bool {
