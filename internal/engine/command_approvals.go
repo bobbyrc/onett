@@ -41,7 +41,7 @@ var commandReplies = struct {
 	registering map[*Engine]map[string]*commandRegistration
 }{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
 
-var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|[\s'"` + "`" + `])(?:-u|--user)(?:\s*=\s*|\s+|[^\s])(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s]*:[^\s]+))`)
+var commandCredentialPattern = regexp.MustCompile(`(?i)(?:https?://[^\s/@:]+:[^\s/@]+@|\b(?:gh[pousr]_[A-Za-z0-9]{12,}|Bearer\s+\S+|Basic\s+[A-Za-z0-9+/=]{8,}|(?:token|secret|password|api[_-]?key)\s*[:=]\s*\S+)|(?:^|[\s'"` + "`" + `])(?:-u|--user)(?:\s*=\s*|\s+|[^\s])(?:"[^"\r\n]*:[^"\r\n]*"|'[^'\r\n]*:[^'\r\n]*'|[^\s]*:[^\s]+)|(?:^|\s)--proxy-user(?:=|\s+)[^\s:]+:[^\s]+)`)
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
 // Codex integration must call this only after affirmative eligibility and display-safety checks.

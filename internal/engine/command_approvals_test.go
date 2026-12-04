@@ -108,6 +108,8 @@ func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
 		`curl '-'uadmin:s3cretpass https://example.test`,
 		`curl --'-user'=admin:s3cretpass https://example.test`,
 		"curl --user=admin:s3cretpass https://example.test",
+		"curl --proxy-user fixture:synthetic https://example.test",
+		"curl --proxy-user=fixture:synthetic https://example.test",
 		`curl --user "admin:s3cret pass" https://example.test`,
 		"curl -H 'Authorization: Basic YWRtaW46c2VjcmV0' https://example.test",
 	} {

@@ -154,7 +154,9 @@ never retried. The future Codex integration must call `RecoverCommandApprovals` 
 wait for it to finish before serving decisions or exposing pending rows. This invalidates
 unresolved command rows because reply handles are process-local. Integration code must separately
 prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
-before calling `RegisterCommandApproval`. The broker redacts known run secrets in the title and
+before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
+so unattended requests are settled and their live transport receives a decline at expiry. The
+broker redacts known run secrets in the title and
 reason, but refuses registration if redaction would alter the command or working directory so
 the displayed operation always matches the live request. It also refuses likely credential
 literals and unsafe or oversized display text; callers must supply the run's secret environment.
