@@ -1,0 +1,9 @@
+/onett
+/web/node_modules
+/web/dist
+/internal/api/webdist/*
+!/internal/api/webdist/.keep
+.onett-run/
+*.db
+.playwright-mcp/
+/web/e2e-results
