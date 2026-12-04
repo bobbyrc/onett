@@ -1,17 +1,19 @@
 // Config ease audit walk (docs/proposals/config-ease/audit.md). Drives each common config job
 // against the in-browser mock with the real config schema and a dogfood-like onett.yaml, and
 // shoots each step at desktop and phone width into e2e-results/walk/.
-import { test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mockBackend } from './mock';
+import type { ConfigChange, User } from '../src/types';
 import * as d from './page-fixtures';
 
 const OUT = 'e2e-results/walk';
-const real = JSON.parse(readFileSync('e2e/config-walk-schema.json', 'utf8'));
+const schema = JSON.parse(readFileSync('e2e/config-walk-schema.json', 'utf8'));
 const PATH = '/Users/owner/.config/onett/onett.yaml';
 const DOC = {
   server: { addr: '127.0.0.1:7777', data_dir: '/Users/owner/.local/share/onett' },
   limits: { max_concurrent_runs: 2, max_runs_per_project: 2, stall_timeout: '15m', run_timeout: '90m', max_attempts: 3, daily_budget_usd: 25 },
+  self_project: 'onett',
   harnesses: { claude: { type: 'claude-code', claude: { full_access: true } } },
   routing: { feature: 'senior-engineer' },
   policies: { default: { require_checks: true, extra_rules: [{ risk: 'high', reason: 'release pipeline', paths: ['deploy/**'] }] } },
@@ -41,30 +43,133 @@ const AGENTS = [
   description: description as string, args: [], kinds: kinds as string[], uses: [],
 }));
 
-type Scene = { name: string; route: string; full?: boolean; steps?: (page: Page) => Promise<void>; patch?: { status: number; body: unknown } };
+type Scene = { name: string; route: string; full?: boolean; steps?: (page: Page) => Promise<void> };
 
-async function install(page: Page, scene: Scene) {
+async function install(page: Page) {
+  const doc = structuredClone(DOC);
+  const document = doc as unknown as Record<string, unknown>;
+  let revision = 1;
+  let projects = d.projects.filter((p) => p.name in doc.projects);
+  const users: User[] = d.users.map((user) => ({ ...user }));
+  let triggers = structuredClone(d.triggers);
+  const secrets = new Map([['SENTRY_AUTH_TOKEN', false]]);
+  const name = 'audit-demo';
+  const repo = 'example-org/audit-demo';
+  const version = () => String(revision);
+  const saved = (restart_required: string[] = []) => ({ version: version(), restart_required });
+
   await mockBackend(page);
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname.replace(/^\/api\/v1/, '');
     const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (req.method() !== 'GET') {
-      if (path === '/config/document' && scene.patch) return json(scene.patch.body, scene.patch.status);
-      if (path === '/config/document') return json({ version: 'v2', restart_required: [] });
+      if (path === '/projects/inspect') {
+        const result = { repo, name, github: true, private: false, copy: { ok: true, error: '' },
+          default_branch: 'main', branch_from: 'github', pull_requests: { ok: true, gh_user: 'owner', error: '' },
+          guess: { setup: [], checks: [], top_files: ['README.md'] }, suggest: '' };
+        const lines = ['copy', 'branch', 'pull_requests', 'guess'].map((step) =>
+          JSON.stringify({ step: { name: step, state: 'done' } }));
+        return route.fulfill({ contentType: 'application/x-ndjson', body: [...lines, JSON.stringify({ result })].join('\n') + '\n' });
+      }
+      if (path === '/projects') {
+        const body = req.postDataJSON();
+        const { branch, policy, instructions, setup, checks } = body;
+        const project = { name, repo, default_branch: branch || 'main', policy: policy || 'default' };
+        Object.assign(doc.projects, { [name]: { ...project, instructions, setup, checks } });
+        const view = {
+          ...projects[0], ...project, deploy: null, observe: [], paused: false,
+          counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 },
+        };
+        projects = [...projects, view];
+        revision++;
+        return json({ ...view, ...saved() });
+      }
+      if (path.startsWith('/projects/') && req.method() === 'DELETE') {
+        const project = path.split('/')[2];
+        delete (doc.projects as Record<string, unknown>)[project];
+        projects = projects.filter((p) => p.name !== project);
+        revision++;
+        return json(saved());
+      }
+      if (path === '/config/document') {
+        const { changes, version: base } = req.postDataJSON() as { changes: ConfigChange[]; version: string };
+        expect(base).toBe(version());
+        if (changes.some((c) => c.path.join('.') === 'limits.max_concurrent_runs' && Number(c.value) < 0)) {
+          return json({ error: 'the config is not valid', problems: [{ path: 'limits.max_concurrent_runs', message: 'must be greater than 0' }] }, 422);
+        }
+        const address = doc.server.addr;
+        for (const change of changes) {
+          let parent = document;
+          for (const key of change.path.slice(0, -1)) parent = (parent[key] ??= {}) as Record<string, unknown>;
+          const key = change.path.at(-1)!;
+          if (change.op === 'set') parent[key] = change.value;
+          else delete parent[key];
+        }
+        revision++;
+        return json(saved(address === doc.server.addr ? [] : ['server.addr']));
+      }
+      if (path.startsWith('/secrets/')) {
+        const key = path.split('/').at(-1)!;
+        secrets.set(key, true);
+        return json({ name: key, set: true, shadowed: false });
+      }
+      if (path === '/channels/test' || path === '/notify/test') {
+        const entries = document[path.split('/')[1]] as unknown[] | undefined;
+        expect(entries?.[req.postDataJSON().index]).toBeDefined();
+        return json({ ok: true });
+      }
+      if (path === '/users') {
+        const { username, role } = req.postDataJSON();
+        const user: User = { username, role, created_at: d.FROZEN, updated_at: d.FROZEN };
+        users.push(user);
+        return json(user, 201);
+      }
+      if (path.endsWith('/role') && path.startsWith('/users/')) {
+        const user = users.find((u) => u.username === path.split('/')[2])!;
+        user.role = req.postDataJSON().role;
+        return json(user);
+      }
+      if (path.startsWith('/triggers/') && req.method() === 'PATCH') {
+        const id = path.split('/')[2];
+        triggers = triggers.map((t) => t.id === id ? { ...t, ...req.postDataJSON() } : t);
+        return json(triggers.find((t) => t.id === id));
+      }
       return route.fallback();
     }
     if (path === '/auth/state') return json({ setup_required: false, user: d.owner });
-    if (path === '/config/document') return json({ path: PATH, version: 'v1', document: DOC, ...real });
-    if (path === '/config') return json({ ...d.config, path: PATH, harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' } }, projects: { onett: { name: 'onett', repo: 'bobbyrc/onett', default_branch: 'main', policy: 'default' }, 'home-lab': { name: 'home-lab', repo: 'bobbyrc/home-lab', default_branch: 'main', policy: 'default' } } });
-    if (path === '/agents') return json(AGENTS);
-    if (path === '/secrets') return json({ secrets: [
-      { name: 'SENTRY_AUTH_TOKEN', set: true, source: 'file', referenced_by: ['projects.onett.observe[0].options.token_env'] },
-      { name: 'TELEGRAM_BOT_TOKEN', set: false, source: '', referenced_by: [] },
+    if (path === '/github/repos') return json({ gh: { signed_in: true, user: 'owner', host: 'fixture' }, repos: [
+      { full_name: repo, private: false, description: 'Sample repository', default_branch: 'main', pushed_at: d.FROZEN, project: null },
     ] });
-    if (path === '/users') return json(d.users);
-    if (path === '/loops') return json(d.loops);
-    if (path === '/projects') return json(d.projects);
+    if (path === '/config/document') return json({ path: PATH, version: version(), document: doc, ...schema });
+    if (path === '/config') return json({ ...d.config, path: PATH, harnesses: { codex: { type: 'codex' }, ...doc.harnesses }, projects: doc.projects });
+    if (path === '/agents') {
+      const entries = document.agents as Record<string, { harness?: string }> | undefined;
+      const harnesses = doc.harnesses as Record<string, { type: string }>;
+      return json(AGENTS.map((agent) => {
+        const entry = entries?.[agent.name];
+        const harness = entry?.harness ?? agent.harness;
+        return { ...agent, ...entry, harness_type: harnesses[harness]?.type ?? agent.harness_type };
+      }));
+    }
+    if (path === '/secrets') return json({ secrets: [...secrets].map(([name, set]) => ({
+      name, set, source: set ? 'file' : '', referenced_by: name === 'SENTRY_AUTH_TOKEN' ? ['projects.onett.observe[0].options.token_env'] : [],
+    })) });
+    if (path === '/users') return json(users);
+    if (path === '/loops') {
+      const global = document.loops as Record<string, { enabled?: boolean; every?: string }> | undefined;
+      return json(d.loops.filter((loop) => loop.project === 'onett').flatMap((loop) =>
+        projects.map(({ name: project }) => {
+          const override = project === 'onett' ? doc.projects.onett.loops?.issue_intake : undefined;
+          const local = loop.name === 'issue_intake' ? override : undefined;
+          const settings = { ...global?.[loop.name], ...local };
+          const enabled = loop.name === 'self_update' ? false
+            : settings.enabled ?? (loop.name === 'retro' ? project === doc.self_project : true);
+          return { ...loop, ...settings, project, enabled };
+        })));
+    }
+    if (path === '/projects') return json(projects);
+    if (path === '/triggers') return json(triggers);
     if (path === '/stats') return json(d.stats);
     if (path === '/triggers') return json(d.triggers);
     if (path === '/trigger-firings') return json(d.triggerFirings);
@@ -81,6 +186,19 @@ async function install(page: Page, scene: Scene) {
 const click = (name: string | RegExp) => async (page: Page) => {
   await page.getByRole('button', { name, exact: typeof name === 'string' }).first().click();
 };
+
+async function saveConfig(p: Page) {
+  await click('Save')(p);
+  await expect(p.getByText('Saved and reloaded.', { exact: true })).toBeVisible();
+}
+
+async function addProject(p: Page) {
+  await click('Add project')(p);
+  await p.getByPlaceholder('Search, or paste owner/name or a GitHub link').fill('example-org/audit-demo');
+  await click('Check')(p);
+  await p.getByRole('radio', { name: /^No setup or checks/ }).check();
+  await click('Add audit-demo')(p);
+}
 
 const SCENES: Scene[] = [
   // Job 1: switch a role's harness, model and effort.
@@ -123,13 +241,140 @@ const SCENES: Scene[] = [
     const box = p.getByRole('spinbutton').first();
     await box.fill('4');
   } },
-  { name: 'j4-save-saved', route: '/config?section=limits', patch: { status: 200, body: { version: 'v2', restart_required: ['server.addr'] } }, steps: async (p) => {
+  { name: 'j4-save-saved', route: '/config?section=limits', steps: async (p) => {
     await p.getByRole('spinbutton').first().fill('4');
-    await p.getByRole('button', { name: 'Save', exact: true }).click();
+    await saveConfig(p);
+    await expect(p.getByRole('button', { name: 'Restart now' })).toHaveCount(0);
   } },
-  { name: 'j4-save-error', route: '/config?section=limits', patch: { status: 422, body: { error: 'invalid config', problems: [{ path: 'limits.max_concurrent_runs', message: 'must be at least 1' }] } }, steps: async (p) => {
-    await p.getByRole('spinbutton').first().fill('0');
-    await p.getByRole('button', { name: 'Save', exact: true }).click();
+  { name: 'j4-save-error', route: '/config?section=limits', steps: async (p) => {
+    await p.getByRole('spinbutton').first().fill('-1');
+    await click('Save')(p);
+    await expect(p.getByText('must be greater than 0', { exact: false }).first()).toBeVisible();
+  } },
+  { name: 'j1-role-saved', route: '/config?section=agents', steps: async (p) => {
+    await p.getByPlaceholder('harness name').fill('codex-chat');
+    await click('Add harness')(p);
+    const card = p.getByText('codex-chat', { exact: true }).locator('..').locator('..');
+    await card.getByRole('combobox', { name: /^Type/ }).selectOption('codex');
+    await card.getByRole('checkbox', { name: /^App server/ }).check();
+    await saveConfig(p);
+    await p.goto('/agents');
+    const role = p.locator('.card', { hasText: 'Chief of Staff' });
+    await role.getByRole('button', { name: 'Edit' }).click();
+    await p.getByRole('combobox', { name: 'Harness', exact: true }).selectOption('codex-chat');
+    await p.getByRole('combobox', { name: 'Model', exact: true }).fill('gpt-5.5');
+    await p.getByRole('combobox', { name: 'Effort', exact: true }).selectOption('high');
+    await click('Save agent')(p);
+    await expect(role).toContainText('codex-chat (codex)');
+    await expect(role).toContainText('gpt-5.5');
+    await role.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j2-project-added', route: '/projects', steps: async (p) => {
+    await addProject(p);
+    const ready = p.getByText('Ready for work', { exact: true });
+    await expect(ready).toBeVisible();
+    await ready.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j2-project-edited', route: '/projects', steps: async (p) => {
+    await p.getByRole('link', { name: 'Edit settings' }).first().click();
+    const branch = p.getByLabel(/^Default branch/).first();
+    const health = p.getByLabel(/^Health url/i).first();
+    const env = p.locator('input[id="projects.onett.env.GOPROXY"]');
+    const policy = p.getByLabel('Policy', { exact: true }).first();
+    await branch.fill('release');
+    await health.fill('http://127.0.0.1:7910/health');
+    await env.fill('direct');
+    await policy.fill('supervised');
+    await saveConfig(p);
+    await p.reload();
+    await expect(branch).toHaveValue('release');
+    await expect(health).toHaveValue('http://127.0.0.1:7910/health');
+    await expect(env).toHaveValue('direct');
+    await expect(policy).toHaveValue('supervised');
+    await policy.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j2-project-removed', route: '/projects', steps: async (p) => {
+    await addProject(p);
+    await click('Done')(p);
+    const project = p.locator('.project-sheet', { hasText: 'audit-demo' });
+    await expect(project).toBeVisible();
+    p.once('dialog', (dialog) => dialog.accept());
+    await project.getByRole('button', { name: 'Remove', exact: true }).click();
+    await expect(project).toHaveCount(0);
+  } },
+  ...['Telegram', 'Discord', 'ntfy'].map((provider): Scene => ({
+    name: `j3-${provider.toLowerCase()}-tested`, route: '/config?mode=setup', steps: async (p) => {
+      await click(provider)(p);
+      if (provider === 'ntfy') {
+        await p.getByLabel('Topic', { exact: true }).fill('audit-fixture');
+        await p.getByLabel('ntfy access token').fill('fixture-only');
+        await click('Save')(p);
+      } else {
+        await p.getByLabel(`${provider} bot token`).fill('fixture-only');
+        await p.getByLabel(`Your ${provider} user ID`).fill(provider === 'Telegram' ? '123456789' : '123456789012345678');
+        await click('Save & connect')(p);
+      }
+      await click(/^Send test/)(p);
+      const sent = p.getByText('Sent. Check that it arrived.');
+      await expect(sent).toBeVisible();
+      await sent.scrollIntoViewIfNeeded();
+    },
+  })),
+  { name: 'j4-restart', route: '/config?section=server', steps: async (p) => {
+    await p.getByLabel(/^Addr/).fill('127.0.0.1:7888');
+    await click('Save')(p);
+    const restart = p.getByRole('button', { name: 'Restart now' });
+    await expect(restart).toBeVisible();
+    await restart.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j4-policy-saved', route: '/config?section=policies', steps: async (p) => {
+    const risk = p.getByLabel(/^Risk/).first();
+    await risk.fill('medium');
+    await saveConfig(p);
+    await p.reload();
+    await expect(risk).toHaveValue('medium');
+    await risk.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j5-secret-set', route: '/config?mode=secrets', steps: async (p) => {
+    await click('Set')(p);
+    await p.getByLabel('New value for SENTRY_AUTH_TOKEN').fill('fixture-only');
+    await click('Save')(p);
+    await expect(p.getByRole('button', { name: 'Replace', exact: true })).toBeVisible();
+  } },
+  { name: 'j6-user-saved', route: '/users', steps: async (p) => {
+    await click('Add user')(p);
+    await p.getByLabel('Username').fill('audit-user');
+    await p.getByLabel('Password', { exact: true }).fill('fixture-only-password');
+    await p.getByRole('combobox', { name: 'Role', exact: true }).selectOption('operator');
+    await click('Create user')(p);
+    const row = p.getByRole('row', { name: /audit-user/ });
+    await row.getByRole('combobox').selectOption('viewer');
+    await expect(row.getByRole('combobox')).toHaveValue('viewer');
+    await expect(row.getByRole('combobox')).toBeEnabled();
+    await p.reload();
+    await expect(row.getByRole('combobox')).toHaveValue('viewer');
+    await row.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j7-loop-saved', route: '/config?section=loops', steps: async (p) => {
+    const group = p.getByText('Prod watch', { exact: true }).first().locator('..');
+    await group.getByRole('checkbox', { name: /^Enabled/ }).check();
+    await group.getByLabel(/^Every/).fill('12m');
+    await saveConfig(p);
+    await p.goto('/loops');
+    const schedule = p.getByText('every 12m', { exact: true }).filter({ visible: true }).first();
+    await expect(schedule).toBeVisible();
+    await schedule.scrollIntoViewIfNeeded();
+  } },
+  { name: 'j7-trigger-saved', route: '/triggers', steps: async (p) => {
+    await click('Edit Friday release notes')(p);
+    await p.getByRole('textbox', { name: 'At' }).fill('15:00');
+    await click('Save')(p);
+    await expect(p.getByRole('dialog')).toHaveCount(0);
+    await expect(p.getByText(/Friday.*15:00/).first()).toBeVisible();
+    await click('Turn off Friday release notes')(p);
+    const on = p.getByRole('button', { name: 'Turn on Friday release notes' });
+    await expect(on).toBeVisible();
+    await on.scrollIntoViewIfNeeded();
   } },
   { name: 'j6-add-user', route: '/users', steps: click('Add user') },
 ];
@@ -146,7 +391,7 @@ for (const vp of VIEWPORTS) {
     for (const scene of SCENES) {
       test(scene.name, async ({ page }) => {
         await page.clock.setFixedTime(new Date(d.FROZEN));
-        await install(page, scene);
+        await install(page);
         await page.goto(scene.route);
         await page.locator('main.main').waitFor();
         await page.waitForLoadState('networkidle');

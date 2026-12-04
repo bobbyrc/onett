@@ -21,28 +21,44 @@ acceptance criteria, and the doc changes that follow them.
   harness; a `log` notifier).
 - The script is `walk/config-walk.spec.ts`; `walk/README.md` says how to run it again. Shots are
   in `shots/`, named `<job>-<step>-<desktop|phone>.png`. A shot of a long page is the whole page.
-- One limit: the shared mock does not answer the Add project dialog's repository list, so that
-  dialog shows "not mocked". It was designed and shot already in
-  [add-project/](../add-project/README.md), and it is not re-audited here.
+- The walk adds in-memory writes and readback to the shared shots mock. Repository discovery and
+  check results, config reloads, role and user changes, secret presence, loop status, trigger changes
+  and provider test responses are simulated. The browser drives the production forms and requests.
+  No repository is cloned, no process is restarted, no trigger fires and no message is delivered.
+  Password and token inputs use disposable fixture text. Secret readback returns presence only.
 
 ## Per-job walkthrough
 
-"Steps" counts clicks, choices and typed values from the natural entry point to a saved change.
+"Steps" counts clicks, choices and filled fields from the first page named, with scrolling
+recorded separately. Counts exclude prerequisites on the host or in provider apps.
+The evidence index links to the end of each mocked walk.
 
 | Job | Entry points an owner tries | Steps today | Needs a terminal, YAML or secrets.env | Must know or guess a key or path | Missing feedback | Phone problems |
 |---|---|---|---|---|---|---|
-| **1a. Switch a role to another existing harness, model, effort** | Agents → Edit on the role | 4 (Edit, Harness, Model/Effort, Save agent) | None | Harness list shows bare names (`claude`, `codex`) with no type or what each is | None that matters: the card shows harness · model after the save | Editor is fine; it opens at the top of the page, above the card you tapped |
+| **1a. Switch a role to another existing harness, model, effort** | Agents → Edit on the role | 5 (Edit, Harness, Model, Effort, Save agent) | None | Harness list shows bare names (`claude`, `codex`) with no type or what each is | None that matters: the card shows harness · model after the save | Editor is fine; it opens at the top of the page, above the card you tapped |
 | **1b. Same, onto a new harness (Codex with app server)** | Agents → Edit (no way to create one there); then Config → Agents & routing → Harnesses | ~14 over two pages: Config, scroll past agents and routing, type a harness name, Add harness, scroll up to Type, pick `codex`, scroll to the Codex section, tick App server, Save; Agents, Edit, pick it, Model, Effort, Save agent | `codex login` and installing the CLI (unavoidable, the UI cannot log in for you); `onett doctor` is the only check that the CLI runs and its app-server version is verified | Invent a harness name; know that `codex` is the type; know "app server"; the built-in `codex` harness is **not listed** on Config, so changing it means guessing to add an entry named exactly `codex`; the Type list offers `fake`, a test-only harness | Nothing ties the two saves together; nothing says whether the Codex CLI was found until a run fails | Agents & routing group is 3,077px before the new card, which adds ~1,800px; the Type select and the Codex section are a screen apart |
-| **2a. Add a project** | Projects → Add project; Overview checklist step 1 | Covered by the Add project dialog (4 steps, checked before it saves) | `gh auth login` when signed out (the dialog shows it with Copy) | None | Good: Check rows and a Ready screen | Designed for phone already |
-| **2b. Edit a project (deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 3–4 per field, but finding the field means scrolling a **16,314px** page (two projects, desktop) | None | **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Saving works and says "Saved and reloaded." | **21,159px** on a phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
-| **2c. Remove a project** | Projects → Remove | 2 (Remove, confirm) | None | None | Good | Fine |
-| **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | Setup tab: 4 (pick app, paste token, user ID, Save & connect), then Send test | None | From Channels & notifiers there is no route to Setup; cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
-| **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | A refused save lists `limits.max_concurrent_runs: must be at least 1`; the restart note names `server.addr` | The 11 group chips take the first screen |
+| **2a. Add a project** | Projects → Add project; Overview checklist step 1 | 5 (Add project, enter repo, Check, No setup or checks, Add); choosing a listed repo combines entry and Check | `gh auth login` when signed out (the dialog shows it with Copy) | No config keys; custom setup and checks require knowing the repository commands | Check rows, then “Ready for work” with an optional first task | On phone the dialog scrolls to reach the Add button |
+| **2b. Edit a project (deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 6 for the sample (Edit settings, branch, deploy health URL, env value, policy, Save), but finding the field means scrolling a **16,314px** page (two projects, desktop) | None | **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Saving works and says "Saved and reloaded." | **21,159px** on a phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
+| **2c. Remove a project** | Projects → Remove | 2 (Remove, confirm) | None | None | Confirm names the project and says what will be removed. The card disappears after saving | Native confirmation covers the page briefly |
+| **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | From Setup, 5 for each bot (provider, token, user ID, Save & connect, Send test); up to 5 for ntfy (provider, topic, optional token, Save, Send test) | Obtain bot credentials/ID in provider app; Telegram needs a first message to the bot. No onett terminal or config file | From Channels & notifiers there is no route to Setup; cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
+| **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | Changing concurrency to 4 says “Saved and reloaded.” Entering −1 returns “must be greater than 0” next to the key. Only the separate Server address edit shows the restart notice | The 11 group chips take the first screen |
 | **4b. Merge and approval policy** | Config → Policies; Projects (no entry) | 3+ per field | None | Built-in `default` and `supervised` are not listed unless written; Risk is free text (`high`); Gates are added by typing a name ("gate name", must be `low`/`medium`/`high`); help starts "MaxLines:", "RequireChecks:", "CIGrace:"; "doublestar globs" | Same as 4a | 2,642px for one policy |
-| **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | Agent CLI logins (`claude`, `codex login`) and `gh auth login` live outside onett | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | Good: set applies at once | Fine |
-| **6. Users and access** | Users (owner only) | 4 to add (Add user, name, password, role, Create) | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | Role list has no meaning attached; the 12-character minimum is not stated in the form | The server's refusal is shown | Fine |
-| **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 4 (Config, Loops, field, Save) after leaving the Loops page | None | **Every unset "Enabled" box is unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | Loops page shows the new state after the save, but you have to go back to it | Config Loops is 4,175px on a phone |
-| **7b. Triggers** | Triggers page | 3–6 (designed in [triggers-ui/](../triggers-ui/README.md)) | None | None | Good | Good |
+| **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | None for a config secret; agent and GitHub CLI sign-ins are separate | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | Good: set applies at once | Fine |
+| **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | Role list has no meaning attached; the 12-character minimum is not stated in the form | The server's refusal is shown | Fine |
+| **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 5 (Config, Loops, Enabled, Every, Save) after leaving the Loops page | None | **An unset "Enabled" box can be unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | Loops page shows the new state after the save, but you have to go back to it | Config Loops is 4,175px on a phone |
+| **7b. Triggers** | Triggers page | 4 (Edit, At, Save, Turn off); Turn on is one more action | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | The edited time appears in When; disabling switches the card to Off and replaces Turn off with Turn on | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
+
+### Desktop and phone evidence
+
+| Job | Desktop | Phone |
+|---|---|---|
+| Role saved after creating a Codex app-server harness | [Saved role](shots/j1-role-saved-desktop.png) | [Saved role](shots/j1-role-saved-phone.png) |
+| Project add, edit, remove | [Picker](shots/j2-add-project-desktop.png), [added](shots/j2-project-added-desktop.png), [edited](shots/j2-project-edited-desktop.png), [removed](shots/j2-project-removed-desktop.png) | [Picker](shots/j2-add-project-phone.png), [added](shots/j2-project-added-phone.png), [edited](shots/j2-project-edited-phone.png), [removed](shots/j2-project-removed-phone.png) |
+| Providers saved and test requested | [Setup](shots/j3-setup-telegram-desktop.png), [Telegram](shots/j3-telegram-tested-desktop.png), [Discord](shots/j3-discord-tested-desktop.png), [ntfy](shots/j3-ntfy-tested-desktop.png) | [Setup](shots/j3-setup-telegram-phone.png), [Telegram](shots/j3-telegram-tested-phone.png), [Discord](shots/j3-discord-tested-phone.png), [ntfy](shots/j3-ntfy-tested-phone.png) |
+| Limits, validation, address restart and policy | [Reloaded](shots/j4-save-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [policy](shots/j4-policy-saved-desktop.png) | [Reloaded](shots/j4-save-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [policy](shots/j4-policy-saved-phone.png) |
+| Secret presence | [Missing](shots/j5-secrets-desktop.png), [set](shots/j5-secret-set-desktop.png) | [Missing](shots/j5-secrets-phone.png), [set](shots/j5-secret-set-phone.png) |
+| User added and role changed | [Saved role](shots/j6-user-saved-desktop.png) | [Saved role](shots/j6-user-saved-phone.png) |
+| Loop and trigger schedule | [Loop](shots/j7-loop-saved-desktop.png), [trigger off](shots/j7-trigger-saved-desktop.png) | [Loop](shots/j7-loop-saved-phone.png), [trigger off](shots/j7-trigger-saved-phone.png) |
 
 Two things hold across every job: the Config page shows the YAML key next to every label, and its
 help text is the Go doc comment of the field, so about 20 of the 160 help paragraphs name Go
@@ -135,9 +151,9 @@ of changes, and `/agents` already reports `harness_cli_found`.
 ([j4-limits-desktop](shots/j4-limits-desktop.png)). Help text is the Go doc comment and leaks Go
 names: "Read it with IsolateOn", "read it with RunShimOn", "see Harness.Billing", "MaxLines:",
 "RequireChecks:", "Effort is the reasoning effort and PermissionMode…". A refused save says
-`limits.max_concurrent_runs: must be at least 1`
+`limits.max_concurrent_runs: must be greater than 0`
 ([j4-save-error-phone](shots/j4-save-error-phone.png)); the restart note says "server.addr"
-([j4-save-saved-desktop](shots/j4-save-saved-desktop.png)); Secrets' "Used by" column says
+([j4-restart-desktop](shots/j4-restart-desktop.png)); Secrets' "Used by" column says
 `projects.onett.observe[0].options.token_env` ([j5-secrets-desktop](shots/j5-secrets-desktop.png)).
 
 ![Limits: YAML keys beside labels, and help that names Go fields](shots/j4-limits-desktop.png)
@@ -156,7 +172,7 @@ names: "Read it with IsolateOn", "read it with RunShimOn", "see Harness.Billing"
 
 - Header switch: **Show YAML keys**. (Off by default.)
 - Problem banner: "Not saved. Fix the fields marked below:" then one line per problem, for example
-  "Limits & budget › Max concurrent runs: must be at least 1." Each line opens its field.
+  "Limits & budget › Max concurrent runs: enter a number greater than 0." Each line opens its field.
 - Restart note: "Restart onett to apply: Server › Address." with **Restart now** and **Dismiss** (as
   today).
 - Secrets, Used by: "Projects › onett › Sentry observer", "Channels › Telegram". Not set and used:
@@ -209,8 +225,8 @@ a rule's Risk and a policy's Gates ([j4-policies-desktop](shots/j4-policies-desk
 task kind and agent, a harness's Billing, a notifier's Min priority, Prod watch's Min level. The
 Type list shows raw ids and offers the test-only `fake`. Built-in policies (`default`,
 `supervised`) and harnesses (`claude`, `codex`) are invisible unless the file writes them. Worst:
-an unset switch whose default is on is drawn **unticked**, with "Default: on" under it, so every
-loop on the Config page looks off while the Loops page says it runs
+an unset switch whose default is on is drawn **unticked**, with "Default: on" under it. An
+inheriting loop can look off in Config while the Loops page shows it running
 ([j7-config-loops-phone](shots/j7-config-loops-phone.png)). Small bug: "OnReset to default (false)"
 has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
 
@@ -218,16 +234,28 @@ has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
 
 **Flow and final copy.**
 
-- **Switches.** An unset switch shows its effective value: ticked with "On (default)" when the
-  default is on, unticked with "Off (default)" when off. Changing it writes the value and shows
-  "Reset to default (on)" after a space. Tick and words always agree.
-- **Project › Who merges** (replaces the Policy text box): the Add project dialog's two choices,
-  then any other policy in the file by name.
-  - "Small changes merge on their own — Low-risk changes merge after review and CI; the rest wait
-    for you." (`supervised`)
-  - "Everything merges on its own — Any change merges once the reviewing agent approves and CI
-    passes." (`default`, and what an unset project uses: shown as selected with "(default)")
-  - "<name> — a policy from your config"
+- **Switches.** A project shows the effective value and where it came from, such as
+  "On · Project override" or "Off · Uses factory default". For ordinary loops an unset factory
+  setting shows the built-in value. For project-dependent defaults the global control reads
+  "Use built-in default" and shows the rule as help. Project rows show the daemon's effective
+  result. Resolve the setting in this order: project override, factory value, built-in default.
+  For a conditional factory default offer **Use built-in default**, **On** and **Off**. Choosing
+  the built-in clears the saved value. At project scope **Reset project override** clears the
+  override. A conditional loop can report Off even when On is saved.
+  - Retro help reads "By default, runs only for onett's own project." An explicit setting wins.
+  - Self-update help reads "Runs only for onett's own project when an update command is available."
+    Show “Off · Only available for onett’s own project” on ordinary projects when the self
+    project is known. On the self project, show “Off” with the prerequisite help when the daemon
+    gives no specific reason.
+- **Project › Who merges** replaces the Policy text box. Offer built-ins only when the document
+  has no configured entry by that name. Add project uses the same labels and resolution.
+  - "Small changes merge on their own — Low-risk changes can merge automatically. Medium- and
+    high-risk changes wait for your approval." (built-in `supervised`)
+  - "All risk levels can merge automatically." (built-in `default`)
+  - "<name> · Custom policy — Review its risk gates in Policies." Use this label for every
+    explicitly configured entry, including `default` and `supervised`. The default selection
+    resolves the name `default` through the same rule. Show "Used when no project policy is set"
+    alongside that entry. Automatic merges still need the policy's other checks.
 - **Policy rule › Risk**: Low, Medium, High.
 - **Policy › Gates**: the add row is a select of "Low risk", "Medium risk", "High risk" (already
   added ones are left out) with **Add gate**; no typed name.
@@ -241,28 +269,34 @@ has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
   "Antigravity", "A command you write"; "Run a command", "No deploy"; "Sentry", "A command you
   write"; "Telegram", "Discord", "ntfy", "Log", "A command you write". `fake` is left out unless the
   file already uses it.
-- **Built-ins** (Harnesses, Policies), the same note Agents has: "Built in, so not listed here:
-  claude (Claude Code), codex (Codex). Add an entry with the same name to change one." and "Built
-  in, so not listed here: default (Everything merges on its own), supervised (Small changes merge
-  on their own). Add an entry with the same name to change one."
+- **Built-ins.** Offer missing built-in policies in the picker. In the Config group show
+  "Built-in settings are used until you add an entry with the same name." List the absent names
+  only. Custom policies use the custom label everywhere, including project summaries.
 
 **Touches.** `internal/config/config.go` (enum tags on billing, risk, min priority, min level),
 `internal/config/schema.go` (a new optional `key_enum` on map nodes, for gates and routing kinds),
 `docs/api.md` and `docs/openapi.yaml` (schema node field), `web/src/types.ts`,
 `web/src/components/config/ConfigFieldInput.tsx` (switch, selects), `ConfigSection.tsx` (map add
 rows, built-in notes), a new `web/src/lib/choiceLabels.ts` (value → words, with tests),
-`docs/ui.md`.
+`AddProjectDialog.tsx`, `docs/ui.md`.
 **Kind.** Behaviour, Go and JS. **API change.** Yes, additive: a `key_enum` list on schema map
 nodes, and more `enum` values on existing string nodes. Policy names and agent names come from the
-document and `/agents`, so they need no API change.
+document and `/agents`. Project loop statuses use the existing `/loops` response. If that
+response gives no reason for an ineligible Self-update row, show the prerequisite help beside
+"Off" and reserve the specific reason for when it can be determined.
 
 **Acceptance criteria (desktop and phone).**
 
-- [ ] On Config → Loops with no loop settings in the file, every Enabled switch is ticked and reads
-      "On (default)"; unticking one adds `enabled: false` and shows "Reset to default (on)".
-- [ ] No switch anywhere reads "OnReset…".
-- [ ] A project's Who merges shows the two choices in words, with the unset project's choice marked
-      "(default)"; choosing one writes `policy: supervised` or `policy: default`.
+- [ ] Given one self project and one ordinary project, unset Retro is On for self and Off for
+      ordinary. Set a global value, add an opposite project override and reset it. The row
+      tracks each effective result. With no self project both start Off.
+- [ ] Self-update is Off on an ordinary project even with explicit On and a command.
+      On the self project it is Off without a command, On with a configured or inferred command
+      and an unset switch, and Off again when explicitly disabled.
+- [ ] No switch reads "OnReset…".
+- [ ] With no custom policies, the project picker and Add project show the built-in descriptions.
+      With a configured `supervised` whose high-risk gate merges automatically, both show
+      "supervised · Custom policy". A configured `default` stays custom when inherited.
 - [ ] Risk, Billing, Min priority, Min level and every Type are dropdowns in words; a value the
       file holds that is not in the list still shows, as itself.
 - [ ] Gates and Routing cannot be added with a typed key; their selects list only unused keys.
@@ -336,15 +370,22 @@ The Add user form lists roles without saying what they allow ([j6-add-user-phone
 **Flow and final copy.**
 
 - **Loops page (owners only).** Each row gets a switch and an editable schedule.
-  - Switch label (screen readers): "Issue Intake for onett: on". Visible: the switch beside the
-    status word.
+  - Switch label for assistive technology: "Enable Issue Intake for onett". Visible: the switch
+    beside the effective status and source from change 3. For conditional rows where the saved
+    choice and effective result can differ, use **Use factory default**, **On**, and **Off** with
+    the effective status beside the selector.
   - Schedule: the "every 5m" text becomes a button; it opens a small form: **Run every** —
     "For example 30s, 5m or 1h." with **Save** and **Cancel**.
-  - A row that runs for all projects changes the global setting; a project's own row changes that
-    project's override.
-  - After a save, the line above the table: "Turned off Issue Intake for onett." / "Issue Intake for
-    all projects now runs every 10m."
-  - A refused save: the server's message on that line, in the stop colour; nothing changes.
+  - **Edit factory defaults** sits above the table and links to Config → Loops. Help reads
+    "Defaults apply to projects without an override." Each existing row edits only its project,
+    with **Reset project override** when set. This keeps factory edits available even when there
+    are no projects.
+  - After a save, say “Turned off Issue Intake for onett.” or “Issue Intake for onett now runs
+    every 10m.” If the loop is off, say “Saved a 10m interval for Issue Intake for onett. The
+    loop is off.”
+  - An invalid interval shows “Enter a duration such as 30s, 5m or 1h.” beside the input. A
+    refused save shows “Loop settings couldn’t be saved.” and the redacted reason. Keep the
+    draft open and leave the effective status unchanged.
   - Operators and viewers see the page as today.
 - **Channels & notifiers group**, first line: "Setting up Telegram, Discord or ntfy? The Setup tab
   does it step by step, token included." with the link **Open Setup**. Card titles by type:
@@ -364,12 +405,32 @@ titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
 
 - [ ] An owner can turn a loop off and on, and change its schedule, from the Loops page; the row
       and the status line update without a reload.
-- [ ] A global row writes `loops.<id>`; a project row writes `projects.<name>.loops.<id>`.
+- [ ] **Edit factory defaults** opens Config → Loops even with zero projects. Changing a default
+      there writes `loops.<id>`. After returning, inheriting rows reflect the change and existing
+      overrides retain their values. Row edits and resets affect only
+      `projects.<name>.loops.<id>`.
 - [ ] An operator or viewer sees no switch and no schedule button.
-- [ ] A bad duration ("5 minutes") shows the server's message and changes nothing.
+- [ ] A bad duration ("5 minutes") shows the duration hint and leaves the effective schedule unchanged.
 - [ ] Channels & notifiers starts with the Setup line and link; cards are titled by type.
 - [ ] The Add user role options and password hint read as above.
 - [ ] At 390px the loop sheets keep the switch and schedule button visible without sideways scroll.
+
+### States across the proposed flows
+
+- **Loading.** Show “Loading settings…” while opening an editor. On submit, use “Saving…”
+  and disable duplicate saves. Keep the draft visible until the response arrives.
+- **Empty.** On Projects with no entries, show “No projects yet.” and **Add project**. On Loops
+  with no project rows, show “Add a project to see its loops.” Keep **Edit factory defaults**
+  available to owners. Preserve the Triggers empty examples and the Setup provider picker.
+- **Error.** Keep input and focus the first field with a validation problem. If loading fails,
+  show “Couldn’t load settings.” with **Try again**. Distinguish a refused write from a write
+  followed by a failed reload. A failed provider test says “Test failed. Check the connection
+  settings and try again.” Include the redacted cause when available. If Setup saved a token
+  before a config refusal, show “Token saved. Connection settings could not be saved.”
+- **Permission denied.** Keep existing read access and owner-only editing. Hide owner controls
+  for operators and viewers. If a save receives a refusal after a session changes, show “Only
+  an owner can save these settings.” Keep the draft available. The server continues to enforce
+  permissions on every write.
 
 ## What can run in parallel
 
@@ -381,7 +442,9 @@ titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
 | 4 Projects that fit | `ConfigSection.tsx`, `Config.tsx`, `configGroups.ts`, new `ProjectEntry.tsx` | 1, 5 | 2 and 3 (same files; Who merges comes from 3) |
 | 5 Change it where you see it | `Loops.tsx`, `Users.tsx`, new `LoopControls.tsx`, `GroupIntro.tsx` | 1, 2, 3 | 4 for the one `Config.tsx` line that renders `GroupIntro` |
 
-So: start 1, 2 and 5 together; then 3; then 4. Each change edits `docs/ui.md` in its own section.
+Start 1, 2 and the Loops/Users portion of 5 together. Do 3 after 2, then 4 after 3.
+Land the Channels portion of 5 after 4 because it also edits Config and ConfigSection.
+Integrate the `docs/ui.md` sections in sequence because they share a file.
 
 ## Doc changes so the UI path comes first
 
@@ -415,5 +478,13 @@ So: start 1, 2 and 5 together; then 3; then 4. Each change edits `docs/ui.md` in
    harness for an existing type replace the built-in (`codex`) instead of adding a second one?
 2. Change 3 adds `key_enum` to the schema (an additive API change). Acceptable, or keep the gate
    and task-kind lists in the frontend?
-3. Change 5 lets the Loops page write `onett.yaml`. Should the Loops page say "Saved to onett.yaml"
-   after each change, so it is clear this is a config edit and not a pause?
+
+
+## Audit acceptance criteria
+
+- [ ] Each listed job has a reproducible desktop and phone walkthrough to a saved or refused
+  result. The evidence labels simulated responses and identifies outside prerequisites.
+- [ ] The five ranked changes include final copy, ownership boundaries, expected API impact
+  and checks that apply at both viewport sizes.
+- [ ] Custom merge policies and conditional loop defaults use the effective configuration.
+  The Loops page provides separate paths for project overrides and factory defaults.
