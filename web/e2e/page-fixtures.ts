@@ -330,7 +330,8 @@ export const conversations: Conversation[] = [
   conv({ busy: true, active_run_id: IDS.chatRun }),
   conv({
     id: IDS.goalChat,
-    title: 'Goal: Make the web UI feel finished on phones, tablets and wide desktop screens',
+    title: 'Make the web UI feel finished on phones, tablets and wide desktop screens',
+    goal_id: IDS.goal,
     updated_at: ago(58),
     created_at: ago(2 * DAY),
   }),
@@ -365,8 +366,9 @@ export const goalChatMessages: ChatMessage[] = [
   {
     id: ulid(450),
     conversation_id: IDS.goalChat,
-    role: 'user',
+    role: 'system',
     kind: 'internal',
+    run_id: IDS.goalRun,
     text: 'Goal check-in: 3 of 5 tasks are done. Decide the next step.',
     created_at: ago(62),
   },
@@ -440,6 +442,20 @@ export const goals: Goal[] = [
     updated_at: ago(18 * 60),
   },
 ];
+
+// A goal the main chat turn (IDS.run) created, so that turn shows a goal chip under it.
+goals.push({
+  id: ulid(16),
+  project: 'onett',
+  title: 'Mocked screenshots for every page',
+  body: 'Give worker agents a mocked screenshot of each page.',
+  status: 'active',
+  conversation_id: ulid(17),
+  turns: 0,
+  created_by_run: IDS.run,
+  created_at: ago(24),
+  updated_at: ago(24),
+});
 
 // Triggers: one in each state the page shows. Times are UTC, like the shots' clock, except one
 // trigger in another zone so a long zone name is in the pictures.

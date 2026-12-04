@@ -5,13 +5,13 @@ import { ApiError, putConversationSettings } from '../api';
 import { useCan } from '../auth';
 import { cx, errorMessage } from '../lib/format';
 import { clockTime } from '../lib/stopNote';
-import { agentLamp, composerState, conversationRowState, taskLamp, type ChatLampState } from '../lib/chatState';
+import { agentLamp, composerState, conversationRowState, goalLamp, taskLamp, type ChatLampState } from '../lib/chatState';
 import { formatRelative, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
 import { orchestratorEntries, taskEntries } from '../lib/transcript';
 import { readTranscriptView, writeTranscriptView, type TranscriptView } from '../lib/transcriptView';
 import { useRunLogsMap } from '../runLogs';
-import type { AgentConversation, ChatMessage, Conversation, ConversationSettings, HarnessHold, LogLine, Run, Task } from '../types';
+import type { AgentConversation, ChatMessage, Conversation, ConversationSettings, Goal, HarnessHold, LogLine, Run, Task } from '../types';
 import {
   useAgentConversations,
   useCancelMessage,
@@ -31,6 +31,7 @@ import {
   useStats,
   useStopRun,
   useTaskConversation,
+  useGoals,
   useTasks,
 } from '../queries';
 import { ActivityLine, attentionFor, type Attention } from '../components/ActivityLine';
@@ -502,6 +503,20 @@ function TaskChip({ task }: { task: Task }) {
   );
 }
 
+/** Chip under an orchestrator turn that created a goal: its lamp and word, the goal, and the goal's own thread. */
+function GoalChip({ goal }: { goal: Goal }) {
+  const lamp = goalLamp(goal.status);
+  return (
+    <div className="tr-chip">
+      <Lamp state={lamp} />
+      <span>Goal: {goal.title}</span>
+      <span className="tr-chip-status">· {lamp.label}</span>
+      <Link to={`/goals/${goal.id}`}>open goal</Link>
+      <Link to={`/chat/${goal.conversation_id}`}>conversation</Link>
+    </div>
+  );
+}
+
 /** The hold on this harness that has not lifted yet, if any. */
 function activeHold(holds: HarnessHold[] | undefined, harness: string | undefined, now: number): Date | null {
   if (!harness) return null;
@@ -567,6 +582,7 @@ function OrchestratorThread({
   const stats = useStats();
   const now = useNow();
   const tasks = useTasks({ limit: 200 });
+  const goals = useGoals({});
   const navigate = useNavigate();
   const location = useLocation();
   const [draft, setDraft, clearDraft] = useDraft(conversationId);
@@ -587,7 +603,7 @@ function OrchestratorThread({
   const logs = useRunLogsMap(runIds, liveRunId);
   const lastRun = useRun(lastRunId ?? '');
   const runs = useRunsMap(runIds);
-  const entries = orchestratorEntries(messages, logs, runs);
+  const entries = orchestratorEntries(messages, logs, runs, conv ?? {});
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const working = !!conv?.busy;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
@@ -678,10 +694,31 @@ function OrchestratorThread({
   const state = composerState({ canSend: true, viewer: !canOperate, working, queued });
   const run = lastRun.data;
   const title = conv.title || 'Untitled';
-  const sub = [run?.harness, run?.model, title].filter(Boolean).join(' · ');
+  const runInfo = [run?.harness, run?.model].filter(Boolean).join(' · ');
+  // A goal's own thread links to the goal, like a task thread does to its task.
+  const sub = conv.goal_id ? (
+    <>
+      {runInfo}
+      {runInfo ? ' · ' : ''}goal <Link to={`/goals/${conv.goal_id}`}>{title}</Link>
+    </>
+  ) : (
+    [run?.harness, run?.model, title].filter(Boolean).join(' · ')
+  );
+  const phoneLink = conv.goal_id ? (
+    <Link to={`/goals/${conv.goal_id}`}>
+      goal<span aria-hidden="true"> ›</span>
+    </Link>
+  ) : undefined;
   const createdBy = (runId: string): ReactNode => {
-    const made = (tasks.data ?? []).filter((t) => t.created_by_run === runId);
-    return made.length > 0 ? made.map((t) => <TaskChip key={t.id} task={t} />) : null;
+    const madeTasks = (tasks.data ?? []).filter((t) => t.created_by_run === runId);
+    const madeGoals = (goals.data ?? []).filter((g) => g.created_by_run === runId);
+    if (madeTasks.length === 0 && madeGoals.length === 0) return null;
+    return (
+      <>
+        {madeTasks.map((t) => <TaskChip key={t.id} task={t} />)}
+        {madeGoals.map((g) => <GoalChip key={g.id} goal={g} />)}
+      </>
+    );
   };
 
   return (
@@ -690,7 +727,8 @@ function OrchestratorThread({
         who="Orchestrator"
         title={title}
         sub={sub}
-        phoneSub={[run?.harness, run?.model].filter(Boolean).join(' · ')}
+        phoneSub={runInfo}
+        phoneLink={phoneLink}
         view={view}
         onView={onView}
       />

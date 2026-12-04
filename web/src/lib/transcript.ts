@@ -1,6 +1,6 @@
 // Turns stored chat messages and agent run logs into an ordered list of transcript entries.
 // Pure logic: no React, no fetching. The UI renders the entries like a coding-agent transcript.
-import type { Attachment, ChatMessage, LogLine, RunStatus, TaskConversation } from '../types';
+import type { Attachment, ChatMessage, Conversation, LogLine, RunStatus, TaskConversation } from '../types';
 import { stopCause, type StopCause } from './stopNote';
 
 export interface ToolSummary {
@@ -258,6 +258,14 @@ function lastTime(entries: Entry[], fallback: string): string {
   return entries.length > 0 ? entries[entries.length - 1].time : fallback;
 }
 
+/** What started a turn the daemon began on its own, named by the kind of conversation it is in. */
+export function autoDivider(c: Pick<Conversation, 'goal_id' | 'kind'>): string {
+  if (c.goal_id) return 'Goal check-in';
+  if (c.kind === 'operations') return 'Heartbeat check';
+  if (c.kind === 'trigger') return 'Trigger fired';
+  return 'Automatic follow-up: tasks finished';
+}
+
 /**
  * An orchestrator conversation: each message, then the log of the run it started and, for a run
  * that did not succeed, why it ended. `runs` holds the status of each run by id.
@@ -266,6 +274,7 @@ export function orchestratorEntries(
   messages: ChatMessage[],
   logsByRun: Record<string, LogLine[]>,
   runs: Record<string, RunOutcome> = {},
+  origin: Pick<Conversation, 'goal_id' | 'kind'> = {},
 ): Entry[] {
   const out: Entry[] = [];
   const who: Speaker = { agent: 'orchestrator' };
@@ -339,7 +348,7 @@ export function orchestratorEntries(
       out.push({ id: `m:${m.id}`, kind: 'system', text: m.text, time: m.created_at });
     } else if (m.run_id) {
       // onett's own prompt is hidden, but the turn it started gets a short marker.
-      out.push({ id: `m:${m.id}`, runId: m.run_id, kind: 'divider', text: 'Automatic update', time: m.created_at });
+      out.push({ id: `m:${m.id}`, runId: m.run_id, kind: 'divider', text: autoDivider(origin), time: m.created_at });
     }
   }
   out.push(...queuedEntries(messages));

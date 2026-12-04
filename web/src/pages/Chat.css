@@ -309,6 +309,14 @@
   background: var(--lamp-run);
 }
 
+.chat-page .chat-lamp-ok {
+  background: var(--lamp-run);
+}
+
+.chat-page .chat-lamp-idle {
+  background: var(--lamp-off-light);
+}
+
 .chat-page .chat-lamp-call {
   background: var(--lamp-call);
 }
