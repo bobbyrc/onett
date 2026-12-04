@@ -386,7 +386,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFrom(r.Context()); ok && p.scoped {
 		filtered := runs[:0]
 		for _, run := range runs {
-			if run.ProjectID == p.projectID {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
 				filtered = append(filtered, run)
 			}
 		}
@@ -425,6 +425,18 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 		Approvals: nonNil(approvals),
 		Children:  nonNil(children),
 	})
+}
+
+func scopedRunAuthority(ctx context.Context, st store.Store, run domain.Run, projectID string) bool {
+	if run.ProjectID != projectID {
+		return false
+	}
+	if run.ConversationID != "" {
+		conv, err := st.GetConversation(ctx, run.ConversationID)
+		return err == nil && conv.ProjectID == projectID
+	}
+	task, err := st.GetTask(ctx, run.TaskID)
+	return err == nil && task.ProjectID == projectID && task.Scoped
 }
 
 func (s *server) cancelTask(w http.ResponseWriter, r *http.Request) {
@@ -473,7 +485,7 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 	if p, ok := principalFrom(r.Context()); ok && p.scoped {
 		filtered := runs[:0]
 		for _, run := range runs {
-			if run.ProjectID == p.projectID {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
 				filtered = append(filtered, run)
 			}
 		}

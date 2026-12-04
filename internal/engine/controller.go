@@ -355,6 +355,24 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 		e.cfgMu.Unlock()
 		return fmt.Errorf("reconcile project identities: %w", err)
 	}
+	states, err := e.d.Store.ListLoopStates(ctx)
+	if err != nil {
+		e.cfgMu.Unlock()
+		return fmt.Errorf("load project pauses: %w", err)
+	}
+	e.projMu.Lock()
+	e.projPaused = make(map[string]bool, len(cfg.Projects))
+	for name, project := range cfg.Projects {
+		e.projPaused[name] = project.Paused
+	}
+	for _, state := range states {
+		if state.Name == controlLoop && state.Project != "" {
+			if _, ok := cfg.Projects[state.Project]; ok {
+				e.projPaused[state.Project] = state.Cursor == "paused"
+			}
+		}
+	}
+	e.projMu.Unlock()
 	e.cfg = cfg
 	e.cfgMu.Unlock()
 	e.resetPreflight()
@@ -559,7 +577,8 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	texts, ids = append(texts, withAttachmentNote(text, atts)), append(ids, msg.ID)
 	images := append(chatImages(queued), attachmentImages(atts)...)
 	if err := e.startTurn(ctx, conv, texts, ids, images); err != nil {
-		e.restoreQueued(ctx, queuedIDs)
+		e.restoreQueued(ctx, append(queuedIDs, msg.ID))
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	return msg, nil

@@ -225,6 +225,11 @@ func renameProjectReferences(ctx context.Context, tx *sql.Tx, id, oldName, newNa
 	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET data = json_set(data, '$.project', ?) WHERE json_extract(data, '$.project_id') = ?`, newName, id); err != nil {
 		return fmt.Errorf("rename project conversation references: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET data = json_set(data, '$.project', ?)
+		WHERE id IN (SELECT json_extract(data, '$.conversation_id') FROM goals WHERE project_id = ?)
+		AND COALESCE(json_extract(data, '$.project_id'), '') = ''`, newName, id); err != nil {
+		return fmt.Errorf("rename Factory goal conversation references: %w", err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE triggers SET project = ?, data = json_set(data, '$.project', ?) WHERE project = ?`, newName, newName, oldName); err != nil {
 		return fmt.Errorf("rename project trigger references: %w", err)
 	}

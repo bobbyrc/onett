@@ -171,6 +171,15 @@ func (e *Engine) finishGoalTurn(ctx context.Context, goalID string) {
 		e.d.Logger.Error("goal guard: list tasks", "goal", goalID, "err", err)
 		return
 	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
+	}
 	before := make(map[string]time.Time, len(tasks))
 	for _, t := range tasks {
 		if !t.UpdatedAt.After(*g.LastTurnAt) {
@@ -214,6 +223,15 @@ func (e *Engine) goalGuard(ctx context.Context, id string, before map[string]tim
 	if err != nil {
 		e.d.Logger.Error("goal guard: list tasks", "goal", id, "err", err)
 		return
+	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
 	}
 	progress := false
 	for _, t := range tasks {

@@ -157,7 +157,13 @@ func (s *server) allowScopedRequest(w http.ResponseWriter, r *http.Request, proj
 		}
 	case len(parts) >= 2 && parts[0] == "runs":
 		if run, err := s.opts.Store.GetRun(r.Context(), parts[1]); err == nil && run.ProjectID == project.ID {
-			return true
+			if run.ConversationID != "" {
+				linked, err := s.opts.Store.GetConversation(r.Context(), run.ConversationID)
+				return err == nil && linked.ProjectID == project.ID
+			}
+			if task, err := s.opts.Store.GetTask(r.Context(), run.TaskID); err == nil && task.ProjectID == project.ID && task.Scoped {
+				return true
+			}
 		}
 	case path == "deployments" || path == "signals" || path == "friction":
 		if method == http.MethodGet {
@@ -175,12 +181,24 @@ func (s *server) waitingDependentsInProject(r *http.Request, taskID, projectID s
 	if err != nil {
 		return false
 	}
-	for _, task := range tasks {
-		if task.ProjectID != projectID && slices.Contains(task.WaitingOn, taskID) {
-			return false
+	seen := map[string]bool{}
+	var visit func(string) bool
+	visit = func(id string) bool {
+		if seen[id] {
+			return true
 		}
+		seen[id] = true
+		for _, task := range tasks {
+			if !slices.Contains(task.WaitingOn, id) {
+				continue
+			}
+			if task.ProjectID != projectID || !visit(task.ID) {
+				return false
+			}
+		}
+		return true
 	}
-	return true
+	return visit(taskID)
 }
 
 // retryReviewTreeInProject checks every task RetryTask may cancel through stale-review cleanup.
