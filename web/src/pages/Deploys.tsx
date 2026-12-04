@@ -24,9 +24,10 @@ export function Deploys() {
   const [open, setOpen] = useState<Deployment | null>(null);
   const denied = deployments.sessionDenied;
   const discarded = deployments.data?.kind === 'denied';
+  const superseded = deployments.data?.kind === 'superseded';
   const rows = deployments.data?.kind === 'rows' ? deployments.data.rows : undefined;
   const paused = deployments.fetchStatus === 'paused';
-  const recoverableError = deployments.isError || paused;
+  const recoverableError = deployments.isError || paused || superseded;
   const canShowRows = rows !== undefined && !discarded && !denied && !(deployments.error instanceof ApiError && deployments.error.status === 401);
 
   useEffect(() => {

@@ -157,8 +157,8 @@ export function useDeployments(project: string, account = '') {
   });
 }
 
-/** Rows or a denial marker cached for a project filter on the Deploys page. */
-export type DeploymentsPageResult = { kind: 'rows'; rows: Deployment[] } | { kind: 'denied' };
+/** Rows or an access-related marker cached for a project filter on the Deploys page. */
+export type DeploymentsPageResult = { kind: 'rows'; rows: Deployment[] } | { kind: 'denied' } | { kind: 'superseded' };
 type DeploymentsDenial = { epoch: number; denied: boolean };
 
 export function useDeploymentsPage(project: string, account = '') {
@@ -189,7 +189,11 @@ export function useDeploymentsPage(project: string, account = '') {
         // later. The endpoint authorizes before applying its project filter, so denial is scoped
         // to the account and clears every filter's cached result.
         const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
-        if (currentDenial.epoch !== denial.epoch) return { kind: 'denied' };
+        if (currentDenial.epoch !== denial.epoch) {
+          // This result was started before access changed. Keep it discarded, but make
+          // the filter visibly recoverable once another current-generation request succeeds.
+          return { kind: 'superseded' };
+        }
         if (currentDenial.denied) qc.setQueryData<DeploymentsDenial>(denialKey, { ...currentDenial, denied: false });
         return { kind: 'rows', rows };
       } catch (error) {

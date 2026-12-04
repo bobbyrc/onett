@@ -218,6 +218,41 @@ describe('Deploys loading and errors', () => {
     view.unmount();
   });
 
+  it('shows retry after an obsolete completion settles a filter following recovery', async () => {
+    let resolveAll!: (rows: Deployment[]) => void;
+    let chooseProject!: (project: string) => void;
+    let allCalls = 0;
+    api.listDeployments.mockImplementation(({ project }: { project: string }) => {
+      if (project === '' && allCalls++ === 0) return new Promise<Deployment[]>((resolve) => { resolveAll = resolve; });
+      if (project === '') return Promise.resolve([row({ id: 'current', state: 'healthy' })]);
+      if (project === 'denied') return Promise.reject(new ApiError(403, 'forbidden'));
+      if (project === 'recovered') return Promise.resolve([row({ id: 'fresh', state: 'deploying' })]);
+      return Promise.resolve([row({ id: 'current', state: 'healthy' })]);
+    });
+    api.listProjects.mockResolvedValue([{ name: 'denied', repo: 'owner/denied' }, { name: 'recovered', repo: 'owner/recovered' }]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function SwitchProject() {
+      const navigate = useNavigate();
+      chooseProject = (project) => navigate(project ? `/deploys?project=${project}` : '/deploys');
+      return <Deploys />;
+    }
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<SwitchProject />} /></Routes></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(resolveAll).toBeDefined());
+    act(() => chooseProject('denied'));
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    act(() => chooseProject('recovered'));
+    expect(await screen.findByText('deploying')).toBeInTheDocument();
+    act(() => chooseProject(''));
+    act(() => resolveAll([row({ id: 'stale', state: 'failed', log: 'stale private log' })]));
+    expect(await screen.findByText('Could not load deploys.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.queryByText('failed')).not.toBeInTheDocument();
+    expect(screen.queryByText('stale private log')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+  });
+
   it('keeps account denial after inactive list queries are evicted', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
       .mockRejectedValueOnce(new TypeError('Failed to fetch'));
@@ -250,7 +285,7 @@ describe('Deploys loading and errors', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     resolveAll([row({})]);
-    await waitFor(() => expect(client.getQueryData(pageKey(''))).toEqual({ kind: 'denied' }));
+    await waitFor(() => expect(client.getQueryData(pageKey(''))).toEqual({ kind: 'superseded' }));
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
@@ -305,10 +340,10 @@ describe('Deploys loading and errors', () => {
     await client.refetchQueries({ queryKey: pageKey('') });
     expect(call).toBe(2);
     resolveOnett([row({ log: 'stale private log' })]);
-    await waitFor(() => expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'denied' }));
+    await waitFor(() => expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'superseded' }));
 
     expect(client.getQueryData(['deployments', 'denial', '', getAuthSessionGeneration()])).toEqual({ epoch: 2, denied: true });
-    expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'denied' });
+    expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'superseded' });
     expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
     expect(screen.queryByText('stale private log')).not.toBeInTheDocument();
