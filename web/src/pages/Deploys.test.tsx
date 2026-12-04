@@ -98,6 +98,20 @@ describe('Deploys loading and errors', () => {
     expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
   });
 
+  it('keeps account-wide denial visible on an uncached filter when its request fails offline', async () => {
+    api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    view.unmount();
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByText('Cannot reach onett.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
+  });
+
   it('does not reuse deployment data cached for another account', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

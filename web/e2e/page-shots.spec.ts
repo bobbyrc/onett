@@ -278,6 +278,7 @@ for (const vp of VIEWPORTS) {
           // The overview_loading scene is the one place that text is the point.
           if (loadingScene && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText(/Loading/).first()).toBeVisible();
           else if (!loadingScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
+          if (scene.variant === 'deploysError') await expect(page.getByText('Could not load deploys.')).toBeVisible();
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).first().click();

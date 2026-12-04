@@ -178,8 +178,11 @@ export function useDeploymentsPage(project: string, account = '') {
         if (currentDenial.denied) qc.setQueryData<DeploymentsDenial>(denialKey, { ...currentDenial, denied: false });
         return { kind: 'rows', rows };
       } catch (error) {
+        // A denial applies to every project filter for this account. Keep it authoritative
+        // across filter changes and offline polling until a request succeeds.
+        const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? denial;
+        if (currentDenial.denied) return { kind: 'denied' };
         if (error instanceof ApiError && error.status === 403) {
-          const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? denial;
           qc.setQueryData<DeploymentsDenial>(denialKey, { epoch: currentDenial.epoch + 1, denied: true });
           qc.setQueriesData<DeploymentsPageResult>({
             queryKey: ['deployments', 'page'],
@@ -192,6 +195,10 @@ export function useDeploymentsPage(project: string, account = '') {
         }
         throw error;
       }
+    },
+    initialData: () => {
+      const denial = qc.getQueryData<DeploymentsDenial>(denialKey);
+      return denial?.denied ? { kind: 'denied' } : undefined;
     },
     refetchInterval: LIST_REFRESH_MS,
   });
