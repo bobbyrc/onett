@@ -24,7 +24,7 @@ acceptance criteria, and the doc changes that follow them.
 - The walk adds in-memory writes and readback to the shared shots mock. Repository discovery and
   check results, config reloads, role and user changes, secret presence, loop history, trigger changes
   and provider test responses are simulated. The browser drives the production forms and requests.
-  The local preview helper uses Go to validate the limit edit, check whether the server address
+  The local preview helper uses Go to validate the limit edits, check whether the server address
   edit needs a restart, evaluate the saved policy, and list effective loop settings.
   No repository is cloned, no process is restarted, no trigger fires and no message is delivered.
   Password and token inputs use disposable fixture text. Secret readback returns presence only.
@@ -44,12 +44,19 @@ end of each mocked walk.
 | **2b. Edit a project (deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 6 for the sample (Edit settings, branch, deploy health URL, env value, policy, Save), but finding the field means scrolling a **16,314px** page (two projects, desktop) | None | **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Saving works and says "Saved and reloaded." | **21,159px** on a phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
 | **2c. Remove a project** | Projects → Remove | 2 (Remove, confirm) | None | None | Confirm names the project and says what will be removed. The card disappears after saving | Native confirmation covers the page briefly |
 | **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | From Setup, 5 for each bot (provider, token, user ID, Save & connect, Send test); up to 5 for ntfy (provider, topic, optional token, Save, Send test) | Obtain bot credentials/ID in provider app; Telegram needs a first message to the bot. No onett terminal or config file | Channels & notifiers now has **Open Setup**. In the editor, cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
-| **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | Changing concurrency to 4 says “Saved and reloaded.” Entering −1 returns “must be greater than 0” next to the key. Only the separate Server address edit shows the restart notice | The 11 group chips take the first screen |
+| **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 per setting (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | Concurrency 2 → 4, Run timeout 90m → 2h, and Daily budget USD 25 → 42.5 each say “Saved and reloaded” and survive reopening Config. Entering −1 for concurrency returns “must be greater than 0” next to the key. Only the separate Server address edit shows the restart notice | The 11 group chips take the first screen |
 | **4b. Merge and approval policy** | Config → Policies; Projects (no entry) | 3 for the high-risk gate (Policies, untick Auto merge, Save) | None | Built-in `default` and `supervised` are not listed unless written; Risk is free text (`high`); Gates are added by typing a name ("gate name", must be `low`/`medium`/`high`); help starts "MaxLines:", "RequireChecks:", "CIGrace:"; "doublestar globs" | “Saved and reloaded.” Auto merge stays off after reopening. The editor does not explain that switching it off requires a person to approve the merge. | The gate is below the general policy settings. |
 | **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | None for a config secret; agent and GitHub CLI sign-ins are separate | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | The Set action changes to Replace after saving | The full page is 1px wider than the 390px viewport |
 | **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | None. The form explains the selected role and shows the 12-character minimum | The role persists after reopening Users. The form has a place for the server’s refusal | Fine |
 | **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 8 to save Off and a new interval from Loops (Config, Loops, tick Enabled, Save, untick Enabled, Every, Save, return to Loops). Turning it back on takes another edit and save | None | **An unset "Enabled" box can be unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | After returning to Loops, home-lab shows Off at 12m, then OK at 12m after re-enabling. onett keeps its own On and 1m override | Config Loops is 4,175px on a phone |
 | **7b. Triggers** | Triggers page | 4 (Edit, At, Save, Turn off); Turn on is one more action | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | The edited time appears in When; disabling switches the card to Off and replaces Turn off with Turn on | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
+
+The limits walk saves three separate edits on each viewport. **Max concurrent runs** takes a
+whole number. **Run timeout** takes a duration with a unit, such as `2h`. **Daily budget USD**
+takes a non-negative number in US dollars, including decimals. The daemon treats zero budget
+as no limit. The walkthrough checks the reload message after each save, then reopens Config and
+checks the saved value. The in-memory mock supplies readback, and the Go parser checks the
+submitted limits. No running task or spending counter changes in the walkthrough.
 
 The policy walk changes **Auto merge** in the configured `default` policy's high-risk gate.
 After saving and reopening Config, it checks that Auto merge stays off and both review and CI stay
@@ -72,7 +79,7 @@ the conditional Retro and Self-update states. Issue Intake's `OK` reflects seede
 | Role saved after creating a Codex app-server harness | [Saved role](shots/j1-role-saved-desktop.png) | [Saved role](shots/j1-role-saved-phone.png) |
 | Project add, edit, remove | [Picker](shots/j2-add-project-desktop.png), [added](shots/j2-project-added-desktop.png), [edited](shots/j2-project-edited-desktop.png), [removed](shots/j2-project-removed-desktop.png) | [Picker](shots/j2-add-project-phone.png), [added](shots/j2-project-added-phone.png), [edited](shots/j2-project-edited-phone.png), [removed](shots/j2-project-removed-phone.png) |
 | Providers saved and test requested | [Setup](shots/j3-setup-telegram-desktop.png), [Telegram](shots/j3-telegram-tested-desktop.png), [Discord](shots/j3-discord-tested-desktop.png), [ntfy](shots/j3-ntfy-tested-desktop.png) | [Setup](shots/j3-setup-telegram-phone.png), [Telegram](shots/j3-telegram-tested-phone.png), [Discord](shots/j3-discord-tested-phone.png), [ntfy](shots/j3-ntfy-tested-phone.png) |
-| Limits, validation, address restart and policy | [Reloaded](shots/j4-save-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Reloaded](shots/j4-save-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |
+| Limits, validation, address restart and policy | [Concurrency](shots/j4-save-saved-desktop.png), [timeout](shots/j4-timeout-saved-desktop.png), [budget](shots/j4-budget-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Concurrency](shots/j4-save-saved-phone.png), [timeout](shots/j4-timeout-saved-phone.png), [budget](shots/j4-budget-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |
 | Secret presence | [Missing](shots/j5-secrets-desktop.png), [set](shots/j5-secret-set-desktop.png) | [Missing](shots/j5-secrets-phone.png), [set](shots/j5-secret-set-phone.png) |
 | User added and role changed | [Saved role](shots/j6-user-saved-desktop.png) | [Saved role](shots/j6-user-saved-phone.png) |
 | Loop and trigger schedule | [Loop off](shots/j7-loop-off-desktop.png), [back on](shots/j7-loop-saved-desktop.png), [trigger off](shots/j7-trigger-saved-desktop.png) | [Loop off](shots/j7-loop-off-phone.png), [back on](shots/j7-loop-saved-phone.png), [trigger off](shots/j7-trigger-saved-phone.png) |
@@ -264,8 +271,10 @@ has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
     Show “Off · Only available for onett’s own project” on ordinary projects when the self
     project is known. On the self project, show “Off” with the prerequisite help when the daemon
     gives no specific reason. With **Use built-in default**, a command inferred by onett can
-    enable Self-update. An explicit **On** save requires a configured command wherever the setting
-    resolves to On, even for ordinary projects. Only the self project can run it.
+    enable Self-update. At factory scope, apply change 5’s command check before saving explicit
+    **On**, even with zero projects. At project scope, the daemon requires a configured command
+    wherever the setting resolves to On, including ordinary projects. Only the self project can
+    run it.
 - **Project › Who merges** replaces the Policy text box. Offer built-ins only when the document
   has no configured entry by that name. Add project uses the same labels and resolution.
   - "Small changes merge on their own — Low-risk changes can merge automatically. Medium- and
@@ -402,6 +411,15 @@ editing any one row cannot change the default for other projects.
   **Use built-in interval** to clear it. Show the built-in interval, for example “Built-in
   interval: 5m.” Keep the current draft open if the owner tries to change loops with unsaved
   edits. Offer **Keep editing** and **Discard changes**.
+- For factory **Self-update**, validate explicit **On** against the saved factory update
+  command before sending any change. A missing, empty or whitespace-only command blocks the
+  save, keeps the draft and shows “Configure a factory update command before turning
+  Self-update on.” beside **Enabled**. Link **Self-update settings** to Config’s Self-update
+  group. Apply the same check with zero projects. A command inferred for onett's own project
+  or set on a project can make that project eligible, but a future project can inherit the
+  factory's explicit On without inheriting that command. Reopen the editor after saving the
+  command in Config to read the latest settings. **Off** and **Use built-in default** remain
+  available without a factory command.
 - **Save defaults** writes only the selected loop's changed enabled and interval fields. Clearing
   either field deletes it from the document. Keep every project override and other setting.
   Refresh both the document and the effective Loops rows after the daemon confirms the save.
@@ -442,6 +460,11 @@ and fetch effective rows from `GET /loops`. Reuse Config's version conflict and 
 handling. A failed reload can leave some new settings active, so report the last confirmed
 view and give the owner a refresh action.
 
+The current Go validator checks for a missing Self-update command inside its per-project
+validation. An empty factory accepts explicit On without a command, then rejects adding an
+ordinary project that would inherit On without a command. The factory editor prevents the
+initial write using the existing API.
+
 **Acceptance criteria (desktop and phone).**
 
 - [ ] An owner opens a project row's editor, saves Off and a shorter interval, then saves On.
@@ -458,9 +481,15 @@ view and give the owner a refresh action.
       override and confirm its interval remains overridden. Reset both, save, reopen and confirm
       the row inherits both fields. Unrelated settings survive each save.
 - [ ] The defaults sheet explains Retro’s conditional default and Self-update’s prerequisites.
-      With no configured command and no inference, Self-update shows Off. Saving explicit On
-      is refused with the command hint and leaves the effective status unchanged. With a factory
-      command configured, saving On enables the self project. The ordinary project stays Off.
+      With zero projects and no configured factory update command, choosing explicit On and
+      pressing Save defaults shows the command hint and link, keeps the draft and sends no
+      config write. Repeat with a whitespace-only command, and with projects whose commands are
+      set only as overrides or inferred for the self project. Off and Use built-in default can
+      still be saved without a factory command.
+- [ ] With a factory command configured, explicit On saves with zero projects and can be read
+      back on reopening the defaults sheet. With a self project and an ordinary project,
+      saving On enables the self project. The ordinary project stays Off. Without a command
+      or inference, the self project shows Off under the built-in default.
 - [ ] The Triggers row links to Triggers for rule edits and has no factory or project setting controls.
 - [ ] Operators and viewers see status and schedule text. Factory and project editing controls
       are owner-only.

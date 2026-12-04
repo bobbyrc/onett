@@ -272,11 +272,22 @@ const SCENES: Scene[] = [
     const box = p.getByRole('spinbutton').first();
     await box.fill('4');
   } },
-  { name: 'j4-save-saved', route: '/config?section=limits', steps: async (p) => {
-    await p.getByRole('spinbutton').first().fill('4');
-    await saveConfig(p);
-    await expect(p.getByRole('button', { name: 'Restart now' })).toHaveCount(0);
-  } },
+  ...([
+    { name: 'j4-save-saved', key: 'max_concurrent_runs', role: 'spinbutton', before: '2', after: '4' },
+    { name: 'j4-timeout-saved', key: 'run_timeout', role: 'textbox', before: '90m', after: '2h' },
+    { name: 'j4-budget-saved', key: 'daily_budget_usd', role: 'spinbutton', before: '25', after: '42.5' },
+  ] as const).map(({ name, key, role, before, after }): Scene => ({
+    name, route: '/config?section=limits', steps: async (p) => {
+      const input = configField(p, `limits.${key}`).getByRole(role);
+      await expect(input).toHaveValue(before);
+      await input.fill(after);
+      await saveConfig(p);
+      await expect(p.getByRole('button', { name: 'Restart now' })).toHaveCount(0);
+      await p.reload();
+      await expect(input).toHaveValue(after);
+      await input.scrollIntoViewIfNeeded();
+    },
+  })),
   { name: 'j4-save-error', route: '/config?section=limits', steps: async (p) => {
     await p.getByRole('spinbutton').first().fill('-1');
     await click('Save')(p);
