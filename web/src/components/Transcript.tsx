@@ -55,6 +55,8 @@ export interface TranscriptProps {
   afterRun?: (runId: string) => ReactNode;
   /** Rendered in the note of a queued owner message, for Edit and Cancel. */
   queuedActions?: (messageId: string) => ReactNode;
+  /** Rendered in a "turn stopped" note, for Try again. Only the caller knows whether a retry is allowed. */
+  turnErrorActions?: (messageId: string, holdUntil?: string) => ReactNode;
   /** The run that is producing output now. Without it, a trailing call with no result counts as live. */
   liveRunId?: string;
   /** Tokens each run used (input + output). The log has no per-call counts, so the total shows on the run's last tool row. */
@@ -76,7 +78,7 @@ function runEnd(entries: Entry[], i: number, afterRun: TranscriptProps['afterRun
   return afterRun(runId);
 }
 
-function ConversationView({ entries, agentLabel, afterRun, queuedActions, liveRunId, runTokens }: TranscriptProps) {
+function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnErrorActions, liveRunId, runTokens }: TranscriptProps) {
   const blocks = groupToolRuns(entries);
   const turns = turnWork(entries, liveRunId);
   // Each run's last tool entry: only there does the run's token total show, once.
@@ -131,6 +133,7 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, liveRu
                 entry={b.entry}
                 agentLabel={agentLabel}
                 queuedActions={queuedActions}
+                turnErrorActions={turnErrorActions}
                 labelled={isAgentKind(b.entry) && labelled}
                 live={bi === blocks.length - 1 && (liveRunId === undefined || b.entry.runId === liveRunId)}
                 until={until}
@@ -150,6 +153,7 @@ function ConversationEntry({
   labelled,
   agentLabel,
   queuedActions,
+  turnErrorActions,
   live = false,
   until,
   tokens,
@@ -161,6 +165,7 @@ function ConversationEntry({
   labelled: boolean;
   agentLabel: string;
   queuedActions: TranscriptProps['queuedActions'];
+  turnErrorActions?: TranscriptProps['turnErrorActions'];
 }) {
   switch (e.kind) {
     case 'owner':
@@ -197,6 +202,14 @@ function ConversationEntry({
         <div className="tr-ai tr-ai-tool">
           {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
           <ToolLine entry={e} live={live} until={until} tokens={tokens} />
+        </div>
+      );
+    case 'turn_error':
+      return (
+        <div className="tr-note tr-turn-error" role="note">
+          <span className="tr-turn-stopped">Turn stopped</span>
+          <pre>{e.text}</pre>
+          {turnErrorActions ? turnErrorActions(e.messageId, e.holdUntil) : null}
         </div>
       );
     case 'denial':
@@ -287,12 +300,12 @@ function MessageActions({ time, text }: { time: string; text?: string }) {
   );
 }
 
-function TerminalView({ entries, afterRun, queuedActions }: TranscriptProps) {
+function TerminalView({ entries, afterRun, queuedActions, turnErrorActions }: TranscriptProps) {
   return (
     <div className="tr-term">
       {entries.map((e, i) => (
         <Fragment key={e.id}>
-          <TerminalEntry entry={e} queuedActions={queuedActions} />
+          <TerminalEntry entry={e} queuedActions={queuedActions} turnErrorActions={turnErrorActions} />
           {runEnd(entries, i, afterRun)}
         </Fragment>
       ))}
@@ -312,7 +325,15 @@ function TermLine({ time, marker, className, children }: { time?: string; marker
   );
 }
 
-function TerminalEntry({ entry: e, queuedActions }: { entry: Entry; queuedActions: TranscriptProps['queuedActions'] }) {
+function TerminalEntry({
+  entry: e,
+  queuedActions,
+  turnErrorActions,
+}: {
+  entry: Entry;
+  queuedActions: TranscriptProps['queuedActions'];
+  turnErrorActions?: TranscriptProps['turnErrorActions'];
+}) {
   switch (e.kind) {
     case 'owner':
       return (
@@ -342,6 +363,13 @@ function TerminalEntry({ entry: e, queuedActions }: { entry: Entry; queuedAction
       );
     case 'tool':
       return <TerminalTool entry={e} />;
+    case 'turn_error':
+      return (
+        <TermLine time={e.time} marker="●" className="k-error">
+          <span className="tr-turn-stopped">Turn stopped</span> <pre>{e.text}</pre>
+          {turnErrorActions ? turnErrorActions(e.messageId, e.holdUntil) : null}
+        </TermLine>
+      );
     case 'denial':
       return (
         <TermLine time={e.time} marker="●" className="k-denial">

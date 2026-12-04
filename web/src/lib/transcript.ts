@@ -26,6 +26,7 @@ export type Entry = EntryBase &
     | { kind: 'text'; text: string }
     | { kind: 'tool'; tool: ToolSummary; input: string; result?: string; resultError?: boolean; elapsedSeconds?: number }
     | { kind: 'denial' | 'error' | 'system' | 'stderr'; text: string }
+    | { kind: 'turn_error'; text: string; messageId: string; holdUntil?: string }
     | { kind: 'divider'; text: string }
   );
 
@@ -276,6 +277,17 @@ export function orchestratorEntries(
         const run = linesToEntries(logs, true, undefined, true);
         out.push(...run, ...endedEntries(m.run_id, lastTime(run, m.created_at), runs[m.run_id]));
       }
+    } else if (m.role === 'assistant' && m.kind === 'turn_error') {
+      // The note is onett's, not the agent's, so it never counts as the last line of the run's log.
+      if (m.run_id && hasLogs && !shown.has(m.run_id)) {
+        shown.add(m.run_id);
+        const run = linesToEntries(logs, true);
+        out.push(...run, ...endedEntries(m.run_id, lastTime(run, m.created_at), runs[m.run_id]));
+      }
+      out.push({
+        id: `m:${m.id}`, runId: m.run_id, kind: 'turn_error', text: m.text, time: m.created_at,
+        messageId: m.id, holdUntil: m.hold_until,
+      });
     } else if (m.role === 'assistant') {
       if (!hasLogs) {
         out.push({ id: `m:${m.id}`, runId: m.run_id, kind: 'text', text: m.text, time: m.created_at });

@@ -376,6 +376,9 @@ export const editMessage = (id: string, text: string) =>
 
 export const cancelMessage = (id: string) => request<void>('DELETE', `/messages/${encodeURIComponent(id)}`);
 
+export const retryConversation = (id: string) =>
+  request<void>('POST', `/conversations/${encodeURIComponent(id)}/retry`);
+
 export const flushConversation = (id: string) =>
   request<void>('POST', `/conversations/${encodeURIComponent(id)}/flush`);
 
