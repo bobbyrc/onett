@@ -2539,6 +2539,9 @@ a.board-window:hover .board-name {
 .config-field-path {
   font-size: 12px;
   color: var(--muted);
+  /* Long dotted paths have no spaces; let them wrap on a phone. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .config-field-input {
