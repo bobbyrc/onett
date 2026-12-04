@@ -276,7 +276,6 @@ func TestAppServerFallsBackToExec(t *testing.T) {
 	}{
 		"flag off":         {"0.172.0", func(c *harness.Config) { c.AppServer = false }, ""},
 		"untested version": {"0.999.1", nil, "not a version onett has verified"},
-		"isolate is on":    {"0.172.0", func(c *harness.Config) { c.Isolate = true }, "isolate is on"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -381,7 +380,7 @@ func TestAppServerBusyProcessIsReplacedAfterARestart(t *testing.T) {
 // A line after turn/completed that produces no event must not make an idle process look busy.
 func TestIdleReplayRestampsTheLastResultToTheEndOfTheLog(t *testing.T) {
 	r := &runner{}
-	s := r.newSession(harness.Spec{})
+	s := r.newSession(harness.Spec{}, nil)
 	lines := []string{
 		`{"id":"i-1","result":{"userAgent":"x"}}`,
 		`{"id":"t-2","result":{"thread":{"id":"th"}}}`,

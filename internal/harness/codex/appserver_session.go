@@ -61,6 +61,7 @@ type appSession struct {
 	mu   sync.Mutex // respond runs on the reader goroutine; encode, steer and retune on callers'
 	cfg  harness.Config
 	spec harness.Spec // the spec of the turn that created the process
+	iso  *isolation   // the denylist of an isolated harness, nil otherwise
 	live liveSettings // model, effort, permission mode as of the next turn/start
 	next int          // next request number
 	// write sends bytes to the process's stdin (Proc.WriteStdin); set by attach.
@@ -387,7 +388,7 @@ func (s *appSession) threadRequest() []byte {
 		req, err = encodeRequest(id, "thread/start", threadStartParams{
 			Cwd: s.spec.Workdir, Model: s.spec.Model, ApprovalPolicy: pol.ApprovalPolicy,
 			ApprovalsReviewer: "user", Sandbox: pol.Sandbox, DeveloperInstructions: s.spec.Instructions,
-			ServiceName: "onett",
+			ServiceName: "onett", Config: s.iso.threadConfig(),
 		})
 	}
 	if err != nil {
