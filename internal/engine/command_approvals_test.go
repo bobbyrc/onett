@@ -208,6 +208,39 @@ func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.
 	}
 }
 
+func TestCommandApprovalExpiresWhilePublicationIsBlocked(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalPublishGate{Bus: env.e.d.Bus, published: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Bus = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "publish-expiry", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.published
+	env.now = expires
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want expired conflict", err)
+	}
+	row, err := env.st.GetApproval(env.ctx, "publish-expiry")
+	if err != nil || row.Status != domain.ApprovalExpired {
+		t.Fatalf("approval = %+v, %v; want expired", row, err)
+	}
+	if env.e.CommandApprovalVisible("publish-expiry", domain.ApprovalPending) {
+		t.Fatal("expired approval remained visible")
+	}
+	if reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+		t.Fatalf("expiry replies = %v; want one decline", reply.approved)
+	}
+	rows, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(rows) != 2 || rows[0].Type != domain.EvCommandApprovalRequested || rows[1].Type != domain.EvApprovalDecided {
+		t.Fatalf("events = %+v, %v; want requested followed by terminal", rows, err)
+	}
+}
+
 func TestCommandApprovalReadinessAndRevocationAreOneTransition(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	binding := &commandReplyBinding{reply: &fakeCommandReply{}}

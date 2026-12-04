@@ -178,6 +178,33 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
+	// Publication can wait on durable event storage. Recheck the deadline before
+	// releasing the registry lock so an event delayed past expiry never leaves a
+	// pending card or an actionable reply handle.
+	if created.ExpiresAt == nil || !e.d.Now().Before(*created.ExpiresAt) {
+		binding.ready = false
+		binding.revoked = true
+		delete(commandReplies.m[e], created.ID)
+		won := false
+		settleCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		expired, settleErr := e.d.Store.UpdateApproval(settleCtx, created.ID, func(a *domain.Approval) error {
+			if a.Status == domain.ApprovalPending {
+				now := e.d.Now()
+				a.Status, a.DecidedAt, won = domain.ApprovalExpired, &now, true
+			}
+			return nil
+		})
+		cancel()
+		commandReplies.Unlock()
+		binding.mu.Unlock()
+		if settleErr == nil && won {
+			writeCtx, writeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = reply.Reply(writeCtx, false)
+			writeCancel()
+			e.emitCommandApprovalSettled(expired, "Command approval expired")
+		}
+		return domain.Approval{}, fmt.Errorf("%w: command approval expired during publication", api.ErrConflict)
+	}
 	commandReplies.Unlock()
 	binding.mu.Unlock()
 	return created, nil

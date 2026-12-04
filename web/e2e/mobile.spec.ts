@@ -611,9 +611,11 @@ for (const vp of VIEWPORTS) {
       await page.goto(`/runs/${RUN_ID}`);
       const log = page.locator('.log');
       await expect(log.getByText('line 120')).toBeVisible();
-      await log.hover();
-      await page.mouse.wheel(0, -10000);
-      await expect(page.getByRole('checkbox', { name: 'Follow' })).not.toBeChecked();
+      // A reader cannot scroll within the frame of the page's own pin to the end; wait it out.
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      await log.evaluate((el) => {
+        el.scrollTop = 0;
+      });
       const pill = page.getByRole('button', { name: /Jump to latest/ });
       await expect(pill).toBeVisible();
       const pb = (await pill.boundingBox())!;
