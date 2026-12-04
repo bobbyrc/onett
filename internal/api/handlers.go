@@ -375,7 +375,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	var approvals []domain.Approval
 	for _, a := range all {
-		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a.ID)) {
+		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a.ID, a.Status)) {
 			approvals = append(approvals, a)
 		}
 	}
@@ -509,7 +509,10 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 func visibleApprovals(controller Controller, approvals []domain.Approval) []domain.Approval {
 	out := approvals[:0]
 	for _, approval := range approvals {
-		if approval.Kind != "command" || controller.CommandApprovalVisible(approval.ID) {
+		// Visibility only suppresses pending rows whose revoked handle has not yet
+		// been reconciled. A stale pending snapshot must stay hidden even if the
+		// concurrent reconciliation has already cleared the visibility marker.
+		if approval.Kind != "command" || controller.CommandApprovalVisible(approval.ID, approval.Status) {
 			out = append(out, approval)
 		}
 	}

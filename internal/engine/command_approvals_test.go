@@ -365,7 +365,7 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err == nil {
 		t.Fatal("invalidation unexpectedly succeeded with failed store update")
 	}
-	if env.e.CommandApprovalVisible(a.ID) {
+	if env.e.CommandApprovalVisible(a.ID, domain.ApprovalPending) {
 		t.Fatal("revoked row remains visible while durable cleanup is pending")
 	}
 	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
@@ -382,12 +382,23 @@ func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T
 	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if !env.e.CommandApprovalVisible(a.ID) {
+	if !env.e.CommandApprovalVisible(a.ID, domain.ApprovalInvalidated) {
 		t.Fatal("reconciled row remains hidden")
 	}
 	got, err := env.st.GetApproval(env.ctx, a.ID)
 	if err != nil || got.Status != domain.ApprovalInvalidated {
 		t.Fatalf("reconciled approval = %+v, %v; want invalidated", got, err)
+	}
+}
+
+func TestCommandApprovalSettledStatusHidesStalePendingSnapshot(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	rememberCommandApprovalStatus(env.e, domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalInvalidated})
+	if env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalPending) {
+		t.Fatal("stale pending snapshot became visible after reconciliation")
+	}
+	if !env.e.CommandApprovalVisible("settled-snapshot", domain.ApprovalInvalidated) {
+		t.Fatal("fresh terminal row should remain visible")
 	}
 }
 

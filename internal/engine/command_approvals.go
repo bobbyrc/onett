@@ -42,14 +42,30 @@ var commandReplies = struct {
 	m           map[*Engine]map[string]*commandReplyBinding
 	registering map[*Engine]map[string]*commandRegistration
 	unavailable map[*Engine]map[string]bool
-}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration), unavailable: make(map[*Engine]map[string]bool)}
+	settled     map[*Engine]map[string]domain.ApprovalStatus
+}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration), unavailable: make(map[*Engine]map[string]bool), settled: make(map[*Engine]map[string]domain.ApprovalStatus)}
 
 // CommandApprovalVisible reports whether a command row may be exposed as pending. A failed
 // terminal write leaves the durable row untouched, so keep it hidden until reconciliation.
-func (e *Engine) CommandApprovalVisible(id string) bool {
+func (e *Engine) CommandApprovalVisible(id string, fetchedStatus domain.ApprovalStatus) bool {
 	commandReplies.Lock()
 	defer commandReplies.Unlock()
+	// A caller can hold a pending snapshot fetched before a concurrent settlement.
+	// Remembering the observed terminal status prevents clearing the temporary hide
+	// marker from making that stale snapshot visible again.
+	if settled := commandReplies.settled[e][id]; settled != "" && fetchedStatus == domain.ApprovalPending {
+		return false
+	}
 	return !commandReplies.unavailable[e][id]
+}
+
+func rememberCommandApprovalStatus(e *Engine, a domain.Approval) {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	if commandReplies.settled[e] == nil {
+		commandReplies.settled[e] = make(map[string]domain.ApprovalStatus)
+	}
+	commandReplies.settled[e][a.ID] = a.Status
 }
 
 func setCommandApprovalUnavailable(e *Engine, id string, unavailable bool) {
@@ -321,6 +337,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	if err != nil {
 		return domain.Approval{}, fmt.Errorf("settle command approval: %w", err)
 	}
+	rememberCommandApprovalStatus(e, settled)
 	e.emitCommandApprovalSettled(settled, "Command approval settled")
 	if writeErr != nil {
 		return settled, fmt.Errorf("command reply outcome uncertain: %w", writeErr)
@@ -363,6 +380,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 				return updateErr
 			}
 			if won {
+				rememberCommandApprovalStatus(e, updated)
 				setCommandApprovalUnavailable(e, a.ID, false)
 				e.emitCommandApprovalSettled(updated, "Command approval expired")
 			} else {
@@ -398,6 +416,7 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			return updateErr
 		}
 		if updateErr == nil && won {
+			rememberCommandApprovalStatus(e, updated)
 			e.emitCommandApprovalSettled(updated, "Command approval expired")
 		}
 	}
@@ -444,6 +463,7 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		return err
 	}
 	if won {
+		rememberCommandApprovalStatus(e, updated)
 		setCommandApprovalUnavailable(e, id, false)
 		e.emitCommandApprovalSettled(updated, "Command approval settled")
 	} else {

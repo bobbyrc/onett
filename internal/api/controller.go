@@ -61,7 +61,7 @@ type Controller interface {
 	DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error)
 	// CommandApprovalVisible is false while its revoked process-local reply has not yet been
 	// reconciled to a terminal store status.
-	CommandApprovalVisible(id string) bool
+	CommandApprovalVisible(id string, fetchedStatus domain.ApprovalStatus) bool
 
 	Loops(ctx context.Context) []LoopView
 	// ProblemLister lists what is wrong per project for GET /problems.

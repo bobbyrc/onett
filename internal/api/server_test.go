@@ -113,7 +113,9 @@ func (f *fakeCtl) DecideCommandApproval(_ context.Context, id, decision, actor s
 	return domain.Approval{ID: id, Kind: "command", Status: domain.ApprovalApproved, DecidedBy: actor}, nil
 }
 
-func (f *fakeCtl) CommandApprovalVisible(id string) bool { return !f.hiddenApprovals[id] }
+func (f *fakeCtl) CommandApprovalVisible(id string, _ domain.ApprovalStatus) bool {
+	return !f.hiddenApprovals[id]
+}
 
 func (f *fakeCtl) Loops(context.Context) []LoopView {
 	f.mu.Lock()
