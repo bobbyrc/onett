@@ -5,13 +5,13 @@ import { ApiError, putConversationSettings } from '../api';
 import { useCan } from '../auth';
 import { cx, errorMessage } from '../lib/format';
 import { clockTime } from '../lib/stopNote';
-import { agentLamp, composerState, taskLamp, type ChatLampState } from '../lib/chatState';
+import { agentLamp, composerState, conversationRowState, taskLamp, type ChatLampState } from '../lib/chatState';
 import { formatRelative, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
 import { orchestratorEntries, taskEntries } from '../lib/transcript';
 import { readTranscriptView, writeTranscriptView, type TranscriptView } from '../lib/transcriptView';
 import { useRunLogsMap } from '../runLogs';
-import type { AgentConversation, ChatMessage, ConversationSettings, HarnessHold, LogLine, Run, Task } from '../types';
+import type { AgentConversation, ChatMessage, Conversation, ConversationSettings, HarnessHold, LogLine, Run, Task } from '../types';
 import {
   useAgentConversations,
   useCancelMessage,
@@ -171,7 +171,7 @@ function Sidebar({
   canOperate: boolean;
   activeId?: string;
   activeTaskId?: string;
-  orchestrator: { id: string; title: string; busy: boolean; updated_at: string }[];
+  orchestrator: Conversation[];
   agents: AgentConversation[];
   loading: boolean;
 }) {
@@ -194,17 +194,28 @@ function Sidebar({
       <h2 className="conv-heading">Orchestrator</h2>
       {loading ? <ChatSkeleton variant="list" label="Loading conversations" /> : null}
       <ul className="conv-group">
-        {orchestrator.map((conversation) => (
+        {orchestrator.map((conversation) => {
+          const row = conversationRowState(conversation);
+          return (
           <li key={conversation.id}>
             <Link to={`/chat/${conversation.id}`} className={cx('conv-item', conversation.id === activeId && 'active')}>
               <span className="conv-title" title={conversation.title || 'Untitled'}>{conversation.title || 'Untitled'}</span>
               <span className="conv-meta muted small">
-                {conversation.busy ? 'working · ' : ''}
-                <ConvTime value={conversation.updated_at} />
+                {row.lamp ? <Lamp state={row.lamp} /> : null}
+                <span className="conv-meta-text">
+                  {[
+                    row.origin ? <span key="o" className="conv-origin">{row.origin}</span> : null,
+                    row.lamp ? <span key="s" className="conv-state">{row.lamp.label}</span> : null,
+                    row.showTime ? <ConvTime key="t" value={conversation.updated_at} /> : null,
+                  ]
+                    .filter(Boolean)
+                    .flatMap((el, i) => (i ? [' · ', el] : [el]))}
+                </span>
               </span>
             </Link>
           </li>
-        ))}
+          );
+        })}
       </ul>
       {agents.length > 0 ? (
         <>

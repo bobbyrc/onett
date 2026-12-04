@@ -546,6 +546,29 @@ for (const vp of VIEWPORTS) {
       await page.screenshot({ path: `e2e-results/screenshots/${vp.name}/chat-activity.png` });
     });
 
+    test('chat list rows fit without overflow and the meta line ellipses', async ({ page }) => {
+      const vw = page.viewportSize()!.width;
+      await mockBackend(page);
+      const long = 'A very long conversation title that keeps going well past the edge of a phone screen';
+      const rows = [
+        { ...conversations[0], id: 'ml-1', title: long, busy: true },
+        { ...conversations[0], id: 'ml-2', title: long, last_turn: { run_id: RUN_ID, status: 'failed', rate_limited: true } },
+        { ...conversations[0], id: 'ml-3', title: long, goal_id: GOAL_ID, queued: 12 },
+        { ...conversations[0], id: 'ml-4', title: long, kind: 'trigger', last_turn: { run_id: RUN_ID, status: 'stalled', rate_limited: false } },
+      ];
+      await page.route('**/api/v1/conversations', (route) => route.fulfill({ json: rows }));
+      await page.goto('/chat');
+      await page.locator('.chat-page .conv-meta').first().waitFor();
+      for (const meta of await page.locator('.chat-page .conv-meta').all()) {
+        const box = (await meta.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(vw);
+      }
+      const text = page.locator('.chat-page .conv-meta-text').first();
+      expect(await text.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
+    });
+
     test('chat lost-contact line fits without overflow', async ({ page }) => {
       const vw = page.viewportSize()!.width;
       await mockBackend(page);

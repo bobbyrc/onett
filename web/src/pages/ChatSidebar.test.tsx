@@ -46,3 +46,43 @@ it('keeps the full title for hover on each list entry', async () => {
   expect(long.getAttribute('title')).toBe(LONG);
   expect(screen.getByText('Untitled').getAttribute('title')).toBe('Untitled');
 });
+
+it('never renders a lamp without its word', async () => {
+  const c = (id: string, extra: object) => ({ ...conv(id, `T ${id}`), ...extra });
+  api.listConversations.mockResolvedValue([
+    c('a', { busy: true }),
+    c('b', { last_turn: { run_id: 'r', status: 'failed', rate_limited: true } }),
+    c('d', { last_turn: { run_id: 'r', status: 'stalled', rate_limited: false } }),
+    c('e', { queued: 2 }),
+    c('f', { goal_id: 'g' }),
+    c('g', { kind: 'trigger' }),
+    c('h', { kind: 'operations' }),
+    c('i', {}),
+  ]);
+  api.listAgentConversations.mockResolvedValue([
+    { task_id: 't1', title: 'A', project: 'p', role: 'implementer', task_status: 'awaiting_approval', live: false, closed: false, updated_at: '2026-01-01T00:00:00Z' },
+  ]);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={['/chat']}>
+        <Routes>
+          <Route path="/chat" element={<Chat />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByText('T a');
+  const lamps = container.querySelectorAll('.chat-lamp');
+  expect(lamps.length).toBe(5); // four conversation rows and the agent
+  for (const lamp of lamps) {
+    const word = lamp.parentElement?.textContent ?? '';
+    expect(word.trim().length).toBeGreaterThan(0);
+  }
+  expect(screen.getByText('working')).toBeTruthy();
+  expect(screen.getByText('rate limited')).toBeTruthy();
+  expect(screen.getByText('stopped with an error')).toBeTruthy();
+  expect(screen.getByText('2 waiting to send')).toBeTruthy();
+  expect(screen.getByText('waiting for you')).toBeTruthy();
+  for (const w of ['goal', 'trigger', 'heartbeat']) expect(screen.getByText(w)).toBeTruthy();
+});
