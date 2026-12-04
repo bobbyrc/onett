@@ -28,7 +28,10 @@ type commandReplyBinding struct {
 	revoked bool
 }
 
-type commandRegistration struct{ revoked bool }
+type commandRegistration struct {
+	revoked   bool
+	revokedCh chan struct{}
+}
 
 func (e *Engine) DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error) {
 	return e.decideCommandApproval(ctx, id, decision, actor)
@@ -88,7 +91,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	if commandReplies.registering[e] == nil {
 		commandReplies.registering[e] = make(map[string]*commandRegistration)
 	}
-	registration := &commandRegistration{}
+	registration := &commandRegistration{revokedCh: make(chan struct{})}
 	commandReplies.registering[e][a.ID] = registration
 	commandReplies.Unlock()
 	defer func() {
@@ -191,18 +194,9 @@ func eligibleCommandDisplay(s string) bool {
 }
 
 func safeWorkingDirectory(s string) bool {
-	if !safeCommandDisplay(s, 1024) || !strings.HasPrefix(s, "/") {
-		return false
-	}
-	for _, part := range strings.Split(s, "/") {
-		if part == "." || part == ".." {
-			return false
-		}
-		if part != "" && !safeWord(part) {
-			return false
-		}
-	}
-	return true
+	// Until integration supplies a cwd derived from trusted run metadata, only
+	// this source-defined fixture directory has an affirmative safe display.
+	return s == "/repo"
 }
 
 func safeWord(s string) bool {
@@ -378,7 +372,10 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 	// leave a live reply handle that can be used after the integration has invalidated it.
 	commandReplies.Lock()
 	if registration := commandReplies.registering[e][id]; registration != nil {
-		registration.revoked = true
+		if !registration.revoked {
+			registration.revoked = true
+			close(registration.revokedCh)
+		}
 	}
 	b := commandReplies.m[e][id]
 	commandReplies.Unlock()

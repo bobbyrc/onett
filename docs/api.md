@@ -180,7 +180,7 @@ so unattended requests are settled and their live transport receives a decline a
 broker replaces the title and reason with fixed text and refuses registration if redaction would
 alter the command or working directory so the displayed operation always matches the live request.
 The broker initially accepts only the exact source-defined command literals
-`echo onett-approval-check` and `go test ./...`, with a simple absolute working directory; every
+`echo onett-approval-check` and `go test ./...`, with the source-defined working directory `/repo`; every
 other command form is ineligible until an integration can prove an exact safe display. It rejects
 oversized or ambiguous fields and any
 command or working directory containing a supplied secret, including short values, keeping

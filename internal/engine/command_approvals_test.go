@@ -109,7 +109,7 @@ func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 
 func TestCommandApprovalRejectsShortSuppliedSecretBeforePersistence(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
-	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo x", CWD: "/repo"}, &fakeCommandReply{}, []string{"ACCESS_TOKEN=x"})
+	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, []string{"ACCESS_TOKEN=o"})
 	if !errors.Is(err, api.ErrInvalid) {
 		t.Fatalf("registration with short supplied secret error = %v, want invalid", err)
 	}
@@ -151,7 +151,16 @@ func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) 
 	<-gate.published
 	invalidated := make(chan error, 1)
 	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
-	// Invalidation cannot publish its terminal event while registration owns the binding lock.
+	commandReplies.Lock()
+	registration := commandReplies.registering[env.e]["publish-race"]
+	if registration == nil {
+		commandReplies.Unlock()
+		t.Fatal("registration marker disappeared before invalidation was observed")
+	}
+	revoked := registration.revokedCh
+	commandReplies.Unlock()
+	// Ensure invalidation marked the in-flight registration before requested publication resumes.
+	<-revoked
 	eventsBeforeRelease, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(eventsBeforeRelease) != 1 || eventsBeforeRelease[0].Type != domain.EvCommandApprovalRequested {
 		t.Fatalf("events before publication release = %+v, %v; want only requested", eventsBeforeRelease, err)
