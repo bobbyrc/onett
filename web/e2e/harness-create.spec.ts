@@ -40,8 +40,11 @@ test('create a Codex app-server harness from the role editor', async ({ page }) 
   await page.getByRole('combobox', { name: 'Harness' }).selectOption('__new__');
   await page.getByRole('combobox', { name: 'Runs on' }).selectOption('codex');
   await expect(page.getByRole('combobox', { name: 'Effort' })).toContainText('Extra high');
+  await page.getByLabel('Model').fill('gpt-6.2-sol');
+  await page.getByLabel('Effort').selectOption('medium');
   await page.getByRole('checkbox', { name: /Keep one Codex process per chat/ }).check();
   await expect(page.getByLabel('Name')).toHaveValue('codex-app-server');
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   const out = 'e2e-results/harness-create';
   mkdirSync(out, { recursive: true });

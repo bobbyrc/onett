@@ -59,6 +59,7 @@ function mount() {
         initial={initial}
         existing={[]}
         fileAgents={{}}
+        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' } }}
         version="v1"
         harnessChoices={choices}
         onDone={() => {}}
@@ -132,15 +133,20 @@ describe('AgentEditor harness choices', () => {
     ]);
   });
 
-  it('canceling new harness creation restores the previous harness', () => {
+  it('canceling new harness creation restores the prior harness settings', () => {
     mount();
     pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    expect(control('Model').value).toBe('');
     act(() => (host.querySelector('button[type="button"]') as HTMLButtonElement).click());
     expect((control('Harness') as HTMLSelectElement).value).toBe('claude');
+    expect(control('Model').value).toBe('opus');
+    expect(control('Effort').value).toBe('high');
+    expect(control('Permission mode').value).toBe('auto');
     expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
   });
 
-  it('keeps the harness draft open when the combined save is refused', () => {
+  it('shows a refused harness type beside Runs on while preserving the draft', () => {
     mount();
     pick(control('Harness') as HTMLSelectElement, '__new__');
     pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
@@ -149,7 +155,28 @@ describe('AgentEditor harness choices', () => {
     act(() => options.onError(new ConfigApiError(422, 'invalid', [{ path: 'harnesses.codex-2.type', message: 'invalid type' }])));
     expect(host.querySelector('[aria-label="New harness"]')).not.toBeNull();
     expect(control('Name').value).toBe('codex-2');
-    expect(host.textContent).toContain('harnesses.codex-2.type');
+    const typeField = [...host.querySelectorAll('label.field-control')].find((label) => label.querySelector('.field-label')?.textContent === 'Runs on')!;
+    expect(typeField.textContent).toContain('invalid type');
+  });
+
+  it('checks collisions against the versioned document harnesses, including built-ins', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'codex' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named codex already exists');
+  });
+
+  it('rejects a document harness name missing from the running config snapshot', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, '__new__');
+    pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'team' } }));
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('A harness named team already exists');
   });
 
   it('keeps an edited harness name when its options change', () => {

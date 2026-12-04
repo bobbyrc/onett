@@ -54,6 +54,7 @@ export function AgentEditor({
   initial,
   existing,
   fileAgents,
+  fileHarnesses,
   version,
   harnessChoices = {},
   onDone,
@@ -67,6 +68,8 @@ export function AgentEditor({
   existing: AgentView[];
   /** The agent entries the config file holds, keyed by name; "Start from" copies from these first. */
   fileAgents: Record<string, AgentEntry>;
+  /** Harnesses from the same versioned document as `version`, not the live config query. */
+  fileHarnesses: Record<string, Harness>;
   /** The config document version the save is based on. */
   version: string;
   /** What each harness type offers for model, effort and permission mode, keyed by type. */
@@ -82,7 +85,7 @@ export function AgentEditor({
   const [startFrom, setStartFrom] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
-  const [newHarness, setNewHarness] = useState<{ type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string } | null>(null);
+  const [newHarness, setNewHarness] = useState<{ type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm } | null>(null);
   const [harnessError, setHarnessError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const modelListId = useId();
@@ -96,8 +99,9 @@ export function AgentEditor({
     sheet.querySelector<HTMLElement>('input, select, textarea')?.focus();
   }, []);
 
-  const harnesses = config.data?.harnesses ?? {};
+  const harnesses = { ...(config.data?.harnesses ?? {}), ...fileHarnesses };
   const harnessNames = Object.keys(harnesses);
+  const documentHarnessNames = [...new Set([...Object.keys(fileHarnesses), 'claude', 'codex'])];
   const typeOf = (name: string): string | undefined => (Object.hasOwn(harnesses, name) ? harnesses[name].type : undefined);
   const harnessType = newHarness ? newHarness.type : typeOf(form.harness);
   const choices = (harnessType && Object.hasOwn(harnessChoices, harnessType) ? harnessChoices[harnessType] : undefined) ?? NO_CHOICES;
@@ -111,7 +115,7 @@ export function AgentEditor({
 
   const selectHarness = (value: string) => {
     if (value === '__new__') {
-      setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness });
+      setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness, previousForm: form });
       setHarnessError(null);
       return;
     }
@@ -126,7 +130,7 @@ export function AgentEditor({
       const next = { ...prev, ...patch, nameEdited: patch.name !== undefined ? true : changedType ? false : prev.nameEdited };
       if ((patch.type !== undefined || patch.fullAccess !== undefined || patch.appServer !== undefined) && !next.nameEdited) {
         const base = next.type ? suggestedHarnessName(next.type, next) : '';
-        if (base) next.name = uniqueHarnessName(base, harnessNames);
+        if (base) next.name = uniqueHarnessName(base, documentHarnessNames);
       }
       return next;
     });
@@ -168,7 +172,7 @@ export function AgentEditor({
       harnessName = newHarness.name.trim();
       if (!newHarness.type) return setHarnessError('Choose what the harness runs on.');
       if (!harnessName || !validHarnessName(harnessName)) return setHarnessError('Use lower-case letters, digits and dashes only.');
-      if (Object.hasOwn(harnesses, harnessName)) return setHarnessError(`A harness named ${harnessName} already exists. Pick it from the Harness list, or choose another name.`);
+      if (documentHarnessNames.includes(harnessName)) return setHarnessError(`A harness named ${harnessName} already exists. Pick it from the Harness list, or choose another name.`);
       if (newHarness.type === 'exec' && !newHarness.command.trim()) return setHarnessError('Enter a command for this harness.');
       harnessEntry = buildHarness(newHarness.type, newHarness.fullAccess, newHarness.appServer, newHarness.command);
     }
@@ -219,7 +223,6 @@ export function AgentEditor({
               ))}
             </select>
           </Field>
-          {fieldProblem('type') ? <p className="error-line" role="alert">{fieldProblem('type')}</p> : null}
         </div>
       ) : null}
 
@@ -285,21 +288,22 @@ export function AgentEditor({
               <option value="agy">Antigravity</option>
               <option value="exec">A command you write</option>
             </select>
+            {fieldProblem('type') ? <span className="error-line" role="alert">{fieldProblem('type')}</span> : null}
           </Field>
           {newHarness.type === 'codex' ? (
-            <Field label="Keep one Codex process per chat (app server)" hint="Lets a chat take follow-up messages during a turn and shows how much context is used. If this Codex version is not verified, onett runs one process per turn instead and says so in the run log.">
+            <Field className="field-checkbox" label="Keep one Codex process per chat (app server)" hint="Lets a chat take follow-up messages during a turn and shows how much context is used. If this Codex version is not verified, onett runs one process per turn instead and says so in the run log.">
               <input type="checkbox" checked={newHarness.appServer} onChange={(event) => updateNewHarness({ appServer: event.target.checked })} />
             </Field>
           ) : null}
           {newHarness.type && newHarness.type !== 'exec' ? (
-            <Field label="Full access" hint="Runs the agent with no sandbox and no approval prompts. onett's agents work in throwaway copies, but they can still reach this machine and its network.">
+            <Field className="field-checkbox" label="Full access" hint="Runs the agent with no sandbox and no approval prompts. onett's agents work in throwaway copies, but they can still reach this machine and its network.">
               <input type="checkbox" checked={newHarness.fullAccess} onChange={(event) => updateNewHarness({ fullAccess: event.target.checked })} />
             </Field>
           ) : null}
           {newHarness.type === 'exec' ? <><Field label="Command" hint="The program and its arguments, for example ./my-agent.sh --json."><input value={newHarness.command} onChange={(event) => updateNewHarness({ command: event.target.value })} /></Field>{fieldProblem('command') ? <p className="error-line" role="alert">{fieldProblem('command')}</p> : null}</> : null}
           {newHarness.type ? <><Field label="Name" hint="How the harness is listed. Lower-case letters, digits and dashes."><input value={newHarness.name} aria-invalid={harnessError !== null || fieldProblem('name') !== undefined} onChange={(event) => updateNewHarness({ name: event.target.value })} /></Field>{fieldProblem('name') ? <p className="error-line" role="alert">{fieldProblem('name')}</p> : null}</> : null}
           {harnessError ? <p className="error-line" role="alert">{harnessError}</p> : null}
-          <Button type="button" variant="ghost" onClick={() => { setForm((prev) => switchHarness(prev, newHarness.previous, typeOf)); setNewHarness(null); setHarnessError(null); }}>Cancel new harness</Button>
+          <Button type="button" variant="ghost" onClick={() => { setForm(newHarness.previousForm); setNewHarness(null); setHarnessError(null); }}>Cancel new harness</Button>
         </section>
       ) : null}
 

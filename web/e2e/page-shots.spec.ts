@@ -182,7 +182,7 @@ const PARAMS: Record<string, string> = {
 };
 
 // `press` names a button to press once the page has loaded, for a shot of the dialog it opens.
-type Scene = { route: string; variant: Variant; name?: string; press?: string };
+type Scene = { route: string; variant: Variant; name?: string; press?: string; newHarness?: boolean };
 
 const SCENES: Scene[] = [
   ...appRoutes().map((r) => {
@@ -240,6 +240,7 @@ const SCENES: Scene[] = [
   { route: '/triggers', variant: 'default', name: 'triggers_edit_schedule', press: 'Edit Weekday dependency check' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_issue', press: 'Edit Bug reports' },
   { route: '/projects?add=1', variant: 'default', name: 'projects_add_repository_picker' },
+  { route: '/agents', variant: 'default', name: 'agents_new_harness', newHarness: true },
 ];
 
 const fileName = (s: Scene) =>
@@ -313,6 +314,16 @@ for (const vp of VIEWPORTS) {
             await expect(page.locator('.project-entry')).toHaveCount(2);
             await expect(page.getByText('bobbyrc/onett · main · Run a command · 1 check')).toBeVisible();
             if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
+          }
+          if (scene.newHarness) {
+            await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+            await page.getByRole('combobox', { name: 'Harness' }).selectOption('__new__');
+            await page.getByRole('combobox', { name: 'Runs on' }).selectOption('codex');
+            await page.getByLabel('Model').fill('gpt-6.2-sol');
+            const effort = page.getByRole('combobox', { name: 'Effort' });
+            if (await effort.locator('option[value="medium"]').count()) await effort.selectOption('medium');
+            await page.getByRole('checkbox', { name: /Keep one Codex process per chat/ }).check();
+            await page.evaluate(() => window.scrollTo(0, 0));
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();

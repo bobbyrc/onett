@@ -2081,6 +2081,21 @@ a.board-window:hover .board-name {
   margin: 0;
 }
 
+.harness-quick-create .field-checkbox .field-control {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.harness-quick-create .field-checkbox .field-label {
+  order: 1;
+}
+
+.harness-quick-create .field-checkbox input[type='checkbox'] {
+  order: 0;
+  margin: 0;
+}
+
 @media (max-width: 720px) {
   .agent-compare {
     grid-template-columns: minmax(0, 1fr);
