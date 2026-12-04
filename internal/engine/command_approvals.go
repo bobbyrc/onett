@@ -114,15 +114,18 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
+	// Lock before making the binding visible. Invalidation can find it as soon as
+	// it enters the map, so publishing first would leave a gap where invalidation
+	// could finish before registration starts protecting the pending event.
+	binding := &commandReplyBinding{reply: reply}
+	binding.mu.Lock()
 	if commandReplies.m[e] == nil {
 		commandReplies.m[e] = make(map[string]*commandReplyBinding)
 	}
-	binding := &commandReplyBinding{reply: reply}
 	commandReplies.m[e][created.ID] = binding
 	commandReplies.Unlock()
 	// Keep invalidation behind requested-event publication so a terminal event cannot
 	// overtake a stale pending snapshot in the event stream.
-	binding.mu.Lock()
 	data, _ := json.Marshal(created)
 	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
 		binding.mu.Unlock()

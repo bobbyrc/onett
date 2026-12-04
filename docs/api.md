@@ -138,8 +138,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /runs/{id}/cancel` | | 204 |
 | `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` (command rows appear only when safe display eligibility passes) |
 | `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` (merge/unblock rows only; command rows return 404) |
-| `POST /approvals/{id}/command-decision` | `{"decision":"approve"|"decline"}` | `Approval` (signed-in owner session only) |
-
+| `POST /approvals/{id}/command-decision` | `{"decision":"approve"}` or `{"decision":"decline"}` | `Approval` (signed-in owner session only) |
 | `GET /deployments` | `?project=&limit=` | `[]Deployment` |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
