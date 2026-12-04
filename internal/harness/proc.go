@@ -384,8 +384,8 @@ func (p *Proc) watchQuiet(spec ProcSpec) {
 				}
 				quiet := now.Sub(time.Unix(0, p.lastOut.Load())).Round(time.Second)
 				p.lastNote.Store(now.UnixNano())
-				p.events <- Event{Kind: domain.LogSystem, Time: now,
-					Text: fmt.Sprintf("no output from the agent for %s; it may be waiting out a rate limit or a slow model call", quiet)}
+				p.events <- Event{Kind: domain.LogSystem, Time: now, Synthetic: true,
+					Text: fmt.Sprintf("no output from the agent for %s; it may be waiting out a rate limit or on a slow model call, and the stall timeout still applies", quiet)}
 			}
 		}
 	}()

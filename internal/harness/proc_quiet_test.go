@@ -52,3 +52,21 @@ func TestQuietNoteSkippedWhenInactiveOrTalkative(t *testing.T) {
 	assert.Zero(t, quietNotes(t, p))
 	_, _ = p.Wait()
 }
+
+func TestQuietNoteIsSynthetic(t *testing.T) {
+	p, err := StartProcess(context.Background(), ProcSpec{
+		Command:    []string{"sh", "-c", "sleep 0.6"},
+		ParseLine:  textParser,
+		QuietEvery: 200 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	seen := false
+	for ev := range p.Events() {
+		if strings.Contains(ev.Text, "no output from the agent") {
+			seen = true
+			assert.True(t, ev.Synthetic)
+		}
+	}
+	assert.True(t, seen)
+	_, _ = p.Wait()
+}

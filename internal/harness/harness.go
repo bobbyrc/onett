@@ -75,6 +75,10 @@ type Event struct {
 	// model request just made, so a caller can show the context filling during the turn rather
 	// than only after it. Same meaning as Result.ContextTokens.
 	ContextTokens int64
+	// Synthetic marks a note onett's harness wrote about the process (for example "no output
+	// for 2m"), not output the agent produced. A caller's stall clock must not count it as
+	// output, or the notes would keep a hung process alive.
+	Synthetic bool
 }
 
 // Result is how a session ended.
