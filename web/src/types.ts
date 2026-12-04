@@ -273,6 +273,7 @@ export interface Deployment {
   id: string;
   project: string;
   task_id?: string;
+  incident_task_id?: string;
   ref: string;
   provider_id: string;
   url?: string;

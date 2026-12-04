@@ -31,9 +31,10 @@ export function Deploys() {
           {d.notes ? <p className="cell-note muted">{d.notes}</p> : hasFailure ? <p className="muted">No failure details recorded.</p> : null}
           <div className="deploy-destinations">
             {d.log ? <Button onClick={() => setOpen(d)}>View release log</Button> : null}
+            {d.incident_task_id ? <Link to={`/tasks/${d.incident_task_id}`}>Open incident task</Link> : null}
             {d.task_id ? <Link to={`/tasks/${d.task_id}`}>Open merged task</Link> : null}
           </div>
-          {hasFailure && !d.log && !d.task_id ? <p className="muted">No linked task or release log recorded.</p> : null}
+          {hasFailure && !d.log && !d.task_id && !d.incident_task_id ? <p className="muted">No linked task or release log recorded.</p> : null}
         </div>
       );
     },

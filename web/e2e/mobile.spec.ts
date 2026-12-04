@@ -181,6 +181,17 @@ for (const vp of VIEWPORTS) {
       await expect(trigger).toBeFocused();
     });
 
+    test('deploy destinations follow the release log in keyboard order', async ({ page }) => {
+      await open(page, '/deploys');
+      const failed = page.locator('.table tbody tr').filter({ hasText: 'failed' }).first();
+      const log = failed.getByRole('button', { name: 'View release log' });
+      await log.focus();
+      await page.keyboard.press('Tab');
+      await expect(failed.getByRole('link', { name: 'Open incident task' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(failed.getByRole('link', { name: 'Open merged task' })).toBeFocused();
+    });
+
     // Stacked cards: a title cell with a second line (the task's kind and origin) must sit under
     // the title at full card width, not squeeze into a column beside it.
     test('tasks: the title cell stacks its meta line under the title', async ({ page }) => {
