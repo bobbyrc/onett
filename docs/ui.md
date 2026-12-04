@@ -611,7 +611,14 @@ light grey when cancelled. Under the strip, a row of facts (label above value): 
 tokens, started, duration, and exit code once the run has ended. "More" expands workdir, session
 ID and run ID. A run's error shows in a red callout above the log. The log takes the rest of the
 screen (at least 360px on a desktop; 60% of the screen height on a phone). Its toolbar has "Log",
-the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Log
+the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Follow
+comes from where you scroll: within 24px of the end it is on, and scrolling up from the end turns
+it off (the box unticks), so a new line never pulls you away from what you are reading. Opening
+"show more" on a row also turns it off, and scrolling back to the end (or pressing End in the log
+box, which takes keyboard focus) turns it on again. While you are away from the end, a "Jump to
+latest" pill floats 12px above the bottom of the log box, with "N new" when lines have arrived
+since Follow turned off (heartbeats not counted); it jumps to the end at once and turns Follow on.
+Ticking Follow does the same. The pill is at least 44px tall on a phone. Log
 lines: `text` plain; `tool_use` with a green drawn chevron before it; `tool_result` muted,
 collapsed to 3 lines with "show more"; `denial` on a red-tinted line with a "DENIED" tag before
 the text; `prompt` (what onett gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner) a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter is 64px (52px on a

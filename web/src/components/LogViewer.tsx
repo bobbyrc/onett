@@ -5,8 +5,13 @@ import { parseTime } from '../lib/time';
 import { isRawStreamEvent, parseTool } from '../lib/transcript';
 import type { LogKind, LogLine } from '../types';
 import { ErrorLine } from './ErrorLine';
+import { JumpToLatest } from './JumpToLatest';
 
 const TOOL_RESULT_PREVIEW_LINES = 3;
+/** Within this many pixels of the bottom, the view counts as at the end. */
+const AT_END_SLACK = 24;
+
+const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight <= AT_END_SLACK;
 
 /** A run's output; the paging, live stream and polling live in `useRunLogLines`. */
 export function LogViewer({ runId, active }: { runId: string; active: boolean }) {
@@ -14,23 +19,75 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
   // Raw agent stream events (tool_progress heartbeats and the like) mean nothing to a reader.
   const lines = useMemo(() => all.filter((l) => !(l.kind === 'system' && isRawStreamEvent(l.text))), [all]);
   const loaded = !loading && !error;
+  // Follow comes from the scroll position: at the end it is on, scrolled away it is off. All of
+  // that lives here, so the log never pulls a reader away from the line they scrolled to.
   const [follow, setFollow] = useState(true);
+  const [away, setAway] = useState(false); // not at the end (only read while Follow is off)
+  const [awayFrom, setAwayFrom] = useState(0); // how many lines there were when Follow turned off
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
   const bodyRef = useRef<HTMLDivElement>(null);
+  // True while the page's own pin to the bottom is in flight, so its scroll event is not read as the reader's.
+  const pinning = useRef(false);
+  const linesRef = useRef(lines.length);
+  linesRef.current = lines.length;
+
+  const pinToEnd = () => {
+    const el = bodyRef.current;
+    if (!el) return;
+    pinning.current = true;
+    el.scrollTop = el.scrollHeight;
+    // The scroll event from the assignment fires before the next frame.
+    requestAnimationFrame(() => {
+      pinning.current = false;
+    });
+  };
+
+  const stopFollowing = () => {
+    setFollow((was) => {
+      if (was) setAwayFrom(linesRef.current);
+      return false;
+    });
+  };
 
   // Follow: keep the view pinned to the newest line.
   useEffect(() => {
-    const el = bodyRef.current;
-    if (follow && el) el.scrollTop = el.scrollHeight;
+    if (follow) pinToEnd();
   }, [lines, follow]);
 
-  const toggleExpanded = (seq: number) =>
+  // New lines grow the log under a reader who is away; a box unticked at the end may no longer be there.
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!follow && el) setAway(!atEnd(el));
+  }, [lines, follow]);
+
+  const onScroll = () => {
+    const el = bodyRef.current;
+    if (!el || pinning.current) return;
+    if (atEnd(el)) {
+      setAway(false);
+      setFollow(true);
+    } else {
+      setAway(true);
+      stopFollowing();
+    }
+  };
+
+  const jumpToLatest = () => {
+    setAway(false);
+    setFollow(true);
+    pinToEnd();
+  };
+
+  const toggleExpanded = (seq: number) => {
+    // Opening a long result must not be followed by a pull to the bottom.
+    stopFollowing();
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(seq)) next.delete(seq);
       else next.add(seq);
       return next;
     });
+  };
 
   return (
     <section className="log-panel" aria-label="Run log">
@@ -41,14 +98,14 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
             {lines.length} {lines.length === 1 ? 'line' : 'lines'}
           </span>
           <label className="toggle">
-            <input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />
+            <input type="checkbox" checked={follow} onChange={(event) => (event.target.checked ? jumpToLatest() : stopFollowing())} />
             Follow
           </label>
         </div>
       </div>
       {error ? <ErrorLine error={error} /> : null}
       {!error && !loaded ? <p className="muted">Loading log…</p> : null}
-      <div className="log" ref={bodyRef} role="log" aria-label={`Output of run ${runId}`}>
+      <div className="log" ref={bodyRef} onScroll={onScroll} tabIndex={0} role="log" aria-label={`Output of run ${runId}`}>
         {loaded && lines.length === 0 ? (
           <p className="log-empty muted">
             {active ? 'No output yet. Lines appear here as the agent works.' : 'This run left no output.'}
@@ -58,6 +115,7 @@ export function LogViewer({ runId, active }: { runId: string; active: boolean })
           <LogRow key={line.seq} line={line} expanded={expanded.has(line.seq)} onToggle={() => toggleExpanded(line.seq)} />
         ))}
       </div>
+      {!follow && away ? <JumpToLatest className="log-jump" unread={Math.max(0, lines.length - awayFrom)} onClick={jumpToLatest} /> : null}
     </section>
   );
 }
