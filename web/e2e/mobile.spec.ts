@@ -638,6 +638,9 @@ for (const vp of VIEWPORTS) {
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       await log.evaluate((el) => {
         el.scrollTop = 0;
+        // Programmatic scroll events are delivered asynchronously and can be missed by this
+        // assertion under load. Dispatch the event that a reader's scroll gesture produces.
+        el.dispatchEvent(new Event('scroll'));
       });
       const pill = page.getByRole('button', { name: /Jump to latest/ });
       await expect(pill).toBeVisible();
