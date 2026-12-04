@@ -13,6 +13,7 @@ import (
 
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
+	"github.com/bobbyrc/onett/internal/harness/codex/appservertest"
 	"github.com/bobbyrc/onett/internal/runshim"
 	"github.com/bobbyrc/onett/internal/runshim/shimtest"
 )
@@ -23,6 +24,10 @@ const shimReexec = "ONETT_CODEX_TEST_RUNSHIM"
 func TestMain(m *testing.M) {
 	if os.Getenv(shimReexec) == "1" {
 		os.Exit(shimtest.Main())
+	}
+	// The app-server tests use this binary as the fake `codex app-server`.
+	if os.Getenv(appservertest.EnvVar) == "1" {
+		os.Exit(appservertest.Main())
 	}
 	os.Exit(m.Run())
 }

@@ -60,8 +60,26 @@ type runner struct {
 	cache       billingCache
 }
 
-// Start runs one codex exec session, or resumes one. The prompt is written to stdin.
+// Start runs one codex exec session, or resumes one. The prompt is written to stdin. A chat
+// conversation turn runs on a long-lived `codex app-server` instead when codex.app_server is on
+// and the install can take it (useAppServer); otherwise it takes this exec path unchanged.
 func (r *runner) Start(ctx context.Context, spec harness.Spec) (harness.Session, error) {
+	if spec.ConversationID != "" && spec.KeepAlive > 0 && r.cfg.AppServer {
+		use, why := r.useAppServer(ctx, spec)
+		if use {
+			return r.startAppServerTurn(ctx, spec)
+		}
+		sess, err := r.startExec(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		return withNotice(sess, why), nil
+	}
+	return r.startExec(ctx, spec)
+}
+
+// startExec runs spec as one `codex exec` process.
+func (r *runner) startExec(ctx context.Context, spec harness.Spec) (harness.Session, error) {
 	ps, proc := r.procSpec(spec)
 	p, err := harness.StartProcess(ctx, ps)
 	if err != nil {

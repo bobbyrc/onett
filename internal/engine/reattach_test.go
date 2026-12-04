@@ -20,6 +20,7 @@ import (
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/events"
 	"github.com/bobbyrc/onett/internal/harness"
+	"github.com/bobbyrc/onett/internal/harness/codex/appservertest"
 	_ "github.com/bobbyrc/onett/internal/harness/exec" // registers the "exec" harness type
 	"github.com/bobbyrc/onett/internal/runshim"
 	"github.com/bobbyrc/onett/internal/runshim/shimtest"
@@ -36,6 +37,10 @@ const shimReexec = "ONETT_ENGINE_TEST_RUNSHIM"
 func TestMain(m *testing.M) {
 	if os.Getenv(shimReexec) == "1" {
 		os.Exit(shimtest.Main())
+	}
+	// The codex app-server tests use this binary as the fake `codex app-server`.
+	if os.Getenv(appservertest.EnvVar) == "1" {
+		os.Exit(appservertest.Main())
 	}
 	// No test may reach a real host: git refuses every remote that is not a local path, so a
 	// fixture that names a GitHub project fails at once instead of calling GitHub.
