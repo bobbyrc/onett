@@ -11,6 +11,7 @@ import (
 
 	"github.com/bobbyrc/onett/internal/api"
 	"github.com/bobbyrc/onett/internal/domain"
+	"github.com/bobbyrc/onett/internal/events"
 	"github.com/bobbyrc/onett/internal/store"
 )
 
@@ -103,6 +104,71 @@ func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
 		if !errors.Is(err, api.ErrInvalid) {
 			t.Errorf("ambiguous credential command %q error = %v, want invalid", command, err)
 		}
+	}
+}
+
+func TestCommandApprovalRejectsShortSuppliedSecretBeforePersistence(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo x", CWD: "/repo"}, &fakeCommandReply{}, []string{"ACCESS_TOKEN=x"})
+	if !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("registration with short supplied secret error = %v, want invalid", err)
+	}
+	rows, err := env.st.ListApprovals(env.ctx, "")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rows = %+v, %v; want none", rows, err)
+	}
+	rowsEvents, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(rowsEvents) != 0 {
+		t.Fatalf("events = %+v, %v; want none", rowsEvents, err)
+	}
+}
+
+type commandApprovalPublishGate struct {
+	events.Bus
+	published chan struct{}
+	release   chan struct{}
+}
+
+func (b *commandApprovalPublishGate) Publish(ctx context.Context, event domain.Event) (domain.Event, error) {
+	created, err := b.Bus.Publish(ctx, event)
+	if err == nil && event.Type == domain.EvCommandApprovalRequested {
+		close(b.published)
+		<-b.release
+	}
+	return created, err
+}
+
+func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	gate := &commandApprovalPublishGate{Bus: env.e.d.Bus, published: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Bus = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "publish-race", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo hi", CWD: "/repo"}, reply, nil)
+		registered <- err
+	}()
+	<-gate.published
+	invalidated := make(chan error, 1)
+	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
+	// Invalidation cannot publish its terminal event while registration owns the binding lock.
+	eventsBeforeRelease, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(eventsBeforeRelease) != 1 || eventsBeforeRelease[0].Type != domain.EvCommandApprovalRequested {
+		t.Fatalf("events before publication release = %+v, %v; want only requested", eventsBeforeRelease, err)
+	}
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want conflict after invalidation", err)
+	}
+	if err := <-invalidated; err != nil {
+		t.Fatal(err)
+	}
+	ordered, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(ordered) != 2 || ordered[0].Type != domain.EvCommandApprovalRequested || ordered[1].Type != domain.EvApprovalDecided {
+		t.Fatalf("events after invalidation = %+v, %v; want requested then terminal", ordered, err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls = %d, want zero", reply.calls.Load())
 	}
 }
 

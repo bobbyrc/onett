@@ -47,6 +47,9 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		return domain.Approval{}, fmt.Errorf("%w: incomplete command approval", api.ErrInvalid)
 	}
 	command, cwd := a.Command, a.CWD
+	if containsSuppliedSecret(command, secretEnv) || containsSuppliedSecret(cwd, secretEnv) {
+		return domain.Approval{}, fmt.Errorf("%w: command approval display contains a supplied secret", api.ErrInvalid)
+	}
 	if !eligibleCommandDisplay(command) || !safeWorkingDirectory(cwd) {
 		return domain.Approval{}, fmt.Errorf("%w: command approval command or working directory is unsupported", api.ErrInvalid)
 	}
@@ -117,19 +120,35 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	binding := &commandReplyBinding{reply: reply}
 	commandReplies.m[e][created.ID] = binding
 	commandReplies.Unlock()
+	// Keep invalidation behind requested-event publication so a terminal event cannot
+	// overtake a stale pending snapshot in the event stream.
+	binding.mu.Lock()
 	data, _ := json.Marshal(created)
 	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
+		binding.mu.Unlock()
 		_ = e.invalidateCommand(context.Background(), created.ID, domain.ApprovalInvalidated)
 		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
 	}
-	binding.mu.Lock()
-	if binding.revoked {
+	commandReplies.Lock()
+	revoked := registration.revoked
+	commandReplies.Unlock()
+	if binding.revoked || revoked {
 		binding.mu.Unlock()
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
 	binding.ready = true
 	binding.mu.Unlock()
 	return created, nil
+}
+
+func containsSuppliedSecret(text string, secretEnv []string) bool {
+	for _, entry := range secretEnv {
+		_, secret, ok := strings.Cut(entry, "=")
+		if ok && secret != "" && strings.Contains(text, secret) {
+			return true
+		}
+	}
+	return false
 }
 
 // safeDisplay rejects text that can change how a literal command is presented in the UI.

@@ -140,30 +140,6 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` (merge/unblock rows only; command rows return 404) |
 | `POST /approvals/{id}/command-decision` | `{"decision":"approve"|"decline"}` | `Approval` (signed-in owner session only) |
 
-Command approvals are one-time decisions for an already-running command request. The approval row
-contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
-`cwd`, `reason`, `created_at`, `expires_at`, `status`, and decision time/actor); it never contains
-the protocol request ID or reply transport. The command-decision route requires an owner session
-and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
-kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
-merge decision route cannot decide command approvals. Command request events use a web-only event
-type, so configured Telegram and Discord approval channels never receive command display text or
-offer unusable generic buttons. The broker claims a pending row as
-`deciding` before one bounded transport write; a write or settlement fault fails closed and is
-never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
-wait for it to finish before serving decisions or exposing pending rows. This invalidates
-unresolved command rows because reply handles are process-local. Integration code must separately
-prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
-before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
-so unattended requests are settled and their live transport receives a decline at expiry. The
-broker replaces the title and reason with fixed text and refuses registration if redaction would
-alter the command or working directory so the displayed operation always matches the live request.
-The broker's initial allowlist supports
-only literal `echo <simple words>` and `go test ./...` displays with a simple absolute working
-directory; every other command form is ineligible until an integration can prove an exact safe
-display. It rejects oversized or ambiguous fields, keeping unsupported arguments and untrusted
-reason text out of rows and events. Callers
-must still supply the run's secret environment for redaction.
 | `GET /deployments` | `?project=&limit=` | `[]Deployment` |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
@@ -185,6 +161,31 @@ must still supply the run's secret environment for redaction.
 | `POST /conversations/{id}/retry` | | 202; starts a new turn carrying the owner messages of the last turn, which did not succeed. No message rows are added: the same messages are stamped with the new run. 409 `The last turn succeeded`, 409 `A turn is running`, 409 `There is nothing to retry`; 404 for a task agent's conversation. If the last turn never got a run (the harness was held), its queued messages are sent as `/flush` does. A signed-in person only (the API token gets 403) |
 | `PATCH /messages/{id}` | `{"text":"…"}` | `ChatMessage`; 409 once delivered. A signed-in person only (the API token gets 403) |
 | `DELETE /messages/{id}` | | 204; 409 once delivered. A signed-in person only (the API token gets 403) |
+
+Command approvals are one-time decisions for an already-running command request. The approval row
+contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
+`cwd`, `reason`, `created_at`, `expires_at`, `status`, and decision time/actor); it never contains
+the protocol request ID or reply transport. The command-decision route requires an owner session
+and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
+kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
+merge decision route cannot decide command approvals. Command request events use a web-only event
+type, so configured Telegram and Discord approval channels never receive command display text or
+offer unusable generic buttons. The broker claims a pending row as
+`deciding` before one bounded transport write; a write or settlement fault fails closed and is
+never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
+wait for it to finish before serving decisions or exposing pending rows. This invalidates
+unresolved command rows because reply handles are process-local. Integration code must separately
+prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
+before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
+so unattended requests are settled and their live transport receives a decline at expiry. The
+broker replaces the title and reason with fixed text and refuses registration if redaction would
+alter the command or working directory so the displayed operation always matches the live request.
+The broker's initial allowlist supports only literal `echo <simple words>` and `go test ./...`
+displays with a simple absolute working directory; every other command form is ineligible until an
+integration can prove an exact safe display. It rejects oversized or ambiguous fields and any
+command or working directory containing a supplied secret, including short values, keeping
+unsupported arguments and untrusted reason text out of rows and events. Callers must still supply
+the run's secret environment for this check.
 
 `ChatMessage.kind` is `"internal"` on a prompt onett wrote to the orchestrator itself (the follow-up
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other
