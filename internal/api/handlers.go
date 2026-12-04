@@ -401,7 +401,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, a := range all {
-			if a.TaskID == id {
+			if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a)) {
 				approvals = append(approvals, a)
 			}
 		}
@@ -549,7 +549,7 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		filter = domain.ApprovalPending
 	case "all":
 		filter = ""
-	case string(domain.ApprovalApproved), string(domain.ApprovalRejected):
+	case string(domain.ApprovalApproved), string(domain.ApprovalRejected), string(domain.ApprovalDeciding), string(domain.ApprovalExpired), string(domain.ApprovalInvalidated):
 		filter = domain.ApprovalStatus(status)
 	default:
 		s.fail(w, invalidf("status must be pending, approved, rejected or all"))
@@ -560,7 +560,20 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	approvals = visibleApprovals(s.opts.Controller, approvals)
 	writeJSON(w, http.StatusOK, nonNil(approvals))
+}
+
+func visibleApprovals(controller Controller, approvals []domain.Approval) []domain.Approval {
+	out := approvals[:0]
+	for _, approval := range approvals {
+		// Pending command rows are visible only when their exact live reply binding
+		// exists. This also hides stale snapshots after the binding is revoked.
+		if approval.Kind != "command" || controller.CommandApprovalVisible(approval) {
+			out = append(out, approval)
+		}
+	}
+	return out
 }
 
 func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
@@ -581,7 +594,34 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "approve is required")
 		return
 	}
+	if a, err := s.opts.Store.GetApproval(r.Context(), chi.URLParam(r, "id")); err == nil && a.Kind == "command" {
+		writeErrorMsg(w, http.StatusNotFound, "approval not found")
+		return
+	}
 	a, err := s.opts.Controller.DecideApproval(r.Context(), chi.URLParam(r, "id"), *body.Approve, body.Note)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
+	decision, err := readCommandDecision(w, r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if decision != "approve" && decision != "decline" {
+		writeErrorMsg(w, http.StatusBadRequest, "decision must be approve or decline")
+		return
+	}
+	p, _ := principalFrom(r.Context())
+	actor := "owner"
+	if p.user.Username != "" {
+		actor = "owner:" + p.user.Username
+	}
+	a, err := s.opts.Controller.DecideCommandApproval(r.Context(), chi.URLParam(r, "id"), decision, actor)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -878,6 +918,7 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	pending = visibleApprovals(s.opts.Controller, pending)
 	runs, err := s.opts.Store.ListRuns(ctx, store.RunFilter{Limit: 10000})
 	if err != nil {
 		s.fail(w, err)

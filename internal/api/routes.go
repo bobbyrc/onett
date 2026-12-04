@@ -54,6 +54,7 @@ func (s *server) apiRoutes(r chi.Router) {
 
 	s.read(r, "/approvals", s.listApprovals)
 	s.operate(r, http.MethodPost, "/approvals/{id}/decide", s.decideApproval)
+	s.administer(r, http.MethodPost, "/approvals/{id}/command-decision", s.decideCommandApproval)
 
 	s.readWorker(r, "/deployments", s.listDeployments)
 	s.read(r, "/signals", s.listSignals)

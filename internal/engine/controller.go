@@ -106,7 +106,7 @@ func (e *Engine) cancelTree(ctx context.Context, id string) error {
 		return err
 	}
 	for _, a := range pending {
-		if a.TaskID != id {
+		if a.Kind == "command" || a.TaskID != id {
 			continue
 		}
 		_, err := e.recordDecision(ctx, a.ID, domain.ApprovalRejected, "task cancelled")
@@ -233,6 +233,9 @@ func (e *Engine) DecideApproval(ctx context.Context, id string, approve bool, no
 		return domain.Approval{}, err
 	}
 	if cur.Kind != "merge" {
+		if cur.Kind == "command" {
+			return domain.Approval{}, fmt.Errorf("%w: command approvals use the command decision route", store.ErrNotFound)
+		}
 		return e.recordDecision(ctx, id, status, note)
 	}
 	if cur.Status != domain.ApprovalPending {

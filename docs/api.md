@@ -137,8 +137,9 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /runs/{id}` | | `Run` |
 | `GET /runs/{id}/logs` | `?after=<seq>&limit=` (default 1000) | `[]LogLine` |
 | `POST /runs/{id}/cancel` | | 204 |
-| `GET /approvals` | `?status=pending` (default), `approved`, `rejected` or `all` | `[]Approval` |
-| `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` |
+| `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` (pending command rows appear only with a live, unexpired reply handle) |
+| `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` (merge/unblock rows only; command rows return 404) |
+| `POST /approvals/{id}/command-decision` | `{"decision":"approve"}` or `{"decision":"decline"}` | `Approval` (signed-in owner session only) |
 | `GET /deployments` | `?project=&limit=` | `[]Deployment`; failed and rolled-back deployments may include `incident_task_id`, resolved from the task's exact `deploy:<deployment id>` source reference in the same project |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
@@ -172,6 +173,37 @@ send or create work. Re-adding the same name creates a new identity. Changing a 
 repository or clone path under the same name also creates a new identity; it does not carry scoped
 conversations or queued work into the replacement. Legacy conversations created without
 `project_id` keep their existing Factory authority and project default behavior.
+Command approvals are one-time decisions for an already-running command request. The approval row
+contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
+`cwd`, `reason`, `created_at`, `expires_at`, `status`, decision time/actor, and the requested
+`decision` once claimed); it never contains
+the protocol request ID or reply transport. The command-decision route requires an owner session
+and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
+kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
+merge decision route cannot decide command approvals. The broker emits no command approval
+events; clients discover requests by polling `GET /approvals`, which is authoritative, and the
+durable approval row is the audit record. Configured Telegram and Discord approval channels never
+receive command display text or offer unusable generic buttons.
+The broker claims a pending row as
+`deciding` before one bounded transport write; a write or settlement fault fails closed and is
+never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
+wait for it to finish before serving decisions or exposing pending rows. This invalidates
+unresolved command rows because reply handles are process-local. Integration code must separately
+prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
+before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
+so unattended requests are settled locally at expiry; stopping the command turn remains the
+integration's responsibility. The
+broker replaces the title and reason with fixed text and refuses registration if redaction would
+alter the command or working directory so the displayed operation always matches the live request.
+The broker initially accepts only the exact source-defined command literal
+`echo onett-approval-check`, with the source-defined working directory `/repo`; every other
+command form is ineligible until an integration can prove an exact safe display. It rejects
+oversized or ambiguous fields and any
+command or working directory containing a supplied secret, including short values, keeping
+unsupported arguments and untrusted reason text out of rows and events. Callers must still supply
+the run's secret environment for this check. If invalidation cannot be persisted, the daemon keeps
+the reply revoked and hides that pending row from approval lists, task details, and pending counts
+until expiry or recovery reconciles it.
 
 `ChatMessage.kind` is `"internal"` on a prompt onett wrote to the orchestrator itself (the follow-up
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other

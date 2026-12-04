@@ -634,14 +634,12 @@ for (const vp of VIEWPORTS) {
       await page.goto(`/runs/${RUN_ID}`);
       const log = page.locator('.log');
       await expect(log.getByText('line 120')).toBeVisible();
-      // A reader cannot scroll within the frame of the page's own pin to the end; wait it out.
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await log.evaluate((el) => {
-        el.scrollTop = 0;
-        // Programmatic scroll events are delivered asynchronously and can be missed by this
-        // assertion under load. Dispatch the event that a reader's scroll gesture produces.
-        el.dispatchEvent(new Event('scroll'));
-      });
+      // Wait until the initial pin has settled, then scroll as a reader would. Verify the
+      // browser moved the log before checking the follow control.
+      await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24);
+      await log.hover();
+      await page.mouse.wheel(0, -10000);
+      await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(24);
       const pill = page.getByRole('button', { name: /Jump to latest/ });
       await expect(pill).toBeVisible();
       const pb = (await pill.boundingBox())!;

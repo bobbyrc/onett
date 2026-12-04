@@ -295,19 +295,29 @@ const (
 type ApprovalStatus string
 
 const (
-	ApprovalPending  ApprovalStatus = "pending"
-	ApprovalApproved ApprovalStatus = "approved"
-	ApprovalRejected ApprovalStatus = "rejected"
+	ApprovalPending     ApprovalStatus = "pending"
+	ApprovalApproved    ApprovalStatus = "approved"
+	ApprovalRejected    ApprovalStatus = "rejected"
+	ApprovalDeciding    ApprovalStatus = "deciding"
+	ApprovalExpired     ApprovalStatus = "expired"
+	ApprovalInvalidated ApprovalStatus = "invalidated"
 )
 
 // Approval is a decision onett is waiting for you to make.
 type Approval struct {
-	ID      string `json:"id"`
-	TaskID  string `json:"task_id"`
-	Project string `json:"project"`
-	Kind    string `json:"kind"` // "merge", "unblock"
-	Title   string `json:"title"`
-	Reason  string `json:"reason"`
+	ID        string     `json:"id"`
+	TaskID    string     `json:"task_id,omitempty"`
+	Project   string     `json:"project"`
+	Kind      string     `json:"kind"` // "merge", "unblock", "command"
+	Title     string     `json:"title"`
+	Reason    string     `json:"reason"`
+	RunID     string     `json:"run_id,omitempty"`
+	Command   string     `json:"command,omitempty"`
+	CWD       string     `json:"cwd,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	DecidedBy string     `json:"decided_by,omitempty"`
+	// Decision records the owner's attempted command decision, including uncertain delivery.
+	Decision string `json:"decision,omitempty"`
 	// HeadSHA is the PR head the approval is for; a different head needs a new approval.
 	HeadSHA   string         `json:"head_sha,omitempty"`
 	Status    ApprovalStatus `json:"status"`

@@ -150,6 +150,10 @@ func TestControllerCancelTask(t *testing.T) {
 		TaskID: task.ID, Project: "demo", Kind: "merge", Title: "merge", Status: domain.ApprovalPending,
 	})
 	require.NoError(t, err)
+	unblock, err := r.st.CreateApproval(ctx, domain.Approval{
+		TaskID: task.ID, Project: "demo", Kind: "unblock", Title: "unblock", Status: domain.ApprovalPending,
+	})
+	require.NoError(t, err)
 
 	require.NoError(t, e.CancelTask(ctx, task.ID, "owner:test"))
 	got, err := r.st.GetTask(ctx, task.ID)
@@ -161,6 +165,9 @@ func TestControllerCancelTask(t *testing.T) {
 	assert.Equal(t, domain.ApprovalRejected, a.Status)
 	assert.Equal(t, "task cancelled", a.Note)
 	assert.NotNil(t, a.DecidedAt)
+	a, err = r.st.GetApproval(ctx, unblock.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ApprovalRejected, a.Status, "cancellation still rejects pending unblock approvals")
 
 	err = e.CancelTask(ctx, task.ID, "owner:test")
 	assert.True(t, errors.Is(err, api.ErrConflict), "cancelling a terminal task: %v", err)
