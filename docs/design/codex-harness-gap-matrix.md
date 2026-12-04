@@ -202,3 +202,103 @@ one at a time). Tasks 3, 4, 5, 9 touch separate files and can run any time.
   thread) is read from the schema, not exercised; task A should prove it first.
 - App-server is `[experimental]`: its schema may change between Codex releases. Task A has to
   guard with a version check and a vendored schema test.
+
+## Status (2026-12-03)
+
+Closing review of the 16 rows above. The sections above are the survey as it stood at `52ce8fa`;
+this one records what happened since. Each claim was checked against the code on `main` (the files
+and tests named exist and exercise the behaviour). "app-server" means the `codex app-server` client
+(`internal/harness/codex/appserver_*.go`), designed in `docs/design/codex-app-server.md`, behind
+`harnesses.<n>.codex.app_server` (#408, #413, #415).
+
+1. **One-shot worker run: Closed.** `Isolate` maps to `--ignore-user-config` (#393;
+   `isolate_conv_test.go`). `NoProjectConfig` is pinned by `no_project_config_test.go` and only drops
+   `AGENTS.md`; a project's `.codex/` directory is read by Codex only for a trusted project, which
+   onett never grants, so no flag is needed (`docs/design.md`, "Known limits"). `cache_write_input_tokens`
+   is parsed (#388, and on app-server #417; `context_test.go`, `rollout_test.go`). On app-server,
+   `Isolate` is honoured with a hooks/MCP denylist (#443; `appserver_isolate_test.go`,
+   `appserver_isolate_live_test.go`) and one-shot runs use app-server (#442;
+   `appserver_oneshot_test.go`).
+2. **Persistent chat: Closed.** `ProcSpec.Respond` lets a parser answer on stdin (#414;
+   `harness/proc_stdin_conv_test.go`), the session core is #417 (`appserver_session_test.go`), and chats
+   run on one long-lived process per conversation (#434; `appserver_conv_test.go`,
+   `engine/chat_codex_appserver_conv_test.go`). `ConvStart.Steer` is #412.
+3. **Shim reattach: Closed.** Exec path: #392 (`shim_conv_test.go`). App-server: idle processes are
+   adopted after a daemon restart (#434, #442; `appserver_conv_test.go`, `appserver_oneshot_test.go`),
+   and the 2026-12-03 drill restarted the daemon between turns and reused the pid (#452).
+4. **Steering: Closed on app-server; `codex exec` cannot.** `codex exec` reads its prompt once and has no
+   input channel (`codex exec --help`). App-server sends `turn/steer` through `ConvStart.Steer` (#412,
+   #434; `harness/conv_steer_test.go`, `engine/steer_conv_test.go`, `appserver_conv_test.go`). With
+   `app_server: false` the engine queues the message for the next turn, as before.
+5. **Retune: Closed.** Exec: a fresh process per turn takes the new `--model`/`-c` (#391;
+   `retune_conv_test.go`). App-server: new values go on the next `turn/start` (#434), and the stored
+   live settings are rewritten even when no bytes are sent (#440; `harness/conv_live_test.go`).
+6. **Tool progress: Closed.** `ToolID` comes from `item.id` (#406; `parse_toolid_test.go`) and from the
+   app-server items (#417; `appserver_session_test.go`). A refused command's tool card is closed as
+   "declined (not run)" (#452; `appserver_requests_test.go`). A quiet Codex (for example 429 backoff,
+   which sends nothing for minutes) logs a note so the run does not look dead (#453;
+   `harness/proc_quiet_test.go`, `engine/supervise_quiet_test.go`).
+7. **Attachments: Closed for images; PDFs stay path-only (`codex CLI cannot`).** Images go as `-i`
+   (#407; `images_test.go`) and as `localImage` items on app-server (#439;
+   `appserver_images_test.go`); the attachment notes are tool-neutral. Codex has no PDF input:
+   `codex exec -i/--image` is documented as "image(s)" only and the app-server input items onett
+   uses are text and `localImage`. A PDF is listed by path for the agent to open with its shell
+   (`docs/design.md`, `docs/getting-started.md`).
+8. **Context and usage: Closed.** Per-turn usage and context size come from the rollout, not from
+   `turn.completed` (#388; `context_test.go`, `rollout_test.go`). Live context comes from
+   `thread/tokenUsage/updated` on app-server (#417; `appserver_session_test.go`).
+9. **Rate limits: Closed.** The text path was already in place (`rate_limit_test.go`). App-server
+   maps `account/rateLimits/*`, errors and 401 into `Result.RateLimit` and the auth failure (#424;
+   `rate_limit_appserver_test.go`); #453 covers the silent-backoff case.
+10. **Cancellation: Closed; `turn/interrupt` Not needed for parity.** Cancel, denial and stall kill the
+    process group, as for Claude (#434; `harness/proc_test.go`, `appserver_conv_test.go`). A killed
+    process keeps its thread, and the next message `thread/resume`s it (verified in the #452 drill).
+    A gentle `turn/interrupt` owner stop would keep the process alive, but kill-and-resume already
+    gives the same outcome; onett does not send it (only its response id is handled in
+    `appserver_session.go`).
+11. **Replay log: Closed.** #392 (`replay_log_test.go`) and #398, which carries the session id across a
+    replay offset.
+12. **Model choices: Closed.** A static list of Codex's own catalogue (#397; `choices_test.go`);
+    the Agents and Config pages list each harness's own values (#425). A live `model/list` was not
+    built: the list is a short fixed set and goes stale only slowly. Not needed.
+13. **Permissions and denials: Closed, with a `codex CLI cannot` for per-command allowlists.**
+    The chat's `Bash(onett:*)` rule turns on loopback network access (#393; `codex.go`
+    `networkAccessOverride`); every other `AllowedTools` rule is ignored. On app-server every approval
+    request is declined and emitted as `LogDenial`, so a denial is terminal as invariant 4 requires
+    (#422; `appserver_requests_test.go`, `appserver_policy_test.go`); #452 closes the card. Execpolicy
+    spike: a rule that allows a command makes Codex run it with no sandbox, so it would escape the
+    sandbox rather than just add network. Onett therefore keeps the blanket loopback override and
+    does not use `.rules` files. (The spike left no note in the repo; this line is its record.)
+14. **Chief-of-staff path: Closed.** Login state and the 401 text are detected for Codex (#389;
+    `engine/heartbeat_codex_auth_test.go`); the owner picks the harness per agent in config and
+    the web UI (#425); the chat runs on app-server (#434); the how-to is `docs/getting-started.md`
+    (#450). Drilled end to end with a throwaway daemon (#452, see Dogfood proof).
+15. **Process hygiene: Not needed.** The app-server process is started with the same
+    `sysproc.AgentEnv` as every other agent; no change to the allowlist was required.
+16. **Cost: Not needed.** Codex reports tokens only and onett prices them from
+    `harnesses.<n>.price`; the inflated input tokens that skewed it were fixed by #388.
+
+## Dogfood proof
+
+- **#452** drilled the app-server chat on a throwaway daemon (codex-cli 0.172.0), with the chief of
+  staff and a worker role both on a `codex.app_server: true` harness. Nine items passed:
+  1. `onett status` runs from the sandbox (loopback works).
+  2. The second message reuses the same app-server pid and thread.
+  3. A message sent during a long command is steered into the running turn.
+  4. Model and effort changed in the chat settings reach the next `turn/start`, pid unchanged.
+  5. Stopping and restarting the daemon between turns leaves the shim and idle app-server running;
+     the next message reuses them with history intact.
+  6. A refused write ends the run as `denied`; the next message `thread/resume`s in a new process.
+  7. The context ring and tool rows update during a turn.
+  8. A one-shot task run finishes with a result, token usage and context numbers.
+  9. An image attachment arrives as a `localImage` item.
+
+  It found and fixed two defects (ANSI colour codes in stderr lines; a declined tool card left open).
+- **Task 01a23eda-5d77** was a real onett docs task run by the codex `senior-engineer` role, and
+  produced #450 (how to run any role on Codex).
+
+## Remaining follow-ups (none blocks the goal)
+
+- Owner-only routes have no CLI helper, so a throwaway daemon cannot drive those pages from the
+  command line (#426).
+- An owner-initiated `turn/interrupt` stop (row 10) is a refinement, not a parity gap.
