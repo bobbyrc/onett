@@ -189,6 +189,15 @@ same immutable project ID. It can read tasks, goals and deployments in that proj
 read another project or use any write route. Factory-delegated workers keep the existing
 factory-wide read-only worker token.
 
+Project IDs are issued by SQLite. Reconciliation keeps an ID only while both the configured
+repository and clone path stay the same; an explicit project rename keeps the ID, while removal
+archives it and a later add gets a new one, even under the same name. Archived conversations and
+their messages retain their IDs for authorised history reads, but their scoped tokens cannot read
+or send as an active project. The UI creates scoped conversations by sending the `project_id`
+returned by `GET /projects`; it must retain the returned conversation ID for message sends and
+links. First-send retries use the same `idempotency_key` and return the same conversation/message
+pair.
+
 Which role may call each route: every `GET` needs `viewer` or better (the token included). Every
 `POST` that acts on work (tasks, approvals, pause, loops, chat, `config/reload`, projects) needs
 `operator` or better (the token included). Everything under `/users`, `/secrets`, `/notify/test`, `/channels/test`, `/restart` and `/config/file` and

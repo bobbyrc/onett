@@ -51,10 +51,12 @@ func TestProjectTaskEnvUsesProjectBoundReadOnlyWorkerToken(t *testing.T) {
 	identity, err := r.st.GetProjectIdentity(context.Background(), "alpha")
 	require.NoError(t, err)
 	r.e.d.AgentEnv = map[string]string{"ONETT_TOKEN": "worker-base"}
-	env := r.e.taskEnv(domain.Task{ProjectID: identity.ID}, domain.Run{}, r.e.Config().Projects["alpha"], workspace.Workspace{})
+	env := r.e.taskEnv(domain.Task{ProjectID: identity.ID, Scoped: true}, domain.Run{}, r.e.Config().Projects["alpha"], workspace.Workspace{})
 	projectID, ok := auth.ParseProjectWorkerToken(env["ONETT_TOKEN"], "worker-base")
 	require.True(t, ok)
 	assert.Equal(t, identity.ID, projectID)
+	factory := r.e.taskEnv(domain.Task{ProjectID: identity.ID}, domain.Run{}, r.e.Config().Projects["alpha"], workspace.Workspace{})
+	assert.Equal(t, "worker-base", factory["ONETT_TOKEN"], "Factory-created tasks retain the worker's existing authority")
 }
 
 func TestProjectChatRejectsArchivedProjectBeforeStoringSend(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"github.com/bobbyrc/onett/internal/store"
 )
 
-func TestReconcileProjectsIsIdempotentAndPersistsAcrossRestart(t *testing.T) {
+func TestReconcileProjectsReplacesIdentityWhenRepositoryChanges(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "onett.db")
 	s, err := Open(path)
@@ -25,8 +25,11 @@ func TestReconcileProjectsIsIdempotentAndPersistsAcrossRestart(t *testing.T) {
 	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "org/alpha2", Path: "/a2"}}))
 	updated, err := s.GetProjectIdentity(ctx, "alpha")
 	require.NoError(t, err)
-	assert.Equal(t, original.ID, updated.ID)
+	assert.NotEqual(t, original.ID, updated.ID)
 	assert.Equal(t, "org/alpha2", updated.Repo)
+	archived, err := s.GetProjectIdentityByID(ctx, original.ID)
+	require.NoError(t, err)
+	assert.True(t, archived.Archived)
 	require.NoError(t, s.Close())
 
 	s, err = Open(path)
@@ -179,6 +182,29 @@ func TestProjectIDBackfillAndNameReuseStayIsolated(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, newRuns, 1)
 	assert.Equal(t, run.ID, newRuns[0].ID)
+}
+
+func TestReconcileRestoresFactoryAuthorityForLegacyGoalConversation(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "org/alpha", Path: "/alpha"}}))
+	identity, err := s.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	goal, err := s.CreateGoal(ctx, domain.Goal{Project: "alpha", ProjectID: identity.ID, Title: "legacy", Status: domain.GoalActive})
+	require.NoError(t, err)
+	conv, err := s.CreateConversation(ctx, domain.Conversation{Project: "alpha", ProjectID: identity.ID, GoalID: goal.ID})
+	require.NoError(t, err)
+	_, err = s.UpdateGoal(ctx, goal.ID, func(g *domain.Goal) error { g.ConversationID = conv.ID; return nil })
+	require.NoError(t, err)
+
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "org/alpha", Path: "/alpha"}}))
+	goal, err = s.GetGoal(ctx, goal.ID)
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, goal.ProjectID, "ownership remains attached to the project")
+	assert.False(t, goal.Scoped, "legacy goals remain Factory-origin")
+	conv, err = s.GetConversation(ctx, conv.ID)
+	require.NoError(t, err)
+	assert.Empty(t, conv.ProjectID, "legacy Factory goal authority is not narrowed by reconciliation")
 }
 
 func TestSignalAndFrictionDedupeKeysIncludeProjectIdentity(t *testing.T) {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -157,6 +158,7 @@ func (s *server) deleteProject(w http.ResponseWriter, r *http.Request) {
 // renameProject is the explicit operation that carries a database project identity across a
 // config-key rename. Direct YAML edits are reconciled as removal plus a new project identity.
 func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
+	ctx := context.WithoutCancel(r.Context())
 	oldName := chi.URLParam(r, "name")
 	var in struct {
 		Name string `json:"name"`
@@ -193,6 +195,7 @@ func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var renamed domain.ProjectIdentity
+	rollbackRenameStarted := false
 	s.saveConfigAsWithHooks(w, r, nil, func(current []byte) ([]byte, error) {
 		doc, err := config.DocumentTree(current)
 		if err != nil {
@@ -220,16 +223,22 @@ func (s *server) renameProject(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		if err := s.opts.Store.BeginProjectRename(r.Context(), oldName, newName); err != nil {
+		if err := s.opts.Store.BeginProjectRename(ctx, oldName, newName); err != nil {
 			return nil, err
 		}
 		return text, nil
 	}, func() error {
 		var err error
-		renamed, err = s.opts.Store.RenameProjectIdentity(r.Context(), oldName, newName)
+		renamed, err = s.opts.Store.RenameProjectIdentity(ctx, oldName, newName)
 		return err
 	}, func() error {
-		_, err := s.opts.Store.RenameProjectIdentity(r.Context(), newName, oldName)
+		// Keep a durable reverse intent until the restored YAML is reconciled. If the process
+		// exits after the file restore, startup completes this rename without issuing a new ID.
+		if !rollbackRenameStarted {
+			rollbackRenameStarted = true
+			return s.opts.Store.BeginProjectRename(ctx, newName, oldName)
+		}
+		_, err := s.opts.Store.RenameProjectIdentity(ctx, newName, oldName)
 		return err
 	}, func(saved configSaved, _ *config.Config) any {
 		return struct {

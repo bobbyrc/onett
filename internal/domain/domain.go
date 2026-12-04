@@ -85,9 +85,11 @@ func (r Run) CacheHitRate() (rate float64, ok bool) {
 
 // Task is one unit of work for one agent role in one project.
 type Task struct {
-	ID          string     `json:"id"`
-	Project     string     `json:"project"`
-	ProjectID   string     `json:"project_id,omitempty"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped preserves project-chat authority separately from ProjectID ownership.
+	Scoped      bool       `json:"scoped,omitempty"`
 	ParentID    string     `json:"parent_id,omitempty"`
 	Kind        TaskKind   `json:"kind"`
 	Title       string     `json:"title"`
@@ -564,12 +566,15 @@ const (
 // Goal is an objective the owner stated once. While it is active, the goals loop wakes the
 // orchestrator in the goal's own conversation each time the previous step has settled.
 type Goal struct {
-	ID        string     `json:"id"`
-	Project   string     `json:"project"`
-	ProjectID string     `json:"project_id,omitempty"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	Status    GoalStatus `json:"status"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped records that the goal was created by a project-scoped conversation. ProjectID is
+	// ownership for every goal; Scoped controls authority for its orchestrator conversation.
+	Scoped bool       `json:"scoped,omitempty"`
+	Title  string     `json:"title"`
+	Body   string     `json:"body"`
+	Status GoalStatus `json:"status"`
 	// ConversationID is the orchestrator conversation the goal's turns run in.
 	ConversationID string `json:"conversation_id"`
 	// Turns counts the orchestrator turns the loop has started; LastTurnAt is when the last began.

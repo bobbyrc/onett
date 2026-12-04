@@ -60,7 +60,8 @@ func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal)
 	if conv.Busy {
 		return nil
 	}
-	if conv.ProjectID != g.ProjectID {
+	// Unscoped goals keep Factory authority; scoped goals must exactly match their owner.
+	if g.Scoped && conv.ProjectID != g.ProjectID || !g.Scoped && conv.ProjectID != "" {
 		return nil
 	}
 	tasks, err := e.d.Store.ListTasks(ctx, store.TaskFilter{GoalID: g.ID, Limit: 500})

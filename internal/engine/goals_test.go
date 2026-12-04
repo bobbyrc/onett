@@ -124,7 +124,7 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Ship parts", conv.Title)
 	assert.Equal(t, "demo", conv.Project)
-	assert.Equal(t, goal.ProjectID, conv.ProjectID)
+	assert.Empty(t, conv.ProjectID, "Factory-origin goals retain Factory conversation authority")
 	assert.Equal(t, goal.ID, conv.GoalID)
 
 	g.tick(t)
@@ -156,6 +156,23 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	after, err := g.st.GetConversation(context.Background(), goal.ConversationID)
 	require.NoError(t, err)
 	assert.False(t, after.Busy)
+}
+
+func TestScopedGoalBindsItsConversationButFactoryGoalDoesNot(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	identity, err := g.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	scoped, err := g.e.CreateGoal(ctx, domain.Goal{Project: "demo", ProjectID: identity.ID, Scoped: true, Title: "scoped"})
+	require.NoError(t, err)
+	conv, err := g.st.GetConversation(ctx, scoped.ConversationID)
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, conv.ProjectID)
+
+	factory := g.newGoal(t)
+	conv, err = g.st.GetConversation(ctx, factory.ConversationID)
+	require.NoError(t, err)
+	assert.Empty(t, conv.ProjectID)
 }
 
 func TestGoalWaitsForUnsettledTasksThenTurns(t *testing.T) {

@@ -3541,6 +3541,9 @@ components:
         project_id:
           type: string
           description: Immutable project identity that scopes this record.
+        scoped:
+          type: boolean
+          description: True when the task was created with project-chat authority; ownership alone does not grant it.
         parent_id:
           type: string
         kind:
@@ -4203,6 +4206,9 @@ components:
         project_id:
           type: string
           description: Immutable project identity that scopes this record.
+        scoped:
+          type: boolean
+          description: True when the goal's orchestrator conversation is bound to its project; ownership alone does not grant it.
         title:
           type: string
         body:

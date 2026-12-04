@@ -163,7 +163,20 @@ func (s *Store) ReconcileProjects(ctx context.Context, projects []domain.Project
 			return fmt.Errorf("archive old project identities: %w", err)
 		}
 		for name, p := range byName {
-			if id := active[name]; id != "" {
+			id := active[name]
+			if id != "" {
+				current, err := getProjectIdentity(ctx, tx, "project identity "+name,
+					`SELECT id, name, repo, path, archived FROM project_identities WHERE id = ?`, id)
+				if err != nil {
+					return err
+				}
+				// Repository and clone path define a project's identity. Only the explicit rename
+				// operation may carry an identity across a changed configuration.
+				if current.Repo != p.Repo || current.Path != p.Path {
+					id = ""
+				}
+			}
+			if id != "" {
 				if _, err := tx.ExecContext(ctx,
 					`UPDATE project_identities SET repo = ?, path = ?, archived = 0 WHERE id = ?`, p.Repo, p.Path, id); err != nil {
 					return fmt.Errorf("refresh project identity %q: %w", name, err)
@@ -173,7 +186,7 @@ func (s *Store) ReconcileProjects(ctx context.Context, projects []domain.Project
 				}
 				continue
 			}
-			id := newID()
+			id = newID()
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO project_identities (id, name, repo, path, archived) VALUES (?, ?, ?, ?, 0)`,
 				id, name, p.Repo, p.Path); err != nil {
@@ -231,6 +244,15 @@ func backfillProjectIDs(ctx context.Context, tx *sql.Tx, name, id string) error 
 			 WHERE project = ? AND project_id = '' AND COALESCE(json_extract(data, '$.project_id'), '') = ''`, id, id, name); err != nil {
 			return fmt.Errorf("backfill %s for project %q: %w", table, name, err)
 		}
+	}
+	// Before scoped-origin was stored on goals, every goal conversation inherited its owner's
+	// project ID, including Factory-created goals. Keep those histories Factory-authorized; only
+	// goals explicitly marked scoped may bind their conversation to the project.
+	if _, err := tx.ExecContext(ctx, `UPDATE conversations SET data = json_remove(data, '$.project_id')
+		WHERE id IN (SELECT json_extract(data, '$.conversation_id') FROM goals
+			WHERE project = ? AND COALESCE(json_extract(data, '$.scoped'), 0) = 0)
+		AND COALESCE(json_extract(data, '$.project_id'), '') = ?`, name, id); err != nil {
+		return fmt.Errorf("restore Factory authority for legacy goal conversations in %q: %w", name, err)
 	}
 	return nil
 }

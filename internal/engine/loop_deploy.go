@@ -79,6 +79,9 @@ func (e *Engine) deployLoop(ctx context.Context, p *config.Project) error {
 	if err != nil {
 		return err
 	}
+	if identity.Repo != p.Repo || identity.Path != p.Path {
+		return nil // this loop captured a project configuration that has since been replaced
+	}
 	if p.Deploy == nil {
 		return e.finishUndeployed(ctx, p, identity.ID)
 	}
@@ -399,7 +402,7 @@ func (e *Engine) advanceVerifying(ctx context.Context, p *config.Project, dep de
 			}
 		}
 	}
-	e.resolveShippedTasks(ctx, p, d.Ref)
+	e.resolveShippedTasksForProject(ctx, p, d.ProjectID, d.Ref)
 	e.notify(ctx, notify.PriorityLow, "Deployed: "+label, healthy.URL, "/deploys")
 	return nil
 }
@@ -411,8 +414,16 @@ func (e *Engine) advanceVerifying(ctx context.Context, p *config.Project, dep de
 // healthy release does not carry the work. Errors are logged, never returned, because a healthy
 // release must not be undone by this bookkeeping.
 func (e *Engine) resolveShippedTasks(ctx context.Context, p *config.Project, ref string) {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return
+	}
+	e.resolveShippedTasksForProject(ctx, p, identity.ID, ref)
+}
+
+func (e *Engine) resolveShippedTasksForProject(ctx context.Context, p *config.Project, projectID, ref string) {
 	blocked, err := e.d.Store.ListTasks(ctx, store.TaskFilter{
-		Project: p.Name, Statuses: []domain.TaskStatus{domain.TaskBlocked},
+		Project: p.Name, ProjectID: projectID, Statuses: []domain.TaskStatus{domain.TaskBlocked},
 	})
 	if err != nil {
 		e.d.Logger.Warn("deploy watch: list blocked tasks", "project", p.Name, "err", err)

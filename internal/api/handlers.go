@@ -191,10 +191,12 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 	// the API token is trusted to say so: a signed-in person's header is ignored.
 	var createdByRun string
 	projectID := ""
+	scoped := false
 	if p, ok := principalFrom(r.Context()); ok && p.token {
 		createdByRun = r.Header.Get(RunIDHeader)
 		if p.scoped {
 			projectID = p.projectID
+			scoped = true
 		}
 	}
 	if projectID == "" && in.Project != "" {
@@ -211,6 +213,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 		Attachments:  atts,
 		Project:      in.Project,
 		ProjectID:    projectID,
+		Scoped:       scoped,
 		Kind:         in.Kind,
 		Title:        in.Title,
 		Body:         in.Body,

@@ -48,6 +48,8 @@ func TestScopedProjectChatRestrictsReadsAndDelegatedActions(t *testing.T) {
 	require.NoError(t, err)
 	taskB, err := x.st.CreateTask(ctx, domain.Task{Project: b.Name, ProjectID: b.ID, Status: domain.TaskQueued, Title: "B task"})
 	require.NoError(t, err)
+	crossChild, err := x.st.CreateTask(ctx, domain.Task{Project: b.Name, ProjectID: b.ID, ParentID: taskA.ID, Status: domain.TaskQueued, Title: "B child of A"})
+	require.NoError(t, err)
 	runA, err := x.st.CreateRun(ctx, domain.Run{Project: a.Name, ProjectID: a.ID, TaskID: taskA.ID, Status: domain.RunRunning})
 	require.NoError(t, err)
 	runB, err := x.st.CreateRun(ctx, domain.Run{Project: b.Name, ProjectID: b.ID, TaskID: taskB.ID, Status: domain.RunRunning})
@@ -79,6 +81,10 @@ func TestScopedProjectChatRestrictsReadsAndDelegatedActions(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, listB.Code, listB.Body.String())
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodGet, "/api/v1/tasks/"+taskB.ID, "", withToken(token)).Code)
 	assert.Equal(t, http.StatusOK, x.authReq(t, http.MethodGet, "/api/v1/tasks/"+taskA.ID, "", withToken(token)).Code)
+	callsBeforeCancel := len(x.ctl.calls)
+	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/tasks/"+taskA.ID+"/cancel", `{}`, withToken(token)).Code)
+	assert.Len(t, x.ctl.calls, callsBeforeCancel, "cross-project descendants prevent any cascade side effect")
+	assert.Equal(t, taskA.ID, crossChild.ParentID)
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/tasks", `{"project":"onett","kind":"feature","title":"bad parent","parent_id":"`+taskB.ID+`"}`, withToken(token)).Code)
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/tasks", `{"project":"onett","kind":"feature","title":"bad wait","waiting_on":["`+taskB.ID+`"]}`, withToken(token)).Code)
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodPost, "/api/v1/goals", `{"project":"other","title":"bad"}`, withToken(token)).Code)
@@ -98,6 +104,13 @@ func TestScopedProjectChatRestrictsReadsAndDelegatedActions(t *testing.T) {
 	createA := x.authReq(t, http.MethodPost, "/api/v1/tasks", `{"project":"onett","kind":"feature","title":"good"}`, withToken(token))
 	assert.Equal(t, http.StatusCreated, createA.Code, createA.Body.String())
 	assert.Equal(t, a.ID, x.ctl.created.ProjectID)
+	assert.True(t, x.ctl.created.Scoped)
+	createGoal := x.authReq(t, http.MethodPost, "/api/v1/goals", `{"project":"onett","title":"scoped goal"}`, withToken(token))
+	require.Equal(t, http.StatusCreated, createGoal.Code, createGoal.Body.String())
+	var scopedGoal domain.Goal
+	decode(t, createGoal, &scopedGoal)
+	assert.Equal(t, a.ID, scopedGoal.ProjectID)
+	assert.True(t, scopedGoal.Scoped)
 
 	assert.Equal(t, http.StatusForbidden, x.authReq(t, http.MethodGet, "/api/v1/stats", "", withToken(token)).Code,
 		"factory-wide data is not visible to a project token")
@@ -227,6 +240,33 @@ func TestExplicitProjectRenamePreservesIdentityAndConversationHistory(t *testing
 	require.Len(t, messages, 1)
 	assert.Equal(t, msg.ID, messages[0].ID)
 	assert.Equal(t, "keep this", messages[0].Text)
+}
+
+func TestProjectRenameRollbackRecoversIdentityAfterReloadFailure(t *testing.T) {
+	x := newHarness(t)
+	ctx := context.Background()
+	body := projectRenameFixture(t)
+	x.ctl.cfg.Path = body
+	x.ctl.cfg.Projects["old"] = &config.Project{Name: "old", Repo: "acme/old", Path: "/tmp/old"}
+	projects := []domain.ProjectIdentity{{Name: "old", Repo: "acme/old", Path: "/tmp/old"}}
+	require.NoError(t, x.st.ReconcileProjects(ctx, projects))
+	original, err := x.st.GetProjectIdentity(ctx, "old")
+	require.NoError(t, err)
+	x.ctl.errs["ReloadConfig"] = errors.New("reload failed")
+	cookie := x.newUserSession(t, "owner", domain.RoleOwner)
+	rec := x.authReq(t, http.MethodPost, "/api/v1/projects/old/rename", `{"name":"renamed"}`, withCookie(cookie))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+
+	file, err := os.ReadFile(body)
+	require.NoError(t, err)
+	oldConfig, err := config.Parse(file, body)
+	require.NoError(t, err)
+	require.NotNil(t, oldConfig.Projects["old"])
+	// Startup reconciliation completes the durable reverse rename without replacing its identity.
+	require.NoError(t, x.st.ReconcileProjects(ctx, projects))
+	recovered, err := x.st.GetProjectIdentity(ctx, "old")
+	require.NoError(t, err)
+	assert.Equal(t, original.ID, recovered.ID)
 }
 
 func TestProjectRenameRollsBackConfigAndIdentityWhenReloadFails(t *testing.T) {

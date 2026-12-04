@@ -207,7 +207,7 @@ func (e *Engine) taskEnv(t domain.Task, run domain.Run, p *config.Project, ws wo
 	env["ONETT_ROLE"] = config.CanonicalAgentName(t.Role)
 	env["ONETT_OUTBOX"] = filepath.Join(ws.Dir, domain.OutboxDir)
 	env["ONETT_BASE_REF"] = ws.BaseRef
-	if t.ProjectID != "" {
+	if t.Scoped && t.ProjectID != "" {
 		env["ONETT_TOKEN"] = auth.ProjectWorkerToken(env["ONETT_TOKEN"], t.ProjectID)
 	}
 	return env
