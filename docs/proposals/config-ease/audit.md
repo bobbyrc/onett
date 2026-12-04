@@ -20,18 +20,21 @@ acceptance criteria, and the doc changes that follow them.
   observer, checks, env and a loop override; one policy with an extra rule; limits; one `claude`
   harness; a `log` notifier).
 - The script is `walk/config-walk.spec.ts`; `walk/README.md` says how to run it again. Shots are
-  in `shots/`, named `<job>-<step>-<desktop|phone>.png`. A shot of a long page is the whole page.
+  in `shots/`, named `<job>-<step>-<desktop|phone>.png`. Long reference shots capture the whole page. Shots of saved changes focus on the relevant fields.
 - The walk adds in-memory writes and readback to the shared shots mock. Repository discovery and
-  check results, config reloads, role and user changes, secret presence, loop status, trigger changes
+  check results, config reloads, role and user changes, secret presence, loop history, trigger changes
   and provider test responses are simulated. The browser drives the production forms and requests.
+  The local preview helper uses Go to validate the limit edit, check whether the server address
+  edit needs a restart, evaluate the saved policy, and list effective loop settings.
   No repository is cloned, no process is restarted, no trigger fires and no message is delivered.
   Password and token inputs use disposable fixture text. Secret readback returns presence only.
 
 ## Per-job walkthrough
 
 "Steps" counts clicks, choices and filled fields from the first page named, with scrolling
-recorded separately. Counts exclude prerequisites on the host or in provider apps.
-The evidence index links to the end of each mocked walk.
+recorded separately. Counts exclude opening the phone menu and prerequisites on the host or in
+provider apps. The script opens some pages by URL between edits. The evidence index links to the
+end of each mocked walk.
 
 | Job | Entry points an owner tries | Steps today | Needs a terminal, YAML or secrets.env | Must know or guess a key or path | Missing feedback | Phone problems |
 |---|---|---|---|---|---|---|
@@ -40,23 +43,27 @@ The evidence index links to the end of each mocked walk.
 | **2a. Add a project** | Projects → Add project; Overview checklist step 1 | 5 (Add project, enter repo, Check, No setup or checks, Add); choosing a listed repo combines entry and Check | `gh auth login` when signed out (the dialog shows it with Copy) | No config keys; custom setup and checks require knowing the repository commands | Check rows, then “Ready for work” with an optional first task | On phone the dialog scrolls to reach the Add button |
 | **2b. Edit a project (deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 6 for the sample (Edit settings, branch, deploy health URL, env value, policy, Save), but finding the field means scrolling a **16,314px** page (two projects, desktop) | None | **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Saving works and says "Saved and reloaded." | **21,159px** on a phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
 | **2c. Remove a project** | Projects → Remove | 2 (Remove, confirm) | None | None | Confirm names the project and says what will be removed. The card disappears after saving | Native confirmation covers the page briefly |
-| **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | From Setup, 5 for each bot (provider, token, user ID, Save & connect, Send test); up to 5 for ntfy (provider, topic, optional token, Save, Send test) | Obtain bot credentials/ID in provider app; Telegram needs a first message to the bot. No onett terminal or config file | From Channels & notifiers there is no route to Setup; cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
+| **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | From Setup, 5 for each bot (provider, token, user ID, Save & connect, Send test); up to 5 for ntfy (provider, topic, optional token, Save, Send test) | Obtain bot credentials/ID in provider app; Telegram needs a first message to the bot. No onett terminal or config file | Channels & notifiers now has **Open Setup**. In the editor, cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
 | **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | Changing concurrency to 4 says “Saved and reloaded.” Entering −1 returns “must be greater than 0” next to the key. Only the separate Server address edit shows the restart notice | The 11 group chips take the first screen |
 | **4b. Merge and approval policy** | Config → Policies; Projects (no entry) | 3 for the high-risk gate (Policies, untick Auto merge, Save) | None | Built-in `default` and `supervised` are not listed unless written; Risk is free text (`high`); Gates are added by typing a name ("gate name", must be `low`/`medium`/`high`); help starts "MaxLines:", "RequireChecks:", "CIGrace:"; "doublestar globs" | “Saved and reloaded.” Auto merge stays off after reopening. The editor does not explain that switching it off requires a person to approve the merge. | The gate is below the general policy settings. |
-| **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | None for a config secret; agent and GitHub CLI sign-ins are separate | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | Good: set applies at once | Fine |
-| **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | Role list has no meaning attached; the 12-character minimum is not stated in the form | The server's refusal is shown | Fine |
+| **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | None for a config secret; agent and GitHub CLI sign-ins are separate | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | The Set action changes to Replace after saving | The full page is 1px wider than the 390px viewport |
+| **6. Users and access** | Users (owner only) | 5 to add (Add user, name, password, role, Create); 1 to change a role | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | None. The form explains the selected role and shows the 12-character minimum | The role persists after reopening Users. The form has a place for the server’s refusal | Fine |
 | **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 8 to save Off and a new interval from Loops (Config, Loops, tick Enabled, Save, untick Enabled, Every, Save, return to Loops). Turning it back on takes another edit and save | None | **An unset "Enabled" box can be unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | After returning to Loops, home-lab shows Off at 12m, then OK at 12m after re-enabling. onett keeps its own On and 1m override | Config Loops is 4,175px on a phone |
 | **7b. Triggers** | Triggers page | 4 (Edit, At, Save, Turn off); Turn on is one more action | None | The regular schedule picker needs no config keys. Custom recurrence asks for cron syntax | The edited time appears in When; disabling switches the card to Off and replaces Turn off with Turn on | The schedule editor fits the phone, and the rule can move down the list after it is turned off |
 
-The policy walk changes Auto merge in the configured default policy's high-risk gate. It reloads
-the document and checks that Auto merge stays off and both review and CI stay required. The real
-policy evaluator requires a person's approval when Auto merge is off. The mock shows saved
-settings without running a pull request through those gates.
+The policy walk changes **Auto merge** in the configured `default` policy's high-risk gate.
+After saving and reopening Config, it checks that Auto merge stays off and both review and CI stay
+required. It also feeds the before and after documents into the real policy evaluator for a
+high-risk change on home-lab. Before the edit the decision permits automatic merge. After the edit
+it requires human approval, review and CI. The browser shows the saved gate and the generic
+reload message. No pull request runs through those gates.
 
 The loop walk starts with Issue Intake on at 5m for home-lab. Config draws the unset factory
 checkbox unchecked. The walk first saves explicit On, then unchecks the box and saves Off.
 It checks the effective project rows after both Off and On saves, including the onett override.
-The status words use the mock's effective configuration and fixture run history.
+Go produces both rows from the saved configuration, including the 30s Triggers interval and
+the conditional Retro and Self-update states. Issue Intake's `OK` reflects seeded run history.
+`Off` reflects the effective enabled setting. The walkthrough does not run or schedule a loop.
 
 ### Desktop and phone evidence
 
@@ -65,7 +72,7 @@ The status words use the mock's effective configuration and fixture run history.
 | Role saved after creating a Codex app-server harness | [Saved role](shots/j1-role-saved-desktop.png) | [Saved role](shots/j1-role-saved-phone.png) |
 | Project add, edit, remove | [Picker](shots/j2-add-project-desktop.png), [added](shots/j2-project-added-desktop.png), [edited](shots/j2-project-edited-desktop.png), [removed](shots/j2-project-removed-desktop.png) | [Picker](shots/j2-add-project-phone.png), [added](shots/j2-project-added-phone.png), [edited](shots/j2-project-edited-phone.png), [removed](shots/j2-project-removed-phone.png) |
 | Providers saved and test requested | [Setup](shots/j3-setup-telegram-desktop.png), [Telegram](shots/j3-telegram-tested-desktop.png), [Discord](shots/j3-discord-tested-desktop.png), [ntfy](shots/j3-ntfy-tested-desktop.png) | [Setup](shots/j3-setup-telegram-phone.png), [Telegram](shots/j3-telegram-tested-phone.png), [Discord](shots/j3-discord-tested-phone.png), [ntfy](shots/j3-ntfy-tested-phone.png) |
-| Limits, validation, address restart and policy | [Reloaded](shots/j4-save-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [policy](shots/j4-policy-saved-desktop.png) | [Reloaded](shots/j4-save-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [policy](shots/j4-policy-saved-phone.png) |
+| Limits, validation, address restart and policy | [Reloaded](shots/j4-save-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Reloaded](shots/j4-save-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |
 | Secret presence | [Missing](shots/j5-secrets-desktop.png), [set](shots/j5-secret-set-desktop.png) | [Missing](shots/j5-secrets-phone.png), [set](shots/j5-secret-set-phone.png) |
 | User added and role changed | [Saved role](shots/j6-user-saved-desktop.png) | [Saved role](shots/j6-user-saved-phone.png) |
 | Loop and trigger schedule | [Loop off](shots/j7-loop-off-desktop.png), [back on](shots/j7-loop-saved-desktop.png), [trigger off](shots/j7-trigger-saved-desktop.png) | [Loop off](shots/j7-loop-off-phone.png), [back on](shots/j7-loop-saved-phone.png), [trigger off](shots/j7-trigger-saved-phone.png) |
@@ -270,7 +277,10 @@ has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
     alongside that entry. Automatic merges still need the policy's other checks.
 - **Policy rule › Risk**: Low, Medium, High.
 - **Policy › Gates**: the add row is a select of "Low risk", "Medium risk", "High risk" (already
-  added ones are left out) with **Add gate**; no typed name.
+  added ones are left out) with **Add gate**. Each gate labels its switch **Merge automatically**.
+  When on, say “Changes at this risk level can merge once the required checks pass.” When off,
+  say “Changes at this risk level wait for approval.” Keep **Require review** and **Require CI**
+  as separate settings.
 - **Routing**: the add row is two selects, **Task kind** (Feature, Bug fix, Chore, Improvement,
   Incident, Issue, Question, Review; kinds already routed are left out) and **Agent** (enabled
   agents by title). Each row's value is the same Agent select.
@@ -311,7 +321,9 @@ response gives no reason for an ineligible Self-update row, show the prerequisit
       "supervised · Custom policy". A configured `default` stays custom when inherited.
 - [ ] Risk, Billing, Min priority, Min level and every Type are dropdowns in words; a value the
       file holds that is not in the list still shows, as itself.
-- [ ] Gates and Routing cannot be added with a typed key; their selects list only unused keys.
+- [ ] Gates and Routing use selectors that list only unused keys. Turning off **Merge
+      automatically** for a configured high-risk gate explains the approval requirement, and
+      saving and reopening leaves the review and CI switches as they were.
 - [ ] `fake` is never offered for a new harness.
 - [ ] Harnesses and Policies name their built-ins when the file does not write them.
 
@@ -369,78 +381,82 @@ select), the Config CSS, `docs/ui.md`.
 - [ ] A section with a problem from a refused save opens itself and marks the problem.
 - [ ] At 390px the group select replaces the chips and nothing scrolls sideways.
 
-### 5. Change it where you see it: Loops, Channels, Users
+### 5. Edit loop defaults and project overrides from Loops
 
 **Problem.** The Loops page shows each loop's state and schedule but only offers **Run**; turning a
 loop off or changing how often it runs means leaving for Config → Loops
 ([j7-loops-desktop](shots/j7-loops-desktop.png)). The [phone walkthrough](shots/j7-loop-off-phone.png)
-shows both project rows after changing the factory setting. Channels & notifiers has no route to
-the Setup tab, and its cards are "Notify 1" with "Add notify" ([j3-channels-desktop](shots/j3-channels-desktop.png)).
-The Add user form lists roles without saying what they allow ([j6-add-user-phone](shots/j6-add-user-phone.png)).
+shows both project rows after changing the factory setting. The page only has project rows, so
+editing any one row cannot change the default for other projects.
 
 ![Loops: state and schedule are shown, but only Run is offered](shots/j7-loops-desktop.png)
 
 **Flow and final copy.**
 
-- **Loops page (owners only).** Each configurable project row gets a switch and an editable schedule.
-  - Switch label for assistive technology: "Enable Issue Intake for onett". Visible: the switch
-    beside the effective status and source from change 3. For conditional rows where the saved
-    choice and effective result can differ, use **Use factory default**, **On**, and **Off** with
-    the effective status beside the selector.
-  - Schedule: the "every 5m" text becomes a button; it opens a small form: **Run every** —
-    "For example 30s, 5m or 1h." with **Save** and **Cancel**.
-  - **Edit factory defaults** sits above the table and stays visible to owners with zero projects.
-    It opens a **Factory loop defaults** sheet on Loops. Help reads “Defaults apply to projects
-    without an override for that setting.” Populate the **Loop** picker from the config schema.
-    For the selected loop show **Enabled** with **Use built-in default**, **On** and **Off**.
-    Show the built-in state or the conditional help from change 3. Show **Run every** with
-    the duration hint and **Use built-in interval** to clear the saved interval. Show the
-    built-in interval as help, for example “Built-in interval: 5m.”
-  - The Triggers loop has a fixed check interval. Keep that row’s status and schedule read-only,
-    omit it from the defaults picker and offer **Manage triggers** linking to Triggers.
-  - **Save defaults** applies the selected loop's factory enabled and interval settings. Keep
-    other fields and all project overrides intact. Refresh the project rows from the daemon
-    and say “Saved factory defaults for Issue Intake.” If reload fails, keep the last known
-    runtime status and say “Factory defaults saved. Onett couldn’t reload the settings.” with
-    the redacted cause. **Cancel** discards the draft and returns focus to **Edit factory defaults**.
-  - Each project row edits only its own settings. **Reset project override** clears its enabled
-    and interval overrides and preserves other settings for that loop.
-  - When the server refuses explicit On because a Self-update command is missing, keep the draft
-    open and say “Onett couldn’t save Self-update as On. Configure an update command in Config →
-    Self-update, or choose Use built-in default.” Link **Self-update settings** to that group.
-  - After a save, say “Turned off Issue Intake for onett.” or “Issue Intake for onett now runs
-    every 10m.” If the loop is off, say “Saved a 10m interval for Issue Intake for onett. The
-    loop is off.”
-  - An invalid interval shows “Enter a duration such as 30s, 5m or 1h.” beside the input. A
-    refused save shows “Loop settings couldn’t be saved.” and the redacted reason. Keep the
-    draft open and leave the effective status unchanged.
-  - Operators and viewers see the page as today.
-- **Channels & notifiers group**, first line: "Setting up Telegram, Discord or ntfy? The Setup tab
-  does it step by step, token included." with the link **Open Setup**. Card titles by type:
-  "Telegram channel", "ntfy notifier", "Log notifier". Buttons: **Add channel**, **Add notifier**.
-- **Users › Add user**: Role options "Viewer — reads everything, changes nothing", "Operator —
-  also approves merges, retries and cancels tasks, chats", "Owner — also changes settings, users
-  and triggers". Password hint: "At least 12 characters."
+- **Edit factory defaults** sits above the table and stays available to owners with zero projects.
+  It opens a **Factory loop defaults** sheet on Loops. Help reads “Defaults apply to projects
+  without an override for that setting.” The **Loop** picker lists configurable loops, including
+  Self-update. After picking one, load its saved factory choices. **Enabled** offers **Use
+  built-in default**, **On** and **Off**. Show the built-in setting or conditional help from
+  change 3. **Run every** shows the saved interval, with “For example 30s, 5m or 1h.” and
+  **Use built-in interval** to clear it. Show the built-in interval, for example “Built-in
+  interval: 5m.” Keep the current draft open if the owner tries to change loops with unsaved
+  edits. Offer **Keep editing** and **Discard changes**.
+- **Save defaults** writes only the selected loop's changed enabled and interval fields. Clearing
+  either field deletes it from the document. Keep every project override and other setting.
+  Refresh both the document and the effective Loops rows after the daemon confirms the save.
+  Say “Saved factory defaults for Issue Intake.” **Cancel** discards the draft and returns
+  focus to **Edit factory defaults**.
+- Each configurable project row gets an **Edit** button labelled “Edit Issue Intake for onett”
+  for assistive technology. It opens **Issue Intake · onett** on Loops. **Enabled** offers
+  **Use factory default**, **On** and **Off**. **Run every** uses the same duration hint and
+  offers **Use factory interval**. Each inheritance choice clears only its own project field.
+  **Reset project override** clears both in the draft and preserves other settings for that loop.
+  **Save** applies the draft. **Cancel** returns focus to the row's **Edit** button. Always show
+  the daemon's effective state and which settings inherit. For example, the switch can inherit
+  while the interval is overridden. Apply change 3's prerequisite help to conditional rows.
+- After a project save, name the project and show the effective status and interval returned
+  by the daemon. Say “Issue Intake for onett is off. Saved interval: 10m.” or “Issue Intake
+  for onett is on. Runs every 10m.” When the saved choice and effective state differ, say
+  “Saved Self-update settings for onett. Self-update is off.” and show the prerequisite help.
+- A blank custom interval, zero or an invalid duration shows “Enter a duration greater than
+  zero, such as 30s, 5m or 1h.” Keep the draft and the last confirmed status after a refused
+  write. Show “Loop settings couldn’t be saved.” and the redacted cause. For an explicit On
+  that the daemon refuses because a Self-update command is missing, use “Onett couldn’t save
+  Self-update as On. Configure an update command or choose a different Enabled setting.” and
+  link **Self-update settings** to Config's Self-update group.
+- If the document changed meanwhile, show “Settings changed while you were editing.” Offer
+  **Load latest settings** without resubmitting the stale draft. If the file was saved but
+  reload failed, say “Settings saved. Onett couldn’t reload them.” with the redacted cause.
+  Label the existing rows “Last confirmed settings” until a fresh response is available.
+- The Triggers loop has a fixed check interval. Omit Triggers from the defaults picker.
+  Its rows show status and schedule with **Manage triggers** linking to Triggers. Operators
+  and viewers keep their current access. Only a signed-in owner sees factory or project edits.
 
 **Touches.** `web/src/pages/Loops.tsx`, a new `web/src/components/LoopControls.tsx`, a new
-`web/src/lib/loopConfig.ts` (which paths the factory editor and project rows write, with tests); a new
-`web/src/components/config/GroupIntro.tsx` rendered by `Config.tsx`, the notifier and channel card
-titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
-**Kind.** Behaviour, JS only. **API change.** None: the Loops page writes through `PATCH
-/config/document` with the owner session, like the rest of Config.
+`web/src/lib/loopConfig.ts` (selectively patching factory and project settings, with tests),
+`docs/ui.md`.
+**Kind.** Behaviour, JS only. **API change.** None. Read the editable document and its version
+from `GET /config/document`, apply changes with `PATCH /config/document` in the owner session,
+and fetch effective rows from `GET /loops`. Reuse Config's version conflict and reload error
+handling. A failed reload can leave some new settings active, so report the last confirmed
+view and give the owner a refresh action.
 
 **Acceptance criteria (desktop and phone).**
 
-- [ ] An owner can turn a loop off and on, and change its schedule, from the Loops page; the row
-      and the status line update without a reload.
+- [ ] An owner opens a project row's editor, saves Off and a shorter interval, then saves On.
+      After each save the effective row and feedback update without a page reload. Another
+      project stays at its previous settings.
 - [ ] With zero projects, an owner opens **Edit factory defaults**, selects Issue Intake,
       chooses Off and enters 10m. After saving and reopening, Off and 10m are selected.
       The write changes only `loops.issue_intake.enabled` and `loops.issue_intake.every`.
 - [ ] With an inheriting project and one that overrides both fields, saving factory Off and 10m
       changes the inheriting row to Off at 10m without a page reload. The overridden row keeps
       its settings. Resetting the defaults restores built-in On at 5m for the inheriting row.
-- [ ] Project edits and resets affect only that project's enabled and interval fields.
-      Unrelated settings survive both factory and project saves.
+- [ ] Reset the factory interval alone and Off remains saved. Reset the factory enabled setting
+      afterwards and the inheriting row returns to On. From a project row, clear only its enabled
+      override and confirm its interval remains overridden. Reset both, save, reopen and confirm
+      the row inherits both fields. Unrelated settings survive each save.
 - [ ] The defaults sheet explains Retro’s conditional default and Self-update’s prerequisites.
       With no configured command and no inference, Self-update shows Off. Saving explicit On
       is refused with the command hint and leaves the effective status unchanged. With a factory
@@ -449,8 +465,9 @@ titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
 - [ ] Operators and viewers see status and schedule text. Factory and project editing controls
       are owner-only.
 - [ ] A bad duration ("5 minutes") shows the duration hint and leaves the effective schedule unchanged.
-- [ ] Channels & notifiers starts with the Setup line and link; cards are titled by type.
-- [ ] The Add user role options and password hint read as above.
+- [ ] A concurrent edit gets a conflict message and a way to load the latest settings.
+      If the file saves but reload fails, feedback identifies the partial success and the old
+      rows are labelled as last confirmed. A refused write keeps the draft.
 - [ ] At 390px the factory and project forms stack fields and actions without sideways scroll.
 
 ### States across the proposed flows
@@ -475,14 +492,15 @@ titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
 | Change | Main files | Can run with | Must wait for |
 |---|---|---|---|
 | 1 Harness from the agent editor | `AgentEditor.tsx`, new `HarnessQuickCreate.tsx`, `AgentCard.tsx` | 2, 5 | — |
-| 2 Plain words | `ConfigFieldInput.tsx`, `ConfigSection.tsx`, `Config.tsx`, `SecretsPanel.tsx`, `RestartNow.tsx`, `internal/config/config.go`, `schema.go` | 1, 5 (except the Channels intro) | — |
+| 2 Plain words | `ConfigFieldInput.tsx`, `ConfigSection.tsx`, `Config.tsx`, `SecretsPanel.tsx`, `RestartNow.tsx`, `internal/config/config.go`, `schema.go` | 1, 5 | — |
 | 3 Choices and switches | `ConfigFieldInput.tsx`, `ConfigSection.tsx`, `internal/config/config.go`, `schema.go`, API docs | 1, 5 | 2 (same field and Go files) |
 | 4 Projects that fit | `ConfigSection.tsx`, `Config.tsx`, `configGroups.ts`, new `ProjectEntry.tsx` | 1, 5 | 2 and 3 (same files; Who merges comes from 3) |
-| 5 Change it where you see it | `Loops.tsx`, `Users.tsx`, new `LoopControls.tsx`, `GroupIntro.tsx` | 1, 2, 3 | 4 for the one `Config.tsx` line that renders `GroupIntro` |
+| 5 Edit from Loops | `Loops.tsx`, new `LoopControls.tsx`, new `loopConfig.ts` | 1, 2, 3, 4 | Verify alongside 3 so both editors use the same labels and resolution rules |
 
-Start 1, 2 and the Loops/Users portion of 5 together. Do 3 after 2, then 4 after 3.
-Land the Channels portion of 5 after 4 because it also edits Config and ConfigSection.
+Start 1, 2 and 5 together. Do 3 after 2, then 4 after 3.
 Integrate the `docs/ui.md` sections in sequence because they share a file.
+Changes 1, 2 and 5 have implementation branches. Apply this audit's acceptance criteria to those
+branches before opening any follow-up for the same work.
 
 ## Doc changes so the UI path comes first
 
@@ -495,9 +513,9 @@ Integrate the `docs/ui.md` sections in sequence because they share a file.
    go under "By hand".
 3. `docs/getting-started.md`, step 13: a project paused in the file can be resumed from Config →
    Projects (untick Paused, Save), not only by editing the file.
-4. `docs/channels.md`: order the sections Setup tab → Secrets tab → "By hand" (the `secrets.env`
-   commands and the YAML); today the shell block comes before the Secrets tab.
-5. `docs/ui.md`: each change updates the Config, Agents, Loops and Users sections as it lands.
+4. `docs/channels.md` already leads with Setup and Secrets before the shell steps. When pointing
+   readers to Setup, include the new **Open Setup** entry in Channels & notifiers.
+5. `docs/ui.md`: each change updates the Config, Agents and Loops sections as it lands.
 
 ## Decisions made here
 
@@ -522,6 +540,8 @@ Integrate the `docs/ui.md` sections in sequence because they share a file.
 
 - [ ] Each listed job has a reproducible desktop and phone walkthrough to a saved or refused
   result. The evidence labels simulated responses and identifies outside prerequisites.
+  The walk covers the current owner UI. The proposed owner-only editors, inheritance resets
+  and conflict handling are acceptance checks for the implementation.
 - [ ] The five ranked changes include final copy, ownership boundaries, expected API impact
   and checks that apply at both viewport sizes.
 - [ ] Custom merge policies and conditional loop defaults use the effective configuration.

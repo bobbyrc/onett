@@ -4,46 +4,20 @@
 `npm run shots`, with the real config schema in place of the mock's three-section stub. The walk's route
 handlers keep a fresh in-memory document per scene and return saved state when the UI refetches.
 Repository checks, config reload and address-restart feedback, role and user mutation, secret
-presence, loop state, trigger mutation and test delivery responses are fixtures. The only server
+presence, trigger mutation and test delivery responses are fixtures. The only server
 is Vite on loopback. Use synthetic values with this script.
 
-The walk is kept
-here, not in `web/e2e/`, because it is a design record, not a check CI runs. To run it:
+The browser mock handles writes and seeds example run history. A local preview helper reads
+only the synthetic settings. It uses production config validation, restart checks, loop listing
+and policy evaluation. The loop listing reads example history from an in-memory database. It never starts the engine or calls the live API.
 
-1. Dump the real schema, built-in routing and harness choices from Go into
-   `web/e2e/config-walk-schema.json`. From the repository root, save this as
-   `internal/zzdump/main.go`, run it, then delete the directory:
-
-   ```go
-   package main
-
-   import (
-   	"encoding/json"
-   	"os"
-
-   	"github.com/bobbyrc/onett/internal/config"
-   	agentharness "github.com/bobbyrc/onett/internal/harness"
-   	_ "github.com/bobbyrc/onett/internal/harness/agy"
-   	_ "github.com/bobbyrc/onett/internal/harness/claude"
-   	_ "github.com/bobbyrc/onett/internal/harness/codex"
-   )
-
-   func main() {
-   	out := map[string]agentharness.Choices{}
-   	for _, typ := range config.HarnessTypes {
-   		c := agentharness.ChoicesFor(typ)
-   		if len(c.Models)+len(c.Efforts)+len(c.PermissionModes) > 0 {
-   			out[typ] = c
-   		}
-   	}
-   	_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
-   		"schema": config.Schema(), "default_routing": config.DefaultRouting(), "harness_choices": out,
-   	})
-   }
-   ```
+1. Build the preview helper and dump the real schema, built-in routing and harness choices.
+   From the repository root:
 
    ```sh
-   mise exec -- go run ./internal/zzdump > web/e2e/config-walk-schema.json && rm -r internal/zzdump
+   mkdir -p web/e2e-results
+   mise exec -- go build -o web/e2e-results/config-walk-preview ./docs/proposals/config-ease/walk
+   web/e2e-results/config-walk-preview > web/e2e/config-walk-schema.json
    ```
 
 2. Copy the spec and its Playwright config into `web/`, build, and run:
@@ -57,4 +31,4 @@ here, not in `web/e2e/`, because it is a design record, not a check CI runs. To 
    Shots land in `web/e2e-results/walk/` with a `.txt` beside each giving the page height and its
    headings.
 
-3. Remove the copied spec, Playwright config and generated schema from `web/` afterwards.
+3. Remove the copied spec, Playwright config, generated schema and preview binary afterwards.

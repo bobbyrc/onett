@@ -2,6 +2,7 @@
 // against the in-browser mock with the real config schema and a dogfood-like onett.yaml, and
 // shoots each step at desktop and phone width into e2e-results/walk/.
 import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mockBackend } from './mock';
 import type { ConfigChange, User } from '../src/types';
@@ -46,8 +47,8 @@ const AGENTS = [
 type Scene = { name: string; route: string; full?: boolean; steps?: (page: Page) => Promise<void> };
 
 async function install(page: Page) {
-  const doc = structuredClone(DOC);
-  const document = doc as unknown as Record<string, unknown>;
+  let doc = structuredClone(DOC);
+  let document = doc as unknown as Record<string, unknown>;
   let revision = 1;
   let projects = d.projects.filter((p) => p.name in doc.projects);
   const users: User[] = d.users.map((user) => ({ ...user }));
@@ -95,19 +96,24 @@ async function install(page: Page) {
       if (path === '/config/document') {
         const { changes, version: base } = req.postDataJSON() as { changes: ConfigChange[]; version: string };
         expect(base).toBe(version());
-        if (changes.some((c) => c.path.join('.') === 'limits.max_concurrent_runs' && Number(c.value) < 0)) {
-          return json({ error: 'the config is not valid', problems: [{ path: 'limits.max_concurrent_runs', message: 'must be greater than 0' }] }, 422);
-        }
-        const address = doc.server.addr;
+        const next = structuredClone(document);
         for (const change of changes) {
-          let parent = document;
+          let parent = next;
           for (const key of change.path.slice(0, -1)) parent = (parent[key] ??= {}) as Record<string, unknown>;
           const key = change.path.at(-1)!;
           if (change.op === 'set') parent[key] = change.value;
           else delete parent[key];
         }
+        let restart: string[] = [];
+        if (changes.some((c) => c.path[0] === 'server' || c.path[0] === 'limits')) {
+          const feedback = saveFeedback(document, next);
+          if (feedback.problems) return json({ error: 'the config is not valid', problems: feedback.problems }, 422);
+          restart = feedback.restart_required ?? [];
+        }
+        document = next;
+        doc = next as unknown as typeof DOC;
         revision++;
-        return json(saved(address === doc.server.addr ? [] : ['server.addr']));
+        return json(saved(restart));
       }
       if (path.startsWith('/secrets/')) {
         const key = path.split('/').at(-1)!;
@@ -156,22 +162,10 @@ async function install(page: Page) {
       name, set, source: set ? 'file' : '', referenced_by: name === 'SENTRY_AUTH_TOKEN' ? ['projects.onett.observe[0].options.token_env'] : [],
     })) });
     if (path === '/users') return json(users);
-    if (path === '/loops') {
-      const global = document.loops as Record<string, { enabled?: boolean; every?: string }> | undefined;
-      return json(d.loops.filter((loop) => loop.project === 'onett').flatMap((loop) =>
-        projects.map(({ name: project }) => {
-          const override = project === 'onett' ? doc.projects.onett.loops?.issue_intake : undefined;
-          const local = loop.name === 'issue_intake' ? override : undefined;
-          const settings = { ...global?.[loop.name], ...local };
-          const enabled = loop.name === 'self_update' ? false
-            : settings.enabled ?? (loop.name === 'retro' ? project === doc.self_project : true);
-          return { ...loop, ...settings, project, enabled };
-        })));
-    }
+    if (path === '/loops') return json(preview(document).loops);
     if (path === '/projects') return json(projects);
     if (path === '/triggers') return json(triggers);
     if (path === '/stats') return json(d.stats);
-    if (path === '/triggers') return json(d.triggers);
     if (path === '/trigger-firings') return json(d.triggerFirings);
     if (path === '/problems') return json(d.problems);
     if (path === '/approvals') return json(d.approvals);
@@ -181,6 +175,39 @@ async function install(page: Page) {
     if (path === '/deployments') return json(d.deployments);
     return route.fallback();
   });
+}
+
+type Preview = {
+  loops: import('../src/types').LoopView[];
+  high_risk: { auto_merge: boolean; require_approval: boolean; require_review: boolean; require_ci: boolean };
+};
+
+// The local preview needs no deployer, observer, provider token or executable harness.
+function preview(document: Record<string, unknown>): Preview {
+  const projects = Object.fromEntries(Object.entries(document.projects as Record<string, Record<string, unknown>>)
+    .map(([name, { repo, default_branch, policy, loops }]) => [name, { repo, default_branch, policy, loops }]));
+  return JSON.parse(execFileSync('e2e-results/config-walk-preview', ['preview'], {
+    input: JSON.stringify({ projects, policies: document.policies, loops: document.loops, self_project: document.self_project }),
+    encoding: 'utf8',
+  }));
+}
+
+function saveFeedback(before: Record<string, unknown>, after: Record<string, unknown>): {
+  restart_required?: string[]; problems?: { path: string; message: string }[];
+} {
+  const settings = ({ server, limits }: Record<string, unknown>) => ({ server, limits });
+  return JSON.parse(execFileSync('e2e-results/config-walk-preview', ['save-feedback'], {
+    input: JSON.stringify({ before: settings(before), after: settings(after) }),
+    encoding: 'utf8',
+  }));
+}
+
+async function readPreview(page: Page) {
+  const response = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/config/document');
+    return res.json();
+  });
+  return preview(response.document);
 }
 
 const click = (name: string | RegExp) => async (page: Page) => {
@@ -198,7 +225,7 @@ async function saveConfig(p: Page) {
 
 async function addProject(p: Page) {
   await click('Add project')(p);
-  await p.getByPlaceholder('Search, or paste owner/name or a GitHub link').fill('example-org/audit-demo');
+  await p.getByRole('textbox', { name: 'Repository', exact: true }).fill('example-org/audit-demo');
   await click('Check')(p);
   await p.getByRole('radio', { name: /^No setup or checks/ }).check();
   await click('Add audit-demo')(p);
@@ -334,12 +361,16 @@ const SCENES: Scene[] = [
   { name: 'j4-policy-saved', route: '/config?section=policies', steps: async (p) => {
     const gate = configField(p, 'policies.default.gates.high.auto_merge').getByRole('checkbox', { name: 'Auto merge' });
     await expect(gate).toBeChecked();
+    expect((await readPreview(p)).high_risk).toMatchObject({ auto_merge: true, require_approval: false });
     await gate.uncheck();
     await saveConfig(p);
     await p.reload();
     await expect(gate).not.toBeChecked();
     await expect(configField(p, 'policies.default.gates.high.require_review').getByRole('checkbox', { name: 'Require review' })).toBeChecked();
     await expect(configField(p, 'policies.default.gates.high.require_ci').getByRole('checkbox', { name: 'Require ci' })).toBeChecked();
+    expect((await readPreview(p)).high_risk).toMatchObject({
+      auto_merge: false, require_approval: true, require_review: true, require_ci: true,
+    });
     await gate.scrollIntoViewIfNeeded();
   } },
   { name: 'j5-secret-set', route: '/config?mode=secrets', steps: async (p) => {
