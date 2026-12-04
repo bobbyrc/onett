@@ -464,9 +464,8 @@ click it to open the work. A live turn is always open. Denials and errors stay v
 line per entry with a time gutter, `›` for owner and prompt, `●` for prose and tool calls and `⎿` for
 results clipped to three lines with "show more". A task agent's view shows each run in order, with a
 divider ("New session") where a retry started a new session; a run with no recorded prompt starts with the task body
-labelled "Task (prompt not recorded)". A run that did not succeed ends with a system line,
-"Run ended: <status>" and the error when there is one, because a stalled or denied run has no last
-words of its own. Lines of the live run arrive as `run.log` events, so tool
+labelled "Task (prompt not recorded)". A run that did not succeed ends with a "turn stopped" note
+(below), because a stalled or denied run has no last words of its own. Lines of the live run arrive as `run.log` events, so tool
 rows appear as they happen. When an orchestrator turn created tasks, a chip under that turn shows
 each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links.
 
@@ -476,10 +475,32 @@ enabled: a message sent mid-run reaches a Claude agent at once (the orchestrator
 whose harness takes input), and is queued only for a harness that cannot take input. Queued messages show at the end in a dashed box, "Queued · sends when the agent
 finishes this run", with edit and cancel (no longer possible once delivered). When messages are
 queued and no run is live, for example after a failed run, **Send now** starts the follow-up.
-A reply onett wrote because a turn did not finish (`kind` `turn_error`) is drawn as a quiet note headed
-"Turn stopped", not as agent prose. When it is the newest message and no run is live, a signed-in
-operator sees **Try again** under it, which calls `POST /conversations/{id}/retry`. If a rate limit
-caused it (`hold_until`), the button stays disabled until the hold lifts and the note says when.
+A run that did not succeed ends with one **turn stopped note**; it replaces the old "Run ended: …" line and
+the `turn_error` reply onett wrote for the same run (`kind` `turn_error`, never drawn as agent prose). The note
+is a row: a 10px lamp with its word, one plain sentence, a **Details** disclosure holding the raw error in
+mono, and an action on the right (under the sentence on a phone, 44px tall).
+
+| Cause | Lamp and word | Sentence |
+|---|---|---|
+| rate limited (error starts `rate limited:`, or `hold_until`) | Call Yellow, "Rate limited" | "{harness} hit its rate limit. onett can start a new turn at 15:04 (in 37m)." Without a reset time: "… Try again later." Once the time has passed: "… onett can start a new turn now." |
+| failed | Stop Red, "Failed" | "The {agent} stopped with an error." |
+| stalled | Stop Red, "Stalled" | "The {agent} stopped answering, so onett ended the turn." |
+| timed out | Stop Red, "Timed out" | "The turn ran past its time limit, so onett ended it." |
+| denied | Stop Red, "Denied" | "A tool call was denied, so the turn stopped." |
+| cancelled, not a rate limit | none | no note: the activity line, "Stopped after 40s", says it |
+
+`{agent}` is "orchestrator", or the task agent's role in lower case. A rate-limited run's activity line reads
+"Rate limited after 40s" with a Call Yellow lamp.
+
+In an orchestrator thread, when the note explains the newest turn and no run is live, a signed-in operator
+sees **Try again**, which calls `POST /conversations/{id}/retry`. While a hold in `stats.holds` covers the
+last run's harness it reads "Try again at 15:04" and is disabled, enabling itself when the clock passes the
+time; while the request runs it reads "Starting…"; if the server refuses, its reason shows in the note. The
+same hold puts a muted line above the composer, "claude is rate limited until 15:04, so the orchestrator can't
+reply before then."; Send stays enabled. A task thread's note has an **Open task** link (`/tasks/:id`)
+instead: retrying a task stays on the task. The task thread's last line gives the next step too: "Waiting for
+your approval · **Review**" and "Blocked: {first line of the reason} · **Open task**" (one line, the full reason in
+its tooltip), both linking to `/tasks/:id`.
 
 A task agent's view adds a muted 13px line above the box, with no fill or border, "You're talking
 directly to this task's agent. For anything beyond this task, ask the orchestrator." (the last words

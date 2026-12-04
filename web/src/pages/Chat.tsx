@@ -3,14 +3,15 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, putConversationSettings } from '../api';
 import { useCan } from '../auth';
-import { cx, errorMessage, formatClock } from '../lib/format';
+import { cx, errorMessage } from '../lib/format';
+import { clockTime } from '../lib/stopNote';
 import { agentLamp, composerState, taskLamp, type ChatLampState } from '../lib/chatState';
 import { formatRelative, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
 import { orchestratorEntries, taskEntries } from '../lib/transcript';
 import { readTranscriptView, writeTranscriptView, type TranscriptView } from '../lib/transcriptView';
 import { useRunLogsMap } from '../runLogs';
-import type { AgentConversation, ChatMessage, ConversationSettings, LogLine, Run, Task } from '../types';
+import type { AgentConversation, ChatMessage, ConversationSettings, HarnessHold, LogLine, Run, Task } from '../types';
 import {
   useAgentConversations,
   useCancelMessage,
@@ -27,6 +28,7 @@ import {
   useRunsMap,
   useSendMessage,
   useSendTaskMessage,
+  useStats,
   useStopRun,
   useTaskConversation,
   useTasks,
@@ -389,15 +391,17 @@ function TurnActivity({
   label,
   lines,
   attention,
+  task,
 }: {
   runId?: string;
   working: boolean;
   label: string;
   lines?: LogLine[];
   attention?: Attention;
+  task?: Task;
 }) {
   const run = useRun(runId ?? '');
-  return <ActivityLine run={run.data} working={working} label={label} lines={lines} attention={attention} />;
+  return <ActivityLine run={run.data} working={working} label={label} lines={lines} attention={attention} task={task} />;
 }
 
 /** Edit and Cancel for one queued message, shown in its note. */
@@ -475,9 +479,18 @@ function TaskChip({ task }: { task: Task }) {
   );
 }
 
-/** Try again for a turn that stopped; while a rate limit holds the harness it waits for the hold to lift. */
-function TryAgain({ onClick, pending, holdUntil }: { onClick: () => void; pending: boolean; holdUntil?: string }) {
-  const until = holdUntil ? parseTime(holdUntil) : null;
+/** The hold on this harness that has not lifted yet, if any. */
+function activeHold(holds: HarnessHold[] | undefined, harness: string | undefined, now: number): Date | null {
+  if (!harness) return null;
+  const until = parseTime(holds?.find((h) => h.harness === harness)?.until);
+  return until && until.getTime() > now ? until : null;
+}
+
+/**
+ * Try again for a turn that stopped. While the harness is held it is disabled and says when it
+ * can run; it enables itself when the clock passes `until`. A failed request shows the server's reason.
+ */
+function TryAgain({ onClick, pending, until, error }: { onClick: () => void; pending: boolean; until: Date | null; error: unknown }) {
   const [, tick] = useState(0);
   const waiting = until !== null && until.getTime() > Date.now();
   useEffect(() => {
@@ -486,12 +499,16 @@ function TryAgain({ onClick, pending, holdUntil }: { onClick: () => void; pendin
     return () => clearTimeout(t);
   }, [until, waiting]);
   return (
-    <span className="tr-turn-actions">
+    <>
       <Button variant="secondary" disabled={pending || waiting} onClick={onClick}>
-        {pending ? 'Trying…' : 'Try again'}
+        {pending ? 'Starting…' : waiting && until ? `Try again at ${clockTime(until)}` : 'Try again'}
       </Button>
-      {waiting && until ? <span>Rate limited · can retry at {formatClock(until)}</span> : null}
-    </span>
+      {error ? (
+        <span className="error-line" role="alert">
+          {errorMessage(error)}
+        </span>
+      ) : null}
+    </>
   );
 }
 
@@ -524,6 +541,8 @@ function OrchestratorThread({
   const flush = useFlushQueued();
   const retry = useRetryTurn();
   const stop = useStopRun();
+  const stats = useStats();
+  const now = useNow();
   const tasks = useTasks({ limit: 200 });
   const navigate = useNavigate();
   const location = useLocation();
@@ -549,9 +568,15 @@ function OrchestratorThread({
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const working = !!conv?.busy;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
-  // Try again only belongs on the newest message, and only when it is a stopped turn.
+  // Try again only belongs on the newest note, and only when the last turn is the one it explains.
   const lastSettled = [...messages].reverse().find((m) => !m.queued && m.kind !== 'internal');
-  const retryableId = !working && lastSettled?.kind === 'turn_error' ? lastSettled.id : undefined;
+  const lastNote = [...entries].reverse().find((e) => e.kind === 'turn_error');
+  const retryableId =
+    !working && lastNote && lastSettled && (lastNote.id === `m:${lastSettled.id}` || (!!lastNote.runId && lastNote.runId === lastSettled.run_id))
+      ? lastNote.id
+      : undefined;
+  // The orchestrator cannot answer while its harness is held, whether or not a note says so.
+  const hold = activeHold(stats.data?.holds, lastRun.data?.harness, now);
 
   const stick = useStickToBottom(entries.length, conversationId);
   // Stop is "Stopping…" from the click until this run ends (liveRunId changes).
@@ -674,9 +699,14 @@ function OrchestratorThread({
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
           turnErrorActions={
             canOperate
-              ? (mid, holdUntil) =>
-                  mid === retryableId ? (
-                    <TryAgain pending={retry.isPending} holdUntil={holdUntil} onClick={() => retry.mutate(conversationId)} />
+              ? (note) =>
+                  note.id === retryableId ? (
+                    <TryAgain
+                      pending={retry.isPending}
+                      error={retry.error}
+                      until={hold ?? parseTime(note.holdUntil)}
+                      onClick={() => retry.mutate(conversationId)}
+                    />
                   ) : null
               : undefined
           }
@@ -694,6 +724,11 @@ function OrchestratorThread({
         ) : null}
       </div>
       </div>
+      {hold ? (
+        <p className="chat-hint chat-held">
+          {lastRun.data?.harness} is rate limited until {clockTime(hold)}, so the orchestrator can&apos;t reply before then.
+        </p>
+      ) : null}
       <ComposerArea
         stick={stick}
         state={state}
@@ -728,7 +763,6 @@ function OrchestratorThread({
       ) : null}
       <ErrorLine error={stop.error} />
       <ErrorLine error={flush.error} />
-      <ErrorLine error={retry.error} />
       {sendError ? (
         <p className="error-line" role="alert">
           {sendError}
@@ -767,7 +801,7 @@ function TaskThread({
     (conv?.runs ?? []).map((r) => r.id),
     liveRunId,
   );
-  const entries = conv ? taskEntries(conv, logs) : [];
+  const entries = conv ? taskEntries(conv, logs, (agentLabel(conv.task.role) || 'agent').toLowerCase()) : [];
   const messages = conv?.messages ?? [];
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
@@ -868,6 +902,9 @@ function TaskThread({
           view={view}
           agentLabel={capitalise(role)}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
+          turnErrorActions={(note) =>
+            note.taskId ? <Link to={`/tasks/${note.taskId}`}>Open task</Link> : null
+          }
           liveRunId={liveRunId}
           runTokens={tokensByRun(conv?.runs ?? [])}
         />
@@ -877,6 +914,7 @@ function TaskThread({
           label={capitalise(role)}
           lines={liveRunId ? logs[liveRunId] : undefined}
           attention={attentionFor(task.status)}
+          task={task}
         />
         {canOperate && queued > 0 && !liveRunId && !closed ? (
           <SendNow pending={flush.isPending} onClick={() => flush.mutate({ taskId })} />

@@ -1,6 +1,7 @@
 // Turns stored chat messages and agent run logs into an ordered list of transcript entries.
 // Pure logic: no React, no fetching. The UI renders the entries like a coding-agent transcript.
 import type { Attachment, ChatMessage, LogLine, RunStatus, TaskConversation } from '../types';
+import { stopCause, type StopCause } from './stopNote';
 
 export interface ToolSummary {
   name: string;
@@ -26,7 +27,19 @@ export type Entry = EntryBase &
     | { kind: 'text'; text: string }
     | { kind: 'tool'; tool: ToolSummary; input: string; result?: string; resultError?: boolean; elapsedSeconds?: number }
     | { kind: 'denial' | 'error' | 'system' | 'stderr'; text: string }
-    | { kind: 'turn_error'; text: string; messageId: string; holdUntil?: string }
+    | {
+        kind: 'turn_error';
+        /** The raw error, for the note's Details. */
+        text: string;
+        cause: StopCause;
+        /** "orchestrator", or the task agent's role in lower case. */
+        agent: string;
+        harness?: string;
+        holdUntil?: string;
+        messageId?: string;
+        /** Set in a task's thread, where the note links to the task instead of offering Try again. */
+        taskId?: string;
+      }
     | { kind: 'divider'; text: string }
   );
 
@@ -215,16 +228,30 @@ export function clipLines(result: string, max: number, all = false): { lines: st
 export interface RunOutcome {
   status: RunStatus;
   error?: string;
+  harness?: string;
+}
+
+/** Whose thread a note is in. */
+interface Speaker {
+  agent: string;
+  taskId?: string;
 }
 
 /**
- * A system line saying why a run stopped, or nothing for a run that succeeded, is still live or
- * is unknown. The agent's own last words do not say it: a stalled or denied run has none.
+ * The note saying why a run stopped, or nothing for a run that succeeded, is still live, is
+ * unknown or was cancelled by a person. The agent's own last words do not say it: a stalled or
+ * denied run has none.
  */
-function endedEntries(runId: string, time: string, run?: RunOutcome): Entry[] {
-  if (!run || run.status === 'succeeded' || run.status === 'starting' || run.status === 'running') return [];
-  const text = run.error ? `Run ended: ${run.status}: ${run.error}` : `Run ended: ${run.status}`;
-  return [{ id: `end:${runId}`, runId, kind: 'system', text, time }];
+function endedEntries(runId: string, time: string, who: Speaker, run?: RunOutcome): Entry[] {
+  if (!run) return [];
+  const cause = stopCause(run.status, run.error);
+  if (!cause) return [];
+  return [
+    {
+      id: `end:${runId}`, runId, kind: 'turn_error', text: run.error || run.status, time, cause,
+      agent: who.agent, harness: run.harness, taskId: who.taskId,
+    },
+  ];
 }
 
 function lastTime(entries: Entry[], fallback: string): string {
@@ -241,6 +268,10 @@ export function orchestratorEntries(
   runs: Record<string, RunOutcome> = {},
 ): Entry[] {
   const out: Entry[] = [];
+  const who: Speaker = { agent: 'orchestrator' };
+  // Runs whose note is the turn_error message onett wrote, which then covers the run's end too.
+  const noted = new Set(messages.filter((m) => m.kind === 'turn_error' && m.run_id).map((m) => m.run_id));
+  const ended = (runId: string, time: string) => (noted.has(runId) ? [] : endedEntries(runId, time, who, runs[runId]));
   // Messages already placed ahead of their run's log (see below).
   const placed = new Set<string>();
   // Runs whose log is already shown. A message delivered while the run was live names that same
@@ -275,19 +306,24 @@ export function orchestratorEntries(
           out.push(ownerEntry(r));
         }
         const run = linesToEntries(logs, true, undefined, true);
-        out.push(...run, ...endedEntries(m.run_id, lastTime(run, m.created_at), runs[m.run_id]));
+        out.push(...run, ...ended(m.run_id, lastTime(run, m.created_at)));
       }
     } else if (m.role === 'assistant' && m.kind === 'turn_error') {
       // The note is onett's, not the agent's, so it never counts as the last line of the run's log.
       if (m.run_id && hasLogs && !shown.has(m.run_id)) {
         shown.add(m.run_id);
-        const run = linesToEntries(logs, true);
-        out.push(...run, ...endedEntries(m.run_id, lastTime(run, m.created_at), runs[m.run_id]));
+        out.push(...linesToEntries(logs, true));
       }
-      out.push({
-        id: `m:${m.id}`, runId: m.run_id, kind: 'turn_error', text: m.text, time: m.created_at,
-        messageId: m.id, holdUntil: m.hold_until,
-      });
+      const outcome = m.run_id ? runs[m.run_id] : undefined;
+      // A run a person cancelled needs no note: the activity line says it was stopped.
+      const stoppedByPerson = outcome && (outcome.status === 'cancelled' || outcome.status === 'interrupted') && !m.hold_until;
+      const cause = stopCause(outcome?.status, outcome?.error, m.hold_until) ?? (stoppedByPerson ? undefined : 'failed');
+      if (cause) {
+        out.push({
+          id: `m:${m.id}`, runId: m.run_id, kind: 'turn_error', text: outcome?.error || m.text, time: m.created_at,
+          cause, agent: who.agent, harness: outcome?.harness, holdUntil: m.hold_until, messageId: m.id,
+        });
+      }
     } else if (m.role === 'assistant') {
       if (!hasLogs) {
         out.push({ id: `m:${m.id}`, runId: m.run_id, kind: 'text', text: m.text, time: m.created_at });
@@ -296,7 +332,7 @@ export function orchestratorEntries(
         // log on, so the reply's own message does.
         shown.add(m.run_id);
         const run = linesToEntries(logs, true);
-        out.push(...run, ...endedEntries(m.run_id, lastTime(run, m.created_at), runs[m.run_id]));
+        out.push(...run, ...ended(m.run_id, lastTime(run, m.created_at)));
       }
       // Otherwise the reply is already the last text line of the run's log shown above.
     } else if (m.kind !== 'internal') {
@@ -311,15 +347,16 @@ export function orchestratorEntries(
 }
 
 /** A task agent's conversation: its runs in order, with a divider where a retry started a new session. */
-export function taskEntries(conv: TaskConversation, logsByRun: Record<string, LogLine[]>): Entry[] {
+export function taskEntries(conv: TaskConversation, logsByRun: Record<string, LogLine[]>, agent = 'agent'): Entry[] {
   const out: Entry[] = [];
+  const who: Speaker = { agent, taskId: conv.task.id };
   conv.runs.forEach((run, i) => {
     const prev = conv.runs[i - 1];
     if (prev && run.session_id && run.session_id !== prev.session_id) {
       out.push({ id: `div:${run.id}`, kind: 'divider', text: 'New session', time: run.started_at });
     }
     const lines = linesToEntries(logsByRun[run.id] ?? [], false, conv.task.body);
-    out.push(...lines, ...endedEntries(run.id, lastTime(lines, run.started_at), run));
+    out.push(...lines, ...endedEntries(run.id, lastTime(lines, run.started_at), who, run));
   });
   out.push(...queuedEntries(conv.messages));
   return out;

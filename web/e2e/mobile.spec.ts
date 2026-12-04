@@ -372,6 +372,43 @@ for (const vp of VIEWPORTS) {
 
     // Touch devices have no hover, so the per-message copy button is always shown, 44px or more,
     // and inside the screen.
+    // A stopped turn's note: the sentence wraps, Try again sits under it, and nothing pushes the page wider.
+    test('chat turn-stopped note fits and its button is tappable', async ({ page }) => {
+      await mockBackend(page);
+      const at = '2026-01-01T00:00:00Z';
+      await page.route('**/api/v1/conversations/*', (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                conversation: conversations[0],
+                messages: [
+                  { id: 'mob-u', conversation_id: conversations[0].id, role: 'user', text: 'go', created_at: at },
+                  {
+                    id: 'mob-a', conversation_id: conversations[0].id, role: 'assistant', kind: 'turn_error',
+                    text: `I can't run: ${'x'.repeat(200)}`, created_at: at,
+                  },
+                ],
+              }),
+            })
+          : route.fallback(),
+      );
+      await page.goto(`/chat/${CONV_ID}`);
+      const note = page.locator('.tr-turn-error');
+      await note.waitFor();
+      await page.getByText('Details').click();
+      const vw = page.viewportSize()!.width;
+      const button = note.getByRole('button', { name: 'Try again' });
+      const box = await button.boundingBox();
+      expect(box!.height).toBeGreaterThanOrEqual(44);
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(vw);
+      const noteBox = await note.boundingBox();
+      expect(noteBox!.x + noteBox!.width).toBeLessThanOrEqual(vw);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
+    });
+
     test('chat message copy buttons are visible and tappable without hover', async ({ page }) => {
       await open(page, `/chat/${CONV_ID}`);
       const buttons = page.getByRole('button', { name: 'Copy message' });
