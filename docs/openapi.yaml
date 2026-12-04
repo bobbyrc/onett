@@ -4136,6 +4136,9 @@ components:
         summary:
           type: string
           description: Why the goal is done or blocked.
+        created_by_run:
+          type: string
+          description: The run that created this goal, when an agent created it through the CLI with the API token. Set from the `X-Onett-Run-ID` request header; ignored for a signed-in user.
         created_at:
           type: string
           format: date-time

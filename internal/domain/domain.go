@@ -572,9 +572,11 @@ type Goal struct {
 	// next blocks the goal. A turn with progress resets it.
 	StalledTurns int `json:"stalled_turns,omitempty"`
 	// Summary is why the goal is done or blocked.
-	Summary   string    `json:"summary,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Summary string `json:"summary,omitempty"`
+	// CreatedByRun is the run that created this goal, when an agent created it through the CLI.
+	CreatedByRun string    `json:"created_by_run,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // HarnessHold says new runs on a harness are held because it hit a subscription or provider
