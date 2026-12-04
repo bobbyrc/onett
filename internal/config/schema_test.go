@@ -48,7 +48,7 @@ func TestSchemaHelpIsOneParagraph(t *testing.T) {
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
 	assert.Equal(t, "float", daily.Type)
 	assert.NotContains(t, daily.Help, "\n")
-	assert.Contains(t, daily.Help, "Chat with the orchestrator is exempt")
+	assert.Contains(t, daily.Help, "orchestrator chat do not count")
 }
 
 func TestSchemaHasNoInternalFieldsAndValidTypes(t *testing.T) {
@@ -93,6 +93,41 @@ func TestSchemaHelpStartsWithYAMLKeyNotGoField(t *testing.T) {
 func TestSchemaHelpNamesKeyWithUnderscoresAsSpaces(t *testing.T) {
 	limits := schemaField(t, Schema().Fields, "limits")
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
-	assert.True(t, strings.HasPrefix(daily.Help, "Daily budget usd stops new task runs"), daily.Help)
+	assert.True(t, strings.HasPrefix(daily.Help, "Maximum agent spend per day"), daily.Help)
 	assert.NotContains(t, daily.Help, "DailyBudgetUSD")
+}
+
+func TestSchemaHelpUsesOwnerLanguage(t *testing.T) {
+	// These are Go field or helper names, not terms people need to configure onett.
+	implementationNames := []string{
+		"RunShimOn", "IsolateOn", "DailyBudgetUSD", "MaxLines", "MaxFiles", "CIGrace",
+		"RequireChecks", "PermissionMode", "CachedInputPerMTok",
+	}
+	var walk func(SchemaNode)
+	walk = func(n SchemaNode) {
+		assert.NotContains(t, strings.ToLower(n.Help), "read it with")
+		for _, name := range implementationNames {
+			assert.NotContains(t, n.Help, name, "help for %q: %s", n.Key, n.Help)
+		}
+		for _, field := range n.Fields {
+			walk(field)
+		}
+		if n.Item != nil {
+			walk(*n.Item)
+		}
+		for _, variant := range n.Variants {
+			walk(variant)
+		}
+	}
+	walk(Schema())
+
+	// Examples and identifiers that are useful in the file remain valid help.
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "internal/auth/**")
+	assert.Contains(t, schemaAt(t, "notify", "*", "options").Variants["exec"].Fields[0].Help, "ONETT_NOTIFY_TITLE")
+}
+
+func TestSchemaHelpShowsOnlyTheFirstCommentParagraph(t *testing.T) {
+	assert.NotContains(t, schemaAt(t, "limits", "run_shim").Help, "run-shim")
+	assert.NotContains(t, schemaAt(t, "harnesses", "*", "isolate").Help, "IsolateOn")
+	assert.NotContains(t, schemaAt(t, "policies", "*", "extra_rules").Help, "Implementation:")
 }

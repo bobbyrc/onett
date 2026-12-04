@@ -383,5 +383,8 @@ func fieldText(field *ast.Field) string {
 	if group == nil {
 		return ""
 	}
-	return strings.Join(strings.Fields(group.Text()), " ")
+	// A blank line separates owner-facing help from implementation notes. Only the first
+	// paragraph is shown in the config editor.
+	paragraphs := strings.Split(group.Text(), "\n\n")
+	return strings.Join(strings.Fields(paragraphs[0]), " ")
 }
