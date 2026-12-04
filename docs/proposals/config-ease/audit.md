@@ -53,10 +53,11 @@ end of each mocked walk.
 
 On both viewports the role walk changes Chief of Staff from Claude to the existing `codex`
 harness with `gpt-6.2-sol` and Medium effort. A separate walk creates `codex-chat` with App server
-enabled in Config, then picks it for the same role with `gpt-6.2-astra` and High effort. Both
-walks check the card immediately after **Save agent**, then reload Agents and reopen **Edit** to
-verify all three fields from the saved mock document. The mock does not start Codex or check
-that the model can run.
+enabled in Config, saves, then reloads Config and checks that **App server** is still ticked
+on the saved harness. It then picks that harness for the same role with `gpt-6.2-astra` and High
+effort. Both walks check the card immediately after **Save agent**, then reload Agents and
+reopen **Edit** to verify all three fields from the saved mock document. The mock does not
+start Codex or check that the model can run.
 
 The repository walk opens **Projects → Edit settings** on the existing onett project. It
 replaces **Repo** (`bobbyrc/onett`) with `example-org/onett-fork`, saves, and checks for
@@ -100,6 +101,7 @@ schedule. No firing is attempted.
 | Job | Desktop | Phone |
 |---|---|---|
 | Role saved and editor reopened after reload | [Existing harness](shots/j1-role-existing-reopened-desktop.png), [new app-server harness](shots/j1-role-saved-desktop.png) | [Existing harness](shots/j1-role-existing-reopened-phone.png), [new app-server harness](shots/j1-role-saved-phone.png) |
+| App server still enabled after reloading Config | [Saved Codex setting](shots/j1-app-server-reopened-desktop.png) | [Saved Codex setting](shots/j1-app-server-reopened-phone.png) |
 | Project add, edit, remove | [Picker](shots/j2-add-project-desktop.png), [added](shots/j2-project-added-desktop.png), [repository after reload](shots/j2-project-repository-saved-desktop.png), [other settings edited](shots/j2-project-edited-desktop.png), [removed](shots/j2-project-removed-desktop.png) | [Picker](shots/j2-add-project-phone.png), [added](shots/j2-project-added-phone.png), [repository after reload](shots/j2-project-repository-saved-phone.png), [other settings edited](shots/j2-project-edited-phone.png), [removed](shots/j2-project-removed-phone.png) |
 | Providers saved and test requested | [Setup](shots/j3-setup-telegram-desktop.png), [Telegram](shots/j3-telegram-tested-desktop.png), [Discord](shots/j3-discord-tested-desktop.png), [ntfy](shots/j3-ntfy-tested-desktop.png) | [Setup](shots/j3-setup-telegram-phone.png), [Telegram](shots/j3-telegram-tested-phone.png), [Discord](shots/j3-discord-tested-phone.png), [ntfy](shots/j3-ntfy-tested-phone.png) |
 | Limits, validation, address restart and policy | [Concurrency](shots/j4-save-saved-desktop.png), [timeout](shots/j4-timeout-saved-desktop.png), [budget](shots/j4-budget-saved-desktop.png), [rejected](shots/j4-save-error-desktop.png), [restart](shots/j4-restart-desktop.png), [gate before](shots/j4-policies-desktop.png), [gate saved](shots/j4-policy-saved-desktop.png) | [Concurrency](shots/j4-save-saved-phone.png), [timeout](shots/j4-timeout-saved-phone.png), [budget](shots/j4-budget-saved-phone.png), [rejected](shots/j4-save-error-phone.png), [restart](shots/j4-restart-phone.png), [gate before](shots/j4-policies-phone.png), [gate saved](shots/j4-policy-saved-phone.png) |

@@ -44,7 +44,12 @@ const AGENTS = [
   description: description as string, args: [], kinds: kinds as string[], uses: [],
 }));
 
-type Scene = { name: string; route: string; full?: boolean; steps?: (page: Page) => Promise<void> };
+type Scene = {
+  name: string;
+  route: string;
+  full?: boolean;
+  steps?: (page: Page, capture: (name: string) => Promise<void>) => Promise<void>;
+};
 
 async function install(page: Page) {
   let doc = structuredClone(DOC);
@@ -330,13 +335,18 @@ const SCENES: Scene[] = [
   { name: 'j1-role-existing-reopened', route: '/agents', steps: async (p) => {
     await saveAndReopenChiefOfStaff(p, 'codex', 'gpt-6.2-sol', 'medium');
   } },
-  { name: 'j1-role-saved', route: '/config?section=agents', steps: async (p) => {
+  { name: 'j1-role-saved', route: '/config?section=agents', steps: async (p, capture) => {
     await p.getByPlaceholder('harness name').fill('codex-chat');
     await click('Add harness')(p);
     const card = p.getByText('codex-chat', { exact: true }).locator('..').locator('..');
     await card.getByRole('combobox', { name: /^Type/ }).selectOption('codex');
-    await card.getByRole('checkbox', { name: /^App server/ }).check();
+    const appServer = card.getByRole('checkbox', { name: /^App server/ });
+    await appServer.check();
     await saveConfig(p);
+    await p.reload();
+    await expect(appServer).toBeChecked();
+    await appServer.scrollIntoViewIfNeeded();
+    await capture('j1-app-server-reopened');
     await p.goto('/agents');
     await saveAndReopenChiefOfStaff(p, 'codex-chat', 'gpt-6.2-astra', 'high');
   } },
@@ -553,17 +563,18 @@ for (const vp of VIEWPORTS) {
         await page.locator('main.main').waitFor();
         await page.waitForLoadState('networkidle');
         await page.waitForTimeout(300);
-        if (scene.steps) {
-          await scene.steps(page);
+        const capture = async (name: string, fullPage = false) => {
           await page.waitForLoadState('networkidle');
           await page.waitForTimeout(300);
-        }
-        await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
-        mkdirSync(OUT, { recursive: true });
-        const h = await page.evaluate(() => document.documentElement.scrollHeight);
-        const heads = await page.evaluate(() => [...document.querySelectorAll('main h1,main h2,main h3,main legend')].map((e) => e.textContent?.trim()).slice(0, 80).join(' | '));
-        writeFileSync(`${OUT}/${scene.name}-${vp.name}.txt`, `height=${h}\n${heads}\n`);
-        writeFileSync(`${OUT}/${scene.name}-${vp.name}.png`, await page.screenshot({ fullPage: !!scene.full }));
+          await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' });
+          mkdirSync(OUT, { recursive: true });
+          const h = await page.evaluate(() => document.documentElement.scrollHeight);
+          const heads = await page.evaluate(() => [...document.querySelectorAll('main h1,main h2,main h3,main legend')].map((e) => e.textContent?.trim()).slice(0, 80).join(' | '));
+          writeFileSync(`${OUT}/${name}-${vp.name}.txt`, `height=${h}\n${heads}\n`);
+          writeFileSync(`${OUT}/${name}-${vp.name}.png`, await page.screenshot({ fullPage }));
+        };
+        await scene.steps?.(page, capture);
+        await capture(scene.name, scene.full);
       });
     }
   });
