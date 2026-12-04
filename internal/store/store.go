@@ -87,6 +87,7 @@ type Store interface {
 	GetTask(ctx context.Context, id string) (domain.Task, error)
 	// FindTaskBySourceRef returns the newest task in project with that source_ref.
 	FindTaskBySourceRef(ctx context.Context, project, sourceRef string) (domain.Task, error)
+	FindIncidentTaskIDs(ctx context.Context, deployments []domain.Deployment) (map[string]string, error)
 	ListTasks(ctx context.Context, f TaskFilter) ([]domain.Task, error)
 	UpdateTask(ctx context.Context, id string, fn func(*domain.Task) error) (domain.Task, error)
 	// ClaimNextTask atomically moves the highest-priority, oldest queued task whose project is

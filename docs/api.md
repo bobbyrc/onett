@@ -139,7 +139,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /runs/{id}/cancel` | | 204 |
 | `GET /approvals` | `?status=pending` (default), `approved`, `rejected` or `all` | `[]Approval` |
 | `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` |
-| `GET /deployments` | `?project=&limit=` | `[]Deployment` |
+| `GET /deployments` | `?project=&limit=` | `[]Deployment`; failed and rolled-back deployments may include `incident_task_id`, resolved from the task's exact `deploy:<deployment id>` source reference in the same project |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
 | `GET /loops` | | `[]LoopView` |

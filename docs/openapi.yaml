@@ -1548,7 +1548,7 @@ paths:
       operationId: listDeployments
       tags: [deployments]
       summary: List deployments.
-      description: Newest first. The default limit is 200.
+      description: Newest first. The default limit is 200. Failed and rolled-back releases may include incident_task_id when a matching deploy:<deployment id> source reference exists in the same project.
       parameters:
         - name: project
           in: query
@@ -3832,6 +3832,10 @@ components:
           description: Immutable project identity that scopes this record.
         task_id:
           type: string
+          description: Task that was merged to produce the release.
+        incident_task_id:
+          type: string
+          description: Matching incident task for a failed or rolled-back release, looked up by exact deploy:<deployment id> source reference in the same project.
         ref:
           type: string
           description: Commit SHA.
