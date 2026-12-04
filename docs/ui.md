@@ -490,6 +490,16 @@ header sub line, linked to the goal (on a phone, the second row ends in "goal 鈥
 turn the daemon started names its source: "Goal check-in", "Heartbeat check" (the operations
 conversation), "Trigger fired", or "Automatic follow-up: tasks finished" for an ordinary chat.
 
+A chat on a Codex harness with `codex.app_server: true` looks the same, and was checked against codex-cli 0.172.0
+on a throwaway daemon. Its tool rows come in pairs (a command's start and its result share an id, so the row says
+"completed 路 2s 路 123.6k tokens"). The context ring moves during a turn, not only at its end, because the app-server
+reports each model request's prompt size. A message sent while a turn runs a long command reaches that turn
+at once (Codex's `turn/steer`), and the reply follows the new instruction. A model and effort picked in the
+composer apply to the next turn on the same process. A command the sandbox refuses ends the run as "Denied", exactly
+as for Claude: the row of the refused command closes as "declined (not run)", the process is stopped, and the next
+message resumes the same thread in a new process. An image attached to the message reaches Codex as an image, not just as a path
+in the prompt. Codex's own diagnostics (stderr) show in the transcript without colour codes.
+
 While a run is live a line shows "Working 路 3m 41s 路 output 2s ago" with a link to the run and a
 **Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has
 not been live for 5 seconds, the cached "working" state may be stale, so the line becomes a still Idle

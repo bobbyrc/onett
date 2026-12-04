@@ -195,6 +195,11 @@ human, or when it has used up `max_attempts`. Retry it with a note, or cancel it
   A Codex harness also accepts `codex.app_server: true` (default false) to drive `codex app-server`
   instead of one `codex exec` process per turn, for chat and for one-shot task runs. A run falls back to
   `codex exec` (and says why in its log) while `isolate` is on or the installed Codex is not a version onett has verified.
+  Checked end to end against codex-cli 0.172.0 (a chat that runs `onett status`; one process reused across messages,
+  and adopted again after the daemon restarts; a message steering a running command; model and effort changed between
+  turns; a sandbox refusal ending the run as a denial; image attachments; a one-shot task that finishes with usage and
+  context numbers). Codex retries a rate-limited (429) request silently for minutes, so a chat can look idle then;
+  the run's stall timeout still applies.
 - **Risk only goes up.** Final risk is the highest of the rules the diff matches, the agent's own
   rating and the reviewer's. An agent cannot lower it: a rating recorded for a pull request stays
   when a later run reports a lower one.

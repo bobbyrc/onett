@@ -188,6 +188,7 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse li
 				}
 			}
 		case runshim.MsgStderr:
+			m.Text = stripANSI(m.Text)
 			p.tailMu.Lock()
 			p.tail = append(p.tail, m.Text)
 			if len(p.tail) > procStderrTail {
