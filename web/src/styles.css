@@ -232,6 +232,14 @@ pre,
   vertical-align: bottom;
 }
 
+/* Why a task waits on its owner: one line on a desktop, two on a phone. */
+.task-why {
+  font-size: 0.875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -2251,6 +2259,13 @@ a.board-window:hover .board-name {
     flex: 1;
     min-width: 0;
     text-align: left;
+  }
+
+  .task-why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
   }
 
   .table td:first-child {
