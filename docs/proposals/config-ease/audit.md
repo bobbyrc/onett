@@ -1,0 +1,419 @@
+# Config ease audit (design only)
+
+Every setting in `onett.yaml` already has a typed editor on the Config page
+([config-ui-coverage.md](../../config-ui-coverage.md)), and secret values are set write-only on its
+Secrets tab. This audit asks a different question: can an owner do each common configuration job
+in the web UI **alone and easily**, on a desk and on a phone? "Easily" means they find the right
+place from where they already are, finish in a few steps, read plain words (no YAML keys or schema
+paths), see the change take effect, and get a clear message when something is wrong.
+
+Nothing here is product code. The result is five ranked changes, each with its final copy and
+acceptance criteria, and the doc changes that follow them.
+
+## How the walk was done
+
+- The real UI (`npm run build`) against the in-browser mock that `npm run shots` uses, signed in
+  as an owner, at desktop 1440x900 and phone 390x844, light scheme. No daemon, no live config.
+- The mock's own config fixture is a three-section stub, so the walk served the **real schema**
+  (`config.Schema()`, the built-in routing and every harness type's model and effort lists, dumped
+  from Go) and a document shaped like the dogfood `onett.yaml` (two projects, one with deploy,
+  observer, checks, env and a loop override; one policy with an extra rule; limits; one `claude`
+  harness; a `log` notifier).
+- The script is `walk/config-walk.spec.ts`; `walk/README.md` says how to run it again. Shots are
+  in `shots/`, named `<job>-<step>-<desktop|phone>.png`. A shot of a long page is the whole page.
+- One limit: the shared mock does not answer the Add project dialog's repository list, so that
+  dialog shows "not mocked". It was designed and shot already in
+  [add-project/](../add-project/README.md), and it is not re-audited here.
+
+## Per-job walkthrough
+
+"Steps" counts clicks, choices and typed values from the natural entry point to a saved change.
+
+| Job | Entry points an owner tries | Steps today | Needs a terminal, YAML or secrets.env | Must know or guess a key or path | Missing feedback | Phone problems |
+|---|---|---|---|---|---|---|
+| **1a. Switch a role to another existing harness, model, effort** | Agents → Edit on the role | 4 (Edit, Harness, Model/Effort, Save agent) | None | Harness list shows bare names (`claude`, `codex`) with no type or what each is | None that matters: the card shows harness · model after the save | Editor is fine; it opens at the top of the page, above the card you tapped |
+| **1b. Same, onto a new harness (Codex with app server)** | Agents → Edit (no way to create one there); then Config → Agents & routing → Harnesses | ~14 over two pages: Config, scroll past agents and routing, type a harness name, Add harness, scroll up to Type, pick `codex`, scroll to the Codex section, tick App server, Save; Agents, Edit, pick it, Model, Effort, Save agent | `codex login` and installing the CLI (unavoidable, the UI cannot log in for you); `onett doctor` is the only check that the CLI runs and its app-server version is verified | Invent a harness name; know that `codex` is the type; know "app server"; the built-in `codex` harness is **not listed** on Config, so changing it means guessing to add an entry named exactly `codex`; the Type list offers `fake`, a test-only harness | Nothing ties the two saves together; nothing says whether the Codex CLI was found until a run fails | Agents & routing group is 3,077px before the new card, which adds ~1,800px; the Type select and the Codex section are a screen apart |
+| **2a. Add a project** | Projects → Add project; Overview checklist step 1 | Covered by the Add project dialog (4 steps, checked before it saves) | `gh auth login` when signed out (the dialog shows it with Copy) | None | Good: Check rows and a Ready screen | Designed for phone already |
+| **2b. Edit a project (deploy, env, policy, supervision)** | Projects → Edit settings (opens Config at the card) | 3–4 per field, but finding the field means scrolling a **16,314px** page (two projects, desktop) | None | **Policy is free text** ("default: default"): the owner must know the policy names `default` and `supervised`; the Add project dialog's "Small changes merge on their own" choice is never offered again; deploy type shows raw `command`/`noop`; Path is offered although the docs say to leave it empty | Saving works and says "Saved and reloaded." | **21,159px** on a phone: every project is open, with ~25 sub-sections each, including all ten per-project loop overrides as empty sections |
+| **2c. Remove a project** | Projects → Remove | 2 (Remove, confirm) | None | None | Good | Fine |
+| **3. Notifications and channels with their tokens** | Overview checklist "Reach me" → Setup; Config → Channels & notifiers | Setup tab: 4 (pick app, paste token, user ID, Save & connect), then Send test | None | From Channels & notifiers there is no route to Setup; cards are "Notify 1"; "Add notify"; Min priority is free text | Good on Setup (Send test); a plain card has Send test too | Fine |
+| **4a. Limits (concurrency, timeouts, budget)** | Config → Limits & budget | 3 (field, value, Save) | None | Each label carries its YAML key (`limits.max_concurrent_runs`); help text leaks Go names ("see Harness.Billing", "read it with RunShimOn"); **Run shim's box is unticked while the setting is on** (the line under it says "Default: on") | A refused save lists `limits.max_concurrent_runs: must be at least 1`; the restart note names `server.addr` | The 11 group chips take the first screen |
+| **4b. Merge and approval policy** | Config → Policies; Projects (no entry) | 3+ per field | None | Built-in `default` and `supervised` are not listed unless written; Risk is free text (`high`); Gates are added by typing a name ("gate name", must be `low`/`medium`/`high`); help starts "MaxLines:", "RequireChecks:", "CIGrace:"; "doublestar globs" | Same as 4a | 2,642px for one policy |
+| **5. Secrets and which are missing** | Config → Secrets; Overview checklist "Secrets set" | 1 to see, 3 to set | Agent CLI logins (`claude`, `codex login`) and `gh auth login` live outside onett | "Used by" shows `projects.onett.observe[0].options.token_env`; a not-set row looks like any other row | Good: set applies at once | Fine |
+| **6. Users and access** | Users (owner only) | 4 to add (Add user, name, password, role, Create) | API tokens: `onett token` on the machine; no UI (on purpose, see Decisions) | Role list has no meaning attached; the 12-character minimum is not stated in the form | The server's refusal is shown | Fine |
+| **7a. Loops on/off and schedules** | Loops page (sees them, can only Run); Config → Loops | 4 (Config, Loops, field, Save) after leaving the Loops page | None | **Every unset "Enabled" box is unticked with "Default: on" under it**, so a running loop looks off; per-project overrides sit inside the project card | Loops page shows the new state after the save, but you have to go back to it | Config Loops is 4,175px on a phone |
+| **7b. Triggers** | Triggers page | 3–6 (designed in [triggers-ui/](../triggers-ui/README.md)) | None | None | Good | Good |
+
+Two things hold across every job: the Config page shows the YAML key next to every label, and its
+help text is the Go doc comment of the field, so about 20 of the 160 help paragraphs name Go
+fields or other YAML paths (`Read it with IsolateOn`, `MaxLines:`, `see Harness.Billing`).
+
+## Ranked changes
+
+Ranked by how many owners hit the problem and how badly it stops them. 1 and 2 matter most: 1 is
+the motivating job and today cannot be done without guessing; 2 touches every job.
+
+### 1. Create a harness from the agent editor
+
+**Problem.** Switching a role to Codex with app server needs a harness that does not exist yet.
+The agent editor only lists harness names ([j1-agent-edit-desktop](shots/j1-agent-edit-desktop.png)),
+so the owner has to leave for Config, invent a name, know the type value `codex`, and find the App
+server box a screen away from the Type select
+([j1-config-agents-desktop](shots/j1-config-agents-desktop.png),
+[j1-add-harness-desktop](shots/j1-add-harness-desktop.png)). The built-in `codex` harness is not
+listed there at all. `docs/getting-started.md` sends people to `onett.yaml` for this.
+
+![The agent editor's harness list: bare names, no way to add one](shots/j1-agent-edit-desktop.png)
+
+**Flow.**
+
+1. Agents → **Edit** on a role. The **Harness** list labels each option with its type:
+   `claude — Claude Code`, `codex — Codex`, `codex-app-server — Codex, app server`. The last option
+   is **New harness…**.
+2. Choosing **New harness…** opens a panel inside the editor, under the Harness row.
+3. The owner picks what it runs on, ticks the options for that type, and keeps or edits the
+   suggested name. Model, Effort and Permission mode switch to that type's lists at once.
+4. **Save agent** saves the new harness and the agent in one change (one `PATCH
+   /config/document` with both entries), so there is never a harness without its agent or an
+   agent pointing at a harness that was not saved.
+5. The card shows the new harness. If onett cannot find the program, the card says so.
+
+**Final copy.**
+
+- Harness option labels: `<name> — Claude Code`, `<name> — Codex`, `<name> — Codex, app server`,
+  `<name> — Antigravity`, `<name> — your command`. Last option: `New harness…`.
+- Panel heading: **New harness**. Lead line: "A harness is the agent program that runs this role.
+  It is saved with this agent, and other agents can pick it afterwards."
+- **Runs on** (choice): "Claude Code", "Codex", "Antigravity", "A command you write". (Never the
+  test-only `fake` type.)
+- Codex only: ☐ **Keep one Codex process per chat (app server)** — "Lets a chat take follow-up
+  messages during a turn and shows how much context is used. If this Codex version is not
+  verified, onett runs one process per turn instead and says so in the run log."
+- Claude Code, Codex, Antigravity: ☐ **Full access** — "Runs the agent with no sandbox and no
+  approval prompts. onett's agents work in throwaway copies, but they can still reach this machine
+  and its network."
+- A command you write: **Command** — "The program and its arguments, for example
+  ./my-agent.sh --json."
+- **Name** — prefilled `codex-app-server`, `codex-full-access`, `claude-full-access`, or the type
+  with `-2`, `-3` until free. Hint: "How the harness is listed. Lower-case letters, digits and
+  dashes."
+- Name taken: "A harness named codex-app-server already exists. Pick it from the Harness list, or
+  choose another name."
+- Name invalid: "Use lower-case letters, digits and dashes only."
+- Panel button: **Cancel new harness** (the Harness list goes back to what it was).
+- Saved: "Saved. Chief of Staff now runs on codex-app-server (Codex, app server), model
+  gpt-6.2-sol, effort medium."
+- Card warning when `harness_cli_found` is false: "onett cannot find the codex program on this
+  machine. Install Codex, run codex login as the user that runs onett, then check again." with a
+  **Check again** button (refetches `/agents`).
+- A refused save shows the server's problems under the form, each next to its field.
+
+**Touches.** `web/src/components/AgentEditor.tsx`, a new
+`web/src/components/HarnessQuickCreate.tsx`, the agent form's save helper (the function that builds
+`changes`), `web/src/components/AgentCard.tsx` (warning), `docs/ui.md`.
+**Kind.** Behaviour, JS only. **API change.** None: `PATCH /config/document` already takes a list
+of changes, and `/agents` already reports `harness_cli_found`.
+
+**Acceptance criteria (desktop and phone).**
+
+- [ ] The Harness list labels every option with its type; the last option is "New harness…".
+- [ ] Choosing it shows the panel; picking Codex shows the app server and Full access boxes and
+      switches Model's suggestions to Codex models (`gpt-6.2-sol`) and Effort to Codex efforts.
+- [ ] The name is prefilled and unique; a taken or invalid name shows the copy above and blocks
+      Save agent.
+- [ ] One click on Save agent writes the harness entry and the agent in a single request; the YAML
+      tab then shows both.
+- [ ] Cancel new harness restores the previous harness and leaves the file unchanged.
+- [ ] The test-only `fake` type is never offered.
+- [ ] With `harness_cli_found: false` the card shows the warning and Check again.
+- [ ] Viewers and operators see no Edit and no panel (owner only, as today).
+- [ ] At 390px the panel fits with no sideways scroll and Save agent is reachable below it.
+
+### 2. Plain words: hide YAML keys, rewrite help, name fields in messages
+
+**Problem.** Every field shows its YAML key beside its label
+([j4-limits-desktop](shots/j4-limits-desktop.png)). Help text is the Go doc comment and leaks Go
+names: "Read it with IsolateOn", "read it with RunShimOn", "see Harness.Billing", "MaxLines:",
+"RequireChecks:", "Effort is the reasoning effort and PermissionMode…". A refused save says
+`limits.max_concurrent_runs: must be at least 1`
+([j4-save-error-phone](shots/j4-save-error-phone.png)); the restart note says "server.addr"
+([j4-save-saved-desktop](shots/j4-save-saved-desktop.png)); Secrets' "Used by" column says
+`projects.onett.observe[0].options.token_env` ([j5-secrets-desktop](shots/j5-secrets-desktop.png)).
+
+![Limits: YAML keys beside labels, and help that names Go fields](shots/j4-limits-desktop.png)
+
+**Flow.**
+
+- The label row shows the plain label only. An owner who wants the keys turns on **Show YAML
+  keys** in the Config header (Visual tab); the choice is remembered in the browser.
+- Help is the **first paragraph** of the doc comment. Developer notes (Go names, "read it with")
+  move to a later paragraph of the same comment, which the schema does not send. The ~25 leaking
+  comments are rewritten, and a Go test fails when help names a Go field or says "read it with".
+- Wherever the UI names a setting to a person (problem list, restart note, Secrets' Used by), it
+  says **Group › Entry › Field** in the page's own labels, as a link that opens that field.
+
+**Final copy.**
+
+- Header switch: **Show YAML keys**. (Off by default.)
+- Problem banner: "Not saved. Fix the fields marked below:" then one line per problem, for example
+  "Limits & budget › Max concurrent runs: must be at least 1." Each line opens its field.
+- Restart note: "Restart onett to apply: Server › Address." with **Restart now** and **Dismiss** (as
+  today).
+- Secrets, Used by: "Projects › onett › Sentry observer", "Channels › Telegram". Not set and used:
+  the Status cell reads **Not set** in the stop colour, with "Used by … — it will not work until
+  this is set." under the name. Not set and unused: "Not set" in muted text.
+- Rewritten help (examples; the rest follow the same rule):
+  - Run shim: "Keeps each agent running behind a small helper process, so a restart of onett does
+    not end it; onett picks the run up again when it comes back."
+  - Isolate: "Runs the agent without your personal setup for that program (Claude Code's
+    connectors, plugins and hooks; Codex's config.toml). Sign-in still works. Turn on when a
+    connector that comes and goes keeps breaking runs."
+  - Daily budget (USD): "Stops starting new runs once today's agent cost reaches this amount. 0
+    means no limit. Only pay-per-token harnesses count; chat with the chief of staff does not."
+  - Billing: "How this harness is paid for. Detect automatically unless runs are counted wrong."
+  - Max lines (policy): "A change with more added and deleted lines than this is at least medium
+    risk."
+  - Require checks: "For repositories that always run CI: a pull request with no checks waits,
+    then blocks after 30 minutes, instead of counting as having no CI."
+  - CI grace: "How long a new pull request with no checks yet counts as waiting for CI, so a fast
+    review cannot merge before CI starts."
+  - Effort (agent): "How hard the model thinks, in the harness's own words."
+  - Paths (policy rule): "File patterns that match the change, for example deploy/** or *.sql."
+
+**Touches.** `web/src/components/config/ConfigFieldInput.tsx` and `ConfigSection.tsx` (label row),
+`web/src/pages/Config.tsx` (switch), the problem list in `ConfigEditor.tsx`, `RestartNow.tsx`,
+`SecretsPanel.tsx`, a new `web/src/lib/describePath.ts` (path → "Group › Entry › Field", with
+tests); `internal/config/config.go`, `options.go`, `channels.go` (comments),
+`internal/config/schema.go` (first paragraph only) and a new test in `internal/config`;
+regenerated `docs/config-ui-coverage.md` if it changes; `docs/ui.md`.
+**Kind.** Copy plus JS and Go logic (help extraction, path naming). **API change.** None: `help`
+keeps its shape, only its text changes.
+
+**Acceptance criteria (desktop and phone).**
+
+- [ ] With Show YAML keys off (the default), no field label on the Visual tab shows a dotted path.
+      Turning it on shows them again and survives a reload.
+- [ ] No help paragraph in `GET /config/document` contains a Go field name of the config structs or
+      "read it with"; the new Go test enforces it.
+- [ ] A 422 save lists each problem as "Group › Entry › Field: message" and each line opens that
+      field.
+- [ ] The restart note names settings by label, not by path.
+- [ ] Secrets' Used by uses the same names; a used, not-set secret is marked in words and colour.
+- [ ] The YAML tab is unchanged.
+
+### 3. Fixed choices as dropdowns, built-ins listed, switches that tell the truth
+
+**Problem.** Many settings with a fixed set of values are free text, so the owner has to know the
+value: a project's Policy ([j2-project-config-top-desktop](shots/j2-project-config-top-desktop.png)),
+a rule's Risk and a policy's Gates ([j4-policies-desktop](shots/j4-policies-desktop.png)), routing's
+task kind and agent, a harness's Billing, a notifier's Min priority, Prod watch's Min level. The
+Type list shows raw ids and offers the test-only `fake`. Built-in policies (`default`,
+`supervised`) and harnesses (`claude`, `codex`) are invisible unless the file writes them. Worst:
+an unset switch whose default is on is drawn **unticked**, with "Default: on" under it, so every
+loop on the Config page looks off while the Loops page says it runs
+([j7-config-loops-phone](shots/j7-config-loops-phone.png)). Small bug: "OnReset to default (false)"
+has no space ([j1-config-agents-desktop](shots/j1-config-agents-desktop.png)).
+
+![Loops in Config: running loops drawn as unticked boxes](shots/j7-config-loops-phone.png)
+
+**Flow and final copy.**
+
+- **Switches.** An unset switch shows its effective value: ticked with "On (default)" when the
+  default is on, unticked with "Off (default)" when off. Changing it writes the value and shows
+  "Reset to default (on)" after a space. Tick and words always agree.
+- **Project › Who merges** (replaces the Policy text box): the Add project dialog's two choices,
+  then any other policy in the file by name.
+  - "Small changes merge on their own — Low-risk changes merge after review and CI; the rest wait
+    for you." (`supervised`)
+  - "Everything merges on its own — Any change merges once the reviewing agent approves and CI
+    passes." (`default`, and what an unset project uses: shown as selected with "(default)")
+  - "<name> — a policy from your config"
+- **Policy rule › Risk**: Low, Medium, High.
+- **Policy › Gates**: the add row is a select of "Low risk", "Medium risk", "High risk" (already
+  added ones are left out) with **Add gate**; no typed name.
+- **Routing**: the add row is two selects, **Task kind** (Feature, Bug fix, Chore, Improvement,
+  Incident, Issue, Question, Review; kinds already routed are left out) and **Agent** (enabled
+  agents by title). Each row's value is the same Agent select.
+- **Harness › Billing**: "Detect automatically (default)", "Pay per token", "Flat-rate
+  subscription".
+- **Notifier › Min priority** and **Prod watch › Min level**: their allowed values, in words.
+- **Type** (harness, deploy, observer, notifier, channel): words first — "Claude Code", "Codex",
+  "Antigravity", "A command you write"; "Run a command", "No deploy"; "Sentry", "A command you
+  write"; "Telegram", "Discord", "ntfy", "Log", "A command you write". `fake` is left out unless the
+  file already uses it.
+- **Built-ins** (Harnesses, Policies), the same note Agents has: "Built in, so not listed here:
+  claude (Claude Code), codex (Codex). Add an entry with the same name to change one." and "Built
+  in, so not listed here: default (Everything merges on its own), supervised (Small changes merge
+  on their own). Add an entry with the same name to change one."
+
+**Touches.** `internal/config/config.go` (enum tags on billing, risk, min priority, min level),
+`internal/config/schema.go` (a new optional `key_enum` on map nodes, for gates and routing kinds),
+`docs/api.md` and `docs/openapi.yaml` (schema node field), `web/src/types.ts`,
+`web/src/components/config/ConfigFieldInput.tsx` (switch, selects), `ConfigSection.tsx` (map add
+rows, built-in notes), a new `web/src/lib/choiceLabels.ts` (value → words, with tests),
+`docs/ui.md`.
+**Kind.** Behaviour, Go and JS. **API change.** Yes, additive: a `key_enum` list on schema map
+nodes, and more `enum` values on existing string nodes. Policy names and agent names come from the
+document and `/agents`, so they need no API change.
+
+**Acceptance criteria (desktop and phone).**
+
+- [ ] On Config → Loops with no loop settings in the file, every Enabled switch is ticked and reads
+      "On (default)"; unticking one adds `enabled: false` and shows "Reset to default (on)".
+- [ ] No switch anywhere reads "OnReset…".
+- [ ] A project's Who merges shows the two choices in words, with the unset project's choice marked
+      "(default)"; choosing one writes `policy: supervised` or `policy: default`.
+- [ ] Risk, Billing, Min priority, Min level and every Type are dropdowns in words; a value the
+      file holds that is not in the list still shows, as itself.
+- [ ] Gates and Routing cannot be added with a typed key; their selects list only unused keys.
+- [ ] `fake` is never offered for a new harness.
+- [ ] Harnesses and Policies name their built-ins when the file does not write them.
+
+### 4. Project settings that fit on a phone
+
+**Problem.** Projects is the Config page's first group, and it opens every project with every
+sub-section: 16,314px on a desktop and 21,159px on a phone for two projects
+([j2-project-config-phone](shots/j2-project-config-phone.png)). Each project carries ten empty
+per-project loop sections. Instructions, often several paragraphs, is a one-line box. On a phone
+the eleven group chips fill the first screen ([nav-config-phone](shots/nav-config-phone.png)).
+
+![Config on a phone: the group chips fill the first screen](shots/nav-config-phone.png)
+
+**Flow.**
+
+- Each project is a closed row with a summary; **Edit** opens it. A link with `entry=<name>`
+  (Projects' Edit settings) opens that project already open, as today.
+- Inside, the sub-sections are in this order, each closable, only **Basics** open: Basics, Before
+  every task, Environment for agents, Deploy, Watch production, Issues, Agents and routing for this
+  project, Loop overrides, Advanced. A closed section says what it holds.
+- Loop overrides lists only the loops this project sets, with a select to add one.
+- On a phone the group chips become one select.
+
+**Final copy.**
+
+- Project row summary: "<repo> · <branch> · <Who merges words> · <deployer words or "no deploy"> ·
+  <n> checks", for example "bobbyrc/onett · main · Everything merges on its own · Run a command · 1
+  check". Button: **Edit** / **Close**.
+- Section titles and closed summaries: "Basics", "Before every task · 1 setup, 1 check",
+  "Environment for agents · 2 variables", "Deploy · Run a command, health check", "Watch production
+  · Sentry", "Issues", "Agents and routing for this project · none", "Loop overrides · Issue
+  intake", "Advanced".
+- Basics: Repository, Branch, Who merges (change 3), **Instructions for agents** as a 4-row text
+  area — "Added to every agent's instructions for this project."
+- Advanced › Path: "Leave empty. onett keeps its own copy in its data directory; set this only to
+  reuse a copy you already have."
+- Loop overrides empty: "This project uses the global loop settings. Change them under Loops." Add
+  control: **Override a loop for this project** (select of loops not yet overridden).
+- Phone group select label: **Settings group**.
+
+**Touches.** `web/src/components/config/ConfigSection.tsx` (map entry rendering for projects), a
+new `web/src/components/config/ProjectEntry.tsx` and `web/src/lib/projectSummary.ts` (with tests),
+`web/src/lib/configGroups.ts` (sub-section order and titles), `web/src/pages/Config.tsx` (phone
+select), the Config CSS, `docs/ui.md`.
+**Kind.** Visual and JS. **API change.** None.
+
+**Acceptance criteria.**
+
+- [ ] With the walk's two-project document, Config → Projects is at most two phone screens
+      (≤1,700px at 390px) and one desktop screen before any project is opened.
+- [ ] Opening the dogfood-shaped project with only Basics open is at most three phone screens.
+- [ ] `/config?section=projects&entry=onett` opens that project and scrolls to it.
+- [ ] Each closed section's summary matches the file (counts and words).
+- [ ] Loop overrides shows only set loops; adding one writes `projects.<name>.loops.<id>`.
+- [ ] A section with a problem from a refused save opens itself and marks the problem.
+- [ ] At 390px the group select replaces the chips and nothing scrolls sideways.
+
+### 5. Change it where you see it: Loops, Channels, Users
+
+**Problem.** The Loops page shows each loop's state and schedule but only offers **Run**; turning a
+loop off or changing how often it runs means leaving for Config → Loops
+([j7-loops-desktop](shots/j7-loops-desktop.png)). Channels & notifiers has no route to the Setup
+tab, and its cards are "Notify 1" with "Add notify" ([j3-channels-desktop](shots/j3-channels-desktop.png)).
+The Add user form lists roles without saying what they allow ([j6-add-user-phone](shots/j6-add-user-phone.png)).
+
+![Loops: state and schedule are shown, but only Run is offered](shots/j7-loops-desktop.png)
+
+**Flow and final copy.**
+
+- **Loops page (owners only).** Each row gets a switch and an editable schedule.
+  - Switch label (screen readers): "Issue Intake for onett: on". Visible: the switch beside the
+    status word.
+  - Schedule: the "every 5m" text becomes a button; it opens a small form: **Run every** —
+    "For example 30s, 5m or 1h." with **Save** and **Cancel**.
+  - A row that runs for all projects changes the global setting; a project's own row changes that
+    project's override.
+  - After a save, the line above the table: "Turned off Issue Intake for onett." / "Issue Intake for
+    all projects now runs every 10m."
+  - A refused save: the server's message on that line, in the stop colour; nothing changes.
+  - Operators and viewers see the page as today.
+- **Channels & notifiers group**, first line: "Setting up Telegram, Discord or ntfy? The Setup tab
+  does it step by step, token included." with the link **Open Setup**. Card titles by type:
+  "Telegram channel", "ntfy notifier", "Log notifier". Buttons: **Add channel**, **Add notifier**.
+- **Users › Add user**: Role options "Viewer — reads everything, changes nothing", "Operator —
+  also approves merges, retries and cancels tasks, chats", "Owner — also changes settings, users
+  and triggers". Password hint: "At least 12 characters."
+
+**Touches.** `web/src/pages/Loops.tsx`, a new `web/src/components/LoopControls.tsx`, a new
+`web/src/lib/loopConfig.ts` (which config path a row writes, with tests); a new
+`web/src/components/config/GroupIntro.tsx` rendered by `Config.tsx`, the notifier and channel card
+titles in `ConfigSection.tsx`; `web/src/pages/Users.tsx`; `docs/ui.md`.
+**Kind.** Behaviour, JS only. **API change.** None: the Loops page writes through `PATCH
+/config/document` with the owner session, like the rest of Config.
+
+**Acceptance criteria (desktop and phone).**
+
+- [ ] An owner can turn a loop off and on, and change its schedule, from the Loops page; the row
+      and the status line update without a reload.
+- [ ] A global row writes `loops.<id>`; a project row writes `projects.<name>.loops.<id>`.
+- [ ] An operator or viewer sees no switch and no schedule button.
+- [ ] A bad duration ("5 minutes") shows the server's message and changes nothing.
+- [ ] Channels & notifiers starts with the Setup line and link; cards are titled by type.
+- [ ] The Add user role options and password hint read as above.
+- [ ] At 390px the loop sheets keep the switch and schedule button visible without sideways scroll.
+
+## What can run in parallel
+
+| Change | Main files | Can run with | Must wait for |
+|---|---|---|---|
+| 1 Harness from the agent editor | `AgentEditor.tsx`, new `HarnessQuickCreate.tsx`, `AgentCard.tsx` | 2, 5 | — |
+| 2 Plain words | `ConfigFieldInput.tsx`, `ConfigSection.tsx`, `Config.tsx`, `SecretsPanel.tsx`, `RestartNow.tsx`, `internal/config/config.go`, `schema.go` | 1, 5 (except the Channels intro) | — |
+| 3 Choices and switches | `ConfigFieldInput.tsx`, `ConfigSection.tsx`, `internal/config/config.go`, `schema.go`, API docs | 1, 5 | 2 (same field and Go files) |
+| 4 Projects that fit | `ConfigSection.tsx`, `Config.tsx`, `configGroups.ts`, new `ProjectEntry.tsx` | 1, 5 | 2 and 3 (same files; Who merges comes from 3) |
+| 5 Change it where you see it | `Loops.tsx`, `Users.tsx`, new `LoopControls.tsx`, `GroupIntro.tsx` | 1, 2, 3 | 4 for the one `Config.tsx` line that renders `GroupIntro` |
+
+So: start 1, 2 and 5 together; then 3; then 4. Each change edits `docs/ui.md` in its own section.
+
+## Doc changes so the UI path comes first
+
+1. `docs/getting-started.md`, **Running roles on Codex**: after change 1, lead with "Agents → Edit
+   on the role → Harness → New harness… → Codex, tick Keep one Codex process per chat, Save agent".
+   Keep installing Codex and `codex login` first (they are outside onett), and keep the YAML as
+   "In the file". Until change 1 ships, say the built-in `codex` harness can already be picked on
+   the Agents page; only app server needs a harness entry.
+2. `docs/getting-started.md`, step 12: lead with the Secrets tab; the `secrets.env` shell commands
+   go under "By hand".
+3. `docs/getting-started.md`, step 13: a project paused in the file can be resumed from Config →
+   Projects (untick Paused, Save), not only by editing the file.
+4. `docs/channels.md`: order the sections Setup tab → Secrets tab → "By hand" (the `secrets.env`
+   commands and the YAML); today the shell block comes before the Secrets tab.
+5. `docs/ui.md`: each change updates the Config, Agents, Loops and Users sections as it lands.
+
+## Decisions made here
+
+- **API tokens stay off the UI.** The owner token is read with `onett token` on the machine. Showing
+  or rotating it in a browser would widen what a stolen session can take
+  ([token-boundary.md](../token-boundary.md)). Users and roles are already fully in the UI.
+- **Agent CLI sign-in stays in the terminal.** `claude` and `codex login` run as the user that runs
+  onett; the UI says so (change 1's card warning) rather than trying to do it.
+- **Built-in entries stay out of the file.** The UI lists them in a note and writes an entry only
+  when the owner changes one, the same rule Agents already follows.
+- **YAML keys are hidden, not removed.** Owners who write config as code turn on Show YAML keys.
+
+## Open questions for the owner
+
+1. Change 1's harness names: is `codex-app-server` the right suggested name, or should a new
+   harness for an existing type replace the built-in (`codex`) instead of adding a second one?
+2. Change 3 adds `key_enum` to the schema (an additive API change). Acceptable, or keep the gate
+   and task-kind lists in the frontend?
+3. Change 5 lets the Loops page write `onett.yaml`. Should the Loops page say "Saved to onett.yaml"
+   after each change, so it is clear this is a config edit and not a pause?
