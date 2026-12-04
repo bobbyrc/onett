@@ -1706,7 +1706,9 @@ paths:
       operationId: listConversations
       tags: [conversations]
       summary: List chat conversations.
-      description: Returns up to 200 conversations, newest first.
+      description: >-
+        Returns up to 200 conversations, newest first. Each carries `last_turn` and `queued`, so a
+        list can show which ones need the owner without opening them.
       responses:
         '200':
           description: Conversations.
@@ -1715,7 +1717,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Conversation'
+                  $ref: '#/components/schemas/ConversationListItem'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -3908,6 +3910,30 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/SettingsChoice'
+    ConversationListItem:
+      description: A conversation as `GET /conversations` lists it.
+      allOf:
+        - $ref: '#/components/schemas/Conversation'
+        - type: object
+          required: [queued]
+          properties:
+            last_turn:
+              type: object
+              description: >-
+                The run of the conversation's newest message that has one. Absent when no turn has
+                run.
+              required: [run_id, status, rate_limited]
+              properties:
+                run_id:
+                  type: string
+                status:
+                  $ref: '#/components/schemas/RunStatus'
+                rate_limited:
+                  type: boolean
+                  description: True when the run's error starts `rate limited:`.
+            queued:
+              type: integer
+              description: Owner messages held until the agent's current run finishes.
     Conversation:
       type: object
       description: One chat thread with the orchestrator agent.
@@ -3939,6 +3965,9 @@ components:
           description: "`agent`, `orchestrator` or `owner:<username>`."
         closed_reason:
           type: string
+        goal_id:
+          type: string
+          description: The goal this conversation runs, when it is a goal's conversation.
         kind:
           type: string
           description: >-

@@ -34,6 +34,14 @@ type GoalFilter struct {
 	Limit    int                 // 0 = 200
 }
 
+// ConversationSummary is what the conversation list shows beyond the conversation itself.
+type ConversationSummary struct {
+	// LastRun is the run of the newest message that has one; nil when none does or the run is gone.
+	LastRun *domain.Run
+	// Queued is the number of owner messages held until the agent's current run finishes.
+	Queued int
+}
+
 type RunFilter struct {
 	TaskID   string
 	Project  string
@@ -133,6 +141,10 @@ type Store interface {
 	AppendChatMessage(ctx context.Context, m domain.ChatMessage) (domain.ChatMessage, error)
 	// ListChatMessages returns a conversation's messages in ascending order.
 	ListChatMessages(ctx context.Context, conversationID string) ([]domain.ChatMessage, error)
+	// ConversationSummaries returns, for each conversation in ids that has one, the run of its
+	// newest message that carries a run and its count of queued owner messages. It is a fixed
+	// number of queries however many ids it is given. A conversation with neither is absent.
+	ConversationSummaries(ctx context.Context, ids []string) (map[string]ConversationSummary, error)
 	// CreateAttachment records a stored file. a.ID, ConversationID, Path and CreatedAt are set by
 	// the caller; a message references it by ID through AppendChatMessage.
 	CreateAttachment(ctx context.Context, a domain.Attachment) (domain.Attachment, error)
