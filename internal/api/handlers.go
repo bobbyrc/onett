@@ -573,6 +573,11 @@ func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
 
 // --- deployments, signals, friction ---
 
+type deploymentListItem struct {
+	domain.Deployment
+	IncidentTaskID string `json:"incident_task_id,omitempty"`
+}
+
 func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, err := queryLimit(q, defaultLimit)
@@ -580,10 +585,29 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	out, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
+	deployments, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	failed := make([]domain.Deployment, 0, len(deployments))
+	for _, d := range deployments {
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			failed = append(failed, d)
+		}
+	}
+	incidents, err := s.opts.Store.FindIncidentTaskIDs(r.Context(), failed)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := make([]deploymentListItem, 0, len(deployments))
+	for _, d := range deployments {
+		item := deploymentListItem{Deployment: d}
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			item.IncidentTaskID = incidents[d.Project+"\x00deploy:"+d.ID]
+		}
+		out = append(out, item)
 	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }

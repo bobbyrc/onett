@@ -239,6 +239,7 @@ export const deployments: Deployment[] = (['healthy', 'failed', 'verifying', 'ro
   id: id(60 + n),
   project: 'onett',
   task_id: tasks[n].id,
+  incident_task_id: state === 'failed' || state === 'rolled_back' ? tasks[5].id : undefined,
   ref: SHA,
   provider_id: `provider-${'long-'.repeat(10)}${n}`,
   url: `https://staging.example.com/${'very-long-path/'.repeat(6)}`,
