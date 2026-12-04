@@ -1093,6 +1093,22 @@ func (s *server) flushConversation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+// retryConversation starts a new orchestrator turn from the last turn's owner messages. Retrying
+// a stopped turn is a person's decision, so the agent token is refused.
+func (s *server) retryConversation(w http.ResponseWriter, r *http.Request) {
+	if s.refuseTaskConversation(w, r) {
+		return
+	}
+	if refused(w, r, auth.WriteConversation) {
+		return
+	}
+	if err := s.opts.Controller.RetryChat(r.Context(), chi.URLParam(r, "id")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
 // editMessage and cancelMessage are for a person only: the messages are the owner's words.
 func (s *server) editMessage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := userPrincipal(w, r); !ok {

@@ -374,8 +374,10 @@ export interface ChatMessage {
   queued?: boolean;
   /** Files sent with the message; one that retention deleted is left out. */
   attachments?: Attachment[];
-  /** "internal" marks onett's own prompt to the orchestrator; the UI hides it. */
+  /** "internal" marks onett's own prompt to the orchestrator; the UI hides it. "turn_error" marks a reply onett wrote because a turn did not finish. */
   kind?: string;
+  /** On a turn_error caused by a rate limit: when the harness's hold lifts (RFC 3339). */
+  hold_until?: string;
   /** "orchestrator" on a message the API token sent to a task agent; absent on the owner's own. */
   author?: string;
 }

@@ -479,6 +479,10 @@ enabled: a message sent mid-run reaches a Claude agent at once (the orchestrator
 whose harness takes input), and is queued only for a harness that cannot take input. Queued messages show at the end in a dashed box, "Queued · sends when the agent
 finishes this run", with edit and cancel (no longer possible once delivered). When messages are
 queued and no run is live, for example after a failed run, **Send now** starts the follow-up.
+A reply onett wrote because a turn did not finish (`kind` `turn_error`) is drawn as a quiet note headed
+"Turn stopped", not as agent prose. When it is the newest message and no run is live, a signed-in
+operator sees **Try again** under it, which calls `POST /conversations/{id}/retry`. If a rate limit
+caused it (`hold_until`), the button stays disabled until the hold lifts and the note says when.
 
 A task agent's view adds a muted 13px line above the box, with no fill or border, "You're talking
 directly to this task's agent. For anything beyond this task, ask the orchestrator." (the last words

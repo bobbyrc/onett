@@ -92,6 +92,7 @@ func (s *server) apiRoutes(r chi.Router) {
 	s.read(r, "/conversations/{id}", s.getConversation)
 	s.operate(r, http.MethodPost, "/conversations/{id}/messages", s.sendMessage)
 	s.operate(r, http.MethodPost, "/conversations/{id}/flush", s.flushConversation)
+	s.operate(r, http.MethodPost, "/conversations/{id}/retry", s.retryConversation)
 	s.read(r, "/conversations/{id}/settings", s.getConversationSettings)
 	s.read(r, "/new-conversation/settings", s.newConversationSettings)
 	s.operate(r, http.MethodPut, "/conversations/{id}/settings", s.putConversationSettings)

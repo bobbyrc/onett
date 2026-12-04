@@ -83,9 +83,11 @@ type appSession struct {
 	turn         turnAcc
 	items        map[string]*itemState
 	userAgent    string
-	// limits is the params of the latest account/rateLimits/updated, kept for the rate-limit
-	// handling that comes after the client core.
-	limits json.RawMessage
+	// limits is the rate-limit state the account/rateLimits/updated notifications add up to.
+	limits rateSnapshot
+	// lastErr is the latest `error` notification the server will not retry, for a turn whose
+	// turn/completed carries no error of its own.
+	lastErr *turnError
 }
 
 func newAppSession(cfg harness.Config, spec harness.Spec) *appSession {
@@ -235,7 +237,7 @@ func (s *appSession) respond(line string, replay bool) ([]harness.Event, []byte)
 	}
 	switch {
 	case m.Method != "" && len(m.ID) > 0:
-		return s.onServerRequest(m, line)
+		return s.onServerRequest(m, replay)
 	case m.Method != "":
 		return s.onNotification(m, line), nil
 	}
@@ -397,6 +399,7 @@ func (s *appSession) onNotification(m rpcMsg, line string) []harness.Event {
 			s.turnID = n.Turn.ID
 			s.state = stTurn
 			s.turn = turnAcc{}
+			s.lastErr = nil
 		}
 		return nil
 	case "turn/completed":
@@ -414,8 +417,10 @@ func (s *appSession) onNotification(m rpcMsg, line string) []harness.Event {
 	case "thread/tokenUsage/updated":
 		return s.tokenUsage(m)
 	case "account/rateLimits/updated":
-		s.limits = m.Params
+		s.noteRateLimits(m.Params)
 		return nil
+	case "error":
+		return s.onErrorNotification(m, line)
 	case "serverRequest/resolved":
 		var r struct {
 			RequestID json.RawMessage `json:"requestId"`
@@ -446,18 +451,6 @@ func droppedNotification(method string) bool {
 		return true
 	}
 	return false
-}
-
-// onServerRequest is the dispatcher for requests the server makes of us. Every one must be
-// answered or the turn hangs. The client core answers all of them with a JSON-RPC error and
-// logs it; the approvals and the unsupported requests of design section 3 replace this.
-func (s *appSession) onServerRequest(m rpcMsg, _ string) ([]harness.Event, []byte) {
-	s.asked[string(m.ID)] = struct{}{}
-	reply, err := encodeError(m.ID, codeMethodNotFound, "onett does not handle "+m.Method)
-	if err != nil {
-		reply = nil
-	}
-	return []harness.Event{event(domain.LogSystem, "server request not handled: "+m.Method)}, reply
 }
 
 // itemParams decodes item/started and item/completed params.
@@ -523,9 +516,20 @@ func (s *appSession) turnCompleted(m rpcMsg, line string) []harness.Event {
 	case n.Turn.Error != nil:
 		res.FinalText = n.Turn.Error.Message
 	}
+	if n.Turn.Status == "failed" {
+		e := n.Turn.Error
+		if e == nil {
+			e = s.lastErr
+			if e != nil && res.FinalText == "" {
+				res.FinalText = e.Message
+			}
+		}
+		s.failedTurn(&res, e)
+	}
 	if n.Turn.Status == "interrupted" {
 		res.FinalText = "turn interrupted"
 	}
+	s.lastErr = nil
 	s.state = stIdle
 	s.turnID = ""
 	s.turn = turnAcc{}

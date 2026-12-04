@@ -106,6 +106,9 @@ type Controller interface {
 	// FlushChat starts a turn from the queued messages now. It does nothing when the queue is
 	// empty or a turn is running.
 	FlushChat(ctx context.Context, conversationID string) error
+	// RetryChat starts a new turn with the owner messages of the last turn, which did not
+	// succeed. ErrConflict ("The last turn succeeded", "A turn is running") otherwise.
+	RetryChat(ctx context.Context, conversationID string) error
 	// EditQueuedMessage and CancelQueuedMessage change a message not yet delivered. ErrConflict
 	// once it has been; ErrNotFound for an unknown message.
 	EditQueuedMessage(ctx context.Context, id, text string) (domain.ChatMessage, error)
