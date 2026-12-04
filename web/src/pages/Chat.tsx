@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, putConversationSettings } from '../api';
 import { useCan } from '../auth';
-import { cx, errorMessage } from '../lib/format';
+import { cx, errorMessage, formatClock } from '../lib/format';
 import { agentLamp, composerState, taskLamp, type ChatLampState } from '../lib/chatState';
 import { formatRelative, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
@@ -21,6 +21,7 @@ import {
   useCreateConversation,
   useEditMessage,
   useFlushQueued,
+  useRetryTurn,
   useReopenTaskConversation,
   useRun,
   useRunsMap,
@@ -474,6 +475,26 @@ function TaskChip({ task }: { task: Task }) {
   );
 }
 
+/** Try again for a turn that stopped; while a rate limit holds the harness it waits for the hold to lift. */
+function TryAgain({ onClick, pending, holdUntil }: { onClick: () => void; pending: boolean; holdUntil?: string }) {
+  const until = holdUntil ? parseTime(holdUntil) : null;
+  const [, tick] = useState(0);
+  const waiting = until !== null && until.getTime() > Date.now();
+  useEffect(() => {
+    if (!until || !waiting) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(until.getTime() - Date.now() + 250, 2 ** 30));
+    return () => clearTimeout(t);
+  }, [until, waiting]);
+  return (
+    <span className="tr-turn-actions">
+      <Button variant="secondary" disabled={pending || waiting} onClick={onClick}>
+        {pending ? 'Trying…' : 'Try again'}
+      </Button>
+      {waiting && until ? <span>Rate limited · can retry at {formatClock(until)}</span> : null}
+    </span>
+  );
+}
+
 function SendNow({ onClick, pending }: { onClick: () => void; pending: boolean }) {
   return (
     <div className="send-now">
@@ -501,6 +522,7 @@ function OrchestratorThread({
   const conversation = useConversation(conversationId);
   const send = useSendMessage(conversationId);
   const flush = useFlushQueued();
+  const retry = useRetryTurn();
   const stop = useStopRun();
   const tasks = useTasks({ limit: 200 });
   const navigate = useNavigate();
@@ -527,6 +549,9 @@ function OrchestratorThread({
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const working = !!conv?.busy;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
+  // Try again only belongs on the newest message, and only when it is a stopped turn.
+  const lastSettled = [...messages].reverse().find((m) => !m.queued && m.kind !== 'internal');
+  const retryableId = !working && lastSettled?.kind === 'turn_error' ? lastSettled.id : undefined;
 
   const stick = useStickToBottom(entries.length, conversationId);
   // Stop is "Stopping…" from the click until this run ends (liveRunId changes).
@@ -647,6 +672,14 @@ function OrchestratorThread({
           agentLabel="Orchestrator"
           afterRun={createdBy}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
+          turnErrorActions={
+            canOperate
+              ? (mid, holdUntil) =>
+                  mid === retryableId ? (
+                    <TryAgain pending={retry.isPending} holdUntil={holdUntil} onClick={() => retry.mutate(conversationId)} />
+                  ) : null
+              : undefined
+          }
           liveRunId={liveRunId}
           runTokens={tokensByRun(Object.values(runs))}
         />
@@ -695,6 +728,7 @@ function OrchestratorThread({
       ) : null}
       <ErrorLine error={stop.error} />
       <ErrorLine error={flush.error} />
+      <ErrorLine error={retry.error} />
       {sendError ? (
         <p className="error-line" role="alert">
           {sendError}
