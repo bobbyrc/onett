@@ -36,6 +36,24 @@ func TestBuiltinPromptUnknown(t *testing.T) {
 	assert.Contains(t, err.Error(), `unknown builtin prompt "nope"`)
 }
 
+func TestChiefOfStaffRequiresApprovedUIInputsForDelegation(t *testing.T) {
+	e := &Engine{}
+	got, err := e.BuiltinPrompt("chief-of-staff")
+	require.NoError(t, err)
+	got = strings.Join(strings.Fields(got), " ")
+	assert.Contains(t, got, "include its path and the applicable approved acceptance criteria")
+	assert.Contains(t, got, "identify it by name and ID, pass its ID with `--attach ID`")
+	assert.Contains(t, got, "without copying the attachment's contents")
+	assert.Contains(t, got, "If the request is large enough to become a goal")
+	assert.Contains(t, got, "preserve the repository path and applicable approved criteria in the goal body")
+	assert.Contains(t, got, "preserve its name and ID and the applicable approved criteria in the goal body")
+	assert.Contains(t, got, "pass that ID with `--attach ID` to the implementation task")
+	assert.Contains(t, got, "settings or navigation interface in the task body")
+	assert.Contains(t, got, "whether the request came from a proposal or directly from chat")
+	assert.Contains(t, got, "include its task ID with `--after ID`")
+	assert.Contains(t, got, "Never delegate implementation when its approved criteria")
+}
+
 func TestBuildInstructionsUsesPromptText(t *testing.T) {
 	e := &Engine{}
 	out, err := e.buildInstructions(config.Agent{PromptText: "Inline role."}, nil)
