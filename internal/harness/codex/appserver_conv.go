@@ -137,6 +137,8 @@ func (r *runner) appServerProcSpec(spec harness.Spec, s *appSession, proc **harn
 		InheritEnv:    r.cfg.InheritEnv,
 		KeepStdinOpen: true,
 		Respond:       s.respond,
+		QuietEvery:    quietEvery,
+		QuietActive:   func() bool { return s.stateNow() == stTurn },
 		OnExit: func(exitCode int, _ error) (harness.Result, error) {
 			unregisterSession(spec.ConversationID, s)
 			s.mu.Lock()

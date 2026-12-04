@@ -16,6 +16,9 @@ const (
 	// heartbeatEvery is how often a long item may log "still running". The supervisor's stall
 	// clock is 15 minutes by default, so a minute keeps it fresh without flooding the log.
 	heartbeatEvery = 60 * time.Second
+	// quietEvery is how long Codex may write nothing before the log says so. Codex retries a
+	// rate-limited (429) request with backoff for minutes and says nothing on stdout meanwhile.
+	quietEvery = 2 * time.Minute
 )
 
 // threadItem is a ThreadItem of the protocol, decoded as far as the log needs. Fields are used per

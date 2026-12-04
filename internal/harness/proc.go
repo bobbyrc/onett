@@ -77,6 +77,12 @@ type ProcSpec struct {
 	RunID string
 	// Shim, when set, starts the process behind a per-run shim instead of as a direct child.
 	Shim *ShimOptions
+	// QuietEvery, when positive, logs a system note each time the process has produced no output
+	// for that long. An agent backing off a rate limit writes nothing, so without the note the run
+	// looks hung. QuietActive says whether silence is unusual right now (a conversation's process
+	// is quiet between turns); nil means always.
+	QuietEvery  time.Duration
+	QuietActive func() bool
 }
 
 // Proc is a running child process. It implements Session.
@@ -109,6 +115,11 @@ type Proc struct {
 
 	tailMu sync.Mutex
 	tail   []string
+
+	// lastOut and lastNote are unix nanoseconds: the last output of the process, and the last
+	// quiet note. Only the quiet watch reads them.
+	lastOut  atomic.Int64
+	lastNote atomic.Int64
 
 	// detach lets go of a shim's agent without stopping it; nil for a direct child.
 	detach   func()
@@ -219,6 +230,7 @@ func StartProcess(ctx context.Context, p ProcSpec) (*Proc, error) {
 	proc.readers.Add(2)
 	go proc.readStdout(outR, p.lineFunc(proc))
 	go proc.readStderr(errR)
+	proc.watchQuiet(p)
 	go func() {
 		waitErr := cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -344,7 +356,39 @@ func (p *Proc) emit(ev Event) {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
+	p.lastOut.Store(time.Now().UnixNano())
 	p.events <- ev
+}
+
+// watchQuiet starts the quiet-note goroutine when spec asks for it. The goroutine counts as a
+// reader, so Events does not close under it, and it ends when the process exits.
+func (p *Proc) watchQuiet(spec ProcSpec) {
+	every := spec.QuietEvery
+	if every <= 0 {
+		return
+	}
+	p.lastOut.Store(time.Now().UnixNano())
+	p.readers.Add(1)
+	go func() {
+		defer p.readers.Done()
+		tick := time.NewTicker(every / 4)
+		defer tick.Stop()
+		for {
+			select {
+			case <-p.exited:
+				return
+			case now := <-tick.C:
+				since := time.Unix(0, max(p.lastOut.Load(), p.lastNote.Load()))
+				if now.Sub(since) < every || (spec.QuietActive != nil && !spec.QuietActive()) {
+					continue
+				}
+				quiet := now.Sub(time.Unix(0, p.lastOut.Load())).Round(time.Second)
+				p.lastNote.Store(now.UnixNano())
+				p.events <- Event{Kind: domain.LogSystem, Time: now,
+					Text: fmt.Sprintf("no output from the agent for %s; it may be waiting out a rate limit or a slow model call", quiet)}
+			}
+		}
+	}()
 }
 
 // Events returns the output stream. It is closed after the process has exited and all of its
