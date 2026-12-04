@@ -81,10 +81,13 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
 - **Markdown**: marked + dompurify. A fenced code block gets a header bar with its language (or "text"), a Copy button (copies the raw code; "Copied" shows for 1.5 s) and a Wrap toggle (`aria-pressed`; long lines scroll sideways by default). Colours come from highlight.js, loaded on first use as a separate chunk (`src/lib/hljsCore.ts`: go, js/ts, json, bash, yaml, diff, python, sql, css, html/xml, markdown); other languages stay plain. The highlighter runs on the block's text and its output is sanitised again, allowing only `<span class="hljs-*">`. Token colours are `--tok-*` variables in `CodeBlock.css`, for light and dark.
 - **ApprovalCard**: a call item (see Overview). Under the title: status, kind, project, task,
   when requested. Then the gate: the task's risk badge and risk reasons, and the commit the
-  approval covers (short SHA, PR link, "a new push withdraws this approval"). Then the reason
-  (clamped to 3 lines), the decision (optional note, "Approve merge" for merge approvals or
-  "Approve", and Reject), and only then "What changed" and the reviewer's summary, each clamped
-  to 3 lines with "show more", so the decision stays in the first screen on a phone.
+  approval covers (short SHA, PR link, "a new push withdraws this approval"). Then "What changed"
+  (the task summary, clamped to 3 lines with "show more"; Approvals page only), the decision
+  (optional note, "Approve merge" for merge approvals or "Approve", and Reject), and only then the
+  reviewer's summary, so the decision stays in the first screen on a phone. The approval's reason
+  is shown for other kinds, or when the task failed to load; a merge approval's reason only
+  repeats the gate's risk and reasons and adds a bare PR link, so it is hidden once the task
+  and its risk are loaded. The heading keeps the full title ("Merge: … (#297)").
 - Buttons: primary (ink fill), secondary (ink outline), danger (stop-red outline), danger-fill,
   ghost. Every destructive action asks for confirmation inline (button turns into "Confirm?"
   for 3s).
@@ -238,7 +241,7 @@ as a fallback.
     then at the foot the last deploy from `/deployments` ("Deployed · 2d ago", "Rolled back · 1h
     ago" in the stop colour, "No deploys yet", or "No deployer" when the project has no
     `deploy`; `src/lib/boardDeploy.ts`). The window links to the project's tasks.
-  - What needs you there, one row each (`NeedRow`): a lamp, a title that links to the thing, a
+  - What needs you there, one row each (`NeedRow`): a lamp, a title that links to the thing (an approval's reads "Merge approval: Show elapsed time … (#297)", without the title's own "Merge:"), a
     muted line, the evidence (an error's first line and its last two) and the actions. Seven
     tasks blocked by one cause are one row: "Workspace setup failed", "7 tasks blocked
     · since 10:21 (3h ago) · told you 10:36 · last blocked 2m ago", the underlying error in

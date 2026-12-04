@@ -1,4 +1,5 @@
 // The one sentence at the top of the Overview page: what the board says about the line right now.
+import { approvalSubject } from './approvals';
 import { ageWords, type Need } from './needs';
 
 export interface Verdict {
@@ -141,7 +142,7 @@ function partsFor(input: VerdictInput): Parts {
   if (top.kind === 'approval') {
     const approval = top.approval;
     lead = `${capFirst(words(approval.kind))} approval on ${project}, asked ${age} ago:`;
-    start = sentence(short(approval.title));
+    start = sentence(short(approvalSubject(approval)));
   } else {
     const problem = top.problem;
     if (problem.kind === 'blocked_tasks') {
