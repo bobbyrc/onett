@@ -603,6 +603,11 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
   const items = Array.isArray(value) ? value : [];
   const item: SchemaNode = node.item ?? { key: node.key, type: 'any' };
   const singular = singularize(node.key).replace(/_/g, ' ');
+  const entryKind = path.length === 1 && path[0] === 'channels'
+    ? 'channel'
+    : path.length === 1 && path[0] === 'notify'
+      ? 'notifier'
+      : singular;
   const scalar = isScalarType(item.type);
 
   const add = () => {
@@ -644,12 +649,14 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
             </div>
           );
         }
+        const type = element && typeof element === 'object' ? (element as Record<string, unknown>).type : undefined;
+        const title = (path[0] === 'channels' || path[0] === 'notify') && typeof type === 'string'
+          ? `${type === 'ntfy' ? 'ntfy' : humanizeKey(type)} ${entryKind}`
+          : `${humanizeKey(singular)} ${index + 1}`;
         return (
           <div className="card config-entry" key={index}>
             <div className="config-entry-head">
-              <span className="config-entry-name">
-                {humanizeKey(singular)} {index + 1}
-              </span>
+              <span className="config-entry-name">{title}</span>
               <span className="row-actions">
                 <EntryTest path={elementPath} ctx={ctx} />
                 <button type="button" className="link-button" onClick={() => removeAt(index)}>
@@ -667,7 +674,7 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
         );
       })}
       <button type="button" className="btn btn-secondary config-list-add" onClick={add}>
-        Add {singular}
+        Add {entryKind}
       </button>
     </section>
   );
