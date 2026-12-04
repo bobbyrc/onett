@@ -46,3 +46,14 @@ func TestGenericApprovalDecisionRejectsCommandKind(t *testing.T) {
 	rec := x.authReq(t, http.MethodPost, "/api/v1/approvals/cmd-1/decide", `{"approve":true}`, owner)
 	require.Equal(t, http.StatusNotFound, rec.Code)
 }
+
+func TestVisibleApprovalsHidesUnreconciledCommandRows(t *testing.T) {
+	controller := &fakeCtl{hiddenApprovals: map[string]bool{"cmd-1": true}}
+	rows := []domain.Approval{
+		{ID: "cmd-1", Kind: "command", Status: domain.ApprovalPending},
+		{ID: "merge-1", Kind: "merge", Status: domain.ApprovalPending},
+	}
+	got := visibleApprovals(controller, rows)
+	require.Len(t, got, 1)
+	require.Equal(t, "merge-1", got[0].ID)
+}

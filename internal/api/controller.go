@@ -59,6 +59,9 @@ type Controller interface {
 	ReopenTaskConversation(ctx context.Context, taskID string) error
 	DecideApproval(ctx context.Context, id string, approve bool, note string) (domain.Approval, error)
 	DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error)
+	// CommandApprovalVisible is false while its revoked process-local reply has not yet been
+	// reconciled to a terminal store status.
+	CommandApprovalVisible(id string) bool
 
 	Loops(ctx context.Context) []LoopView
 	// ProblemLister lists what is wrong per project for GET /problems.

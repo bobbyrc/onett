@@ -339,6 +339,58 @@ type commandApprovalListGate struct {
 	release chan struct{}
 }
 
+type commandApprovalUpdateFailureStore struct {
+	store.Store
+	fail atomic.Bool
+}
+
+func (s *commandApprovalUpdateFailureStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	if s.fail.Load() {
+		return domain.Approval{}, errors.New("injected approval update failure")
+	}
+	return s.Store.UpdateApproval(ctx, id, fn)
+}
+
+func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &commandApprovalUpdateFailureStore{Store: env.st}
+	failing.fail.Store(true)
+	env.e.d.Store = failing
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err == nil {
+		t.Fatal("invalidation unexpectedly succeeded with failed store update")
+	}
+	if env.e.CommandApprovalVisible(a.ID) {
+		t.Fatal("revoked row remains visible while durable cleanup is pending")
+	}
+	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("durable pending rows = %+v, %v; want row retained for reconciliation", rows, err)
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after failed invalidation = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls = %d, want zero", got)
+	}
+	failing.fail.Store(false)
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !env.e.CommandApprovalVisible(a.ID) {
+		t.Fatal("reconciled row remains hidden")
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalInvalidated {
+		t.Fatalf("reconciled approval = %+v, %v; want invalidated", got, err)
+	}
+}
+
 func (s *commandApprovalListGate) ListApprovals(ctx context.Context, status domain.ApprovalStatus) ([]domain.Approval, error) {
 	rows, err := s.Store.ListApprovals(ctx, status)
 	if err == nil {

@@ -186,7 +186,9 @@ command form is ineligible until an integration can prove an exact safe display.
 oversized or ambiguous fields and any
 command or working directory containing a supplied secret, including short values, keeping
 unsupported arguments and untrusted reason text out of rows and events. Callers must still supply
-the run's secret environment for this check.
+the run's secret environment for this check. If invalidation cannot be persisted, the daemon keeps
+the reply revoked and hides that pending row from approval lists, task details, and pending counts
+until expiry or recovery reconciles it.
 
 `ChatMessage.kind` is `"internal"` on a prompt onett wrote to the orchestrator itself (the follow-up
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other

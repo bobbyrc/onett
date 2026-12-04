@@ -375,7 +375,7 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 	}
 	var approvals []domain.Approval
 	for _, a := range all {
-		if a.TaskID == id {
+		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a.ID)) {
 			approvals = append(approvals, a)
 		}
 	}
@@ -502,7 +502,18 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	approvals = visibleApprovals(s.opts.Controller, approvals)
 	writeJSON(w, http.StatusOK, nonNil(approvals))
+}
+
+func visibleApprovals(controller Controller, approvals []domain.Approval) []domain.Approval {
+	out := approvals[:0]
+	for _, approval := range approvals {
+		if approval.Kind != "command" || controller.CommandApprovalVisible(approval.ID) {
+			out = append(out, approval)
+		}
+	}
+	return out
 }
 
 func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
@@ -789,6 +800,7 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	pending = visibleApprovals(s.opts.Controller, pending)
 	runs, err := s.opts.Store.ListRuns(ctx, store.RunFilter{Limit: 10000})
 	if err != nil {
 		s.fail(w, err)

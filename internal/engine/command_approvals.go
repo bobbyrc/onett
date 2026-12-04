@@ -41,7 +41,29 @@ var commandReplies = struct {
 	sync.Mutex
 	m           map[*Engine]map[string]*commandReplyBinding
 	registering map[*Engine]map[string]*commandRegistration
-}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration)}
+	unavailable map[*Engine]map[string]bool
+}{m: make(map[*Engine]map[string]*commandReplyBinding), registering: make(map[*Engine]map[string]*commandRegistration), unavailable: make(map[*Engine]map[string]bool)}
+
+// CommandApprovalVisible reports whether a command row may be exposed as pending. A failed
+// terminal write leaves the durable row untouched, so keep it hidden until reconciliation.
+func (e *Engine) CommandApprovalVisible(id string) bool {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	return !commandReplies.unavailable[e][id]
+}
+
+func setCommandApprovalUnavailable(e *Engine, id string, unavailable bool) {
+	commandReplies.Lock()
+	defer commandReplies.Unlock()
+	if unavailable {
+		if commandReplies.unavailable[e] == nil {
+			commandReplies.unavailable[e] = make(map[string]bool)
+		}
+		commandReplies.unavailable[e][id] = true
+	} else {
+		delete(commandReplies.unavailable[e], id)
+	}
+}
 
 // RegisterCommandApproval stores a safe display row and binds it to a live reply handle.
 // Codex integration must call this only after affirmative eligibility and display-safety checks.
@@ -341,7 +363,10 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 				return updateErr
 			}
 			if won {
+				setCommandApprovalUnavailable(e, a.ID, false)
 				e.emitCommandApprovalSettled(updated, "Command approval expired")
+			} else {
+				setCommandApprovalUnavailable(e, a.ID, false)
 			}
 			continue
 		}
@@ -383,6 +408,10 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 	// Revoke the process-local capability before touching storage. A failed update must not
 	// leave a live reply handle that can be used after the integration has invalidated it.
 	commandReplies.Lock()
+	if commandReplies.unavailable[e] == nil {
+		commandReplies.unavailable[e] = make(map[string]bool)
+	}
+	commandReplies.unavailable[e][id] = true
 	if registration := commandReplies.registering[e][id]; registration != nil {
 		if !registration.revoked {
 			registration.revoked = true
@@ -415,7 +444,10 @@ func (e *Engine) invalidateCommand(ctx context.Context, id string, status domain
 		return err
 	}
 	if won {
+		setCommandApprovalUnavailable(e, id, false)
 		e.emitCommandApprovalSettled(updated, "Command approval settled")
+	} else {
+		setCommandApprovalUnavailable(e, id, false)
 	}
 	return nil
 }
