@@ -138,14 +138,10 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	}
 	commandReplies.m[e][created.ID] = binding
 	commandReplies.Unlock()
-	// Keep invalidation behind requested-event publication so a terminal event cannot
-	// overtake a stale pending snapshot in the event stream.
+	// Publish while holding the registry lock. Event consumers can then refresh after
+	// fan-out and block until the ready binding is visible. Invalidation and decisions
+	// cannot pass the readiness transition while publication is in flight.
 	data, _ := json.Marshal(created)
-	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
-		binding.mu.Unlock()
-		e.cleanupRevokedRegistration(created.ID)
-		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
-	}
 	commandReplies.Lock()
 	if binding.revoked || registration.revoked {
 		commandReplies.Unlock()
@@ -153,9 +149,16 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
 	}
-	// Readiness and revocation share the same boundary: whichever acquires the
-	// registry lock first determines whether this request ever becomes claimable.
 	binding.ready = true
+	if _, err := e.d.Bus.Publish(ctx, domain.Event{Type: domain.EvCommandApprovalRequested, Project: created.Project, TaskID: created.TaskID, RunID: created.RunID, Message: "Command approval requested", Data: data}); err != nil {
+		binding.ready = false
+		binding.revoked = true
+		delete(commandReplies.m[e], created.ID)
+		commandReplies.Unlock()
+		binding.mu.Unlock()
+		e.cleanupRevokedRegistration(created.ID)
+		return domain.Approval{}, fmt.Errorf("publish command approval: %w", err)
+	}
 	commandReplies.Unlock()
 	binding.mu.Unlock()
 	return created, nil
@@ -253,9 +256,8 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 	binding.mu.Lock()
 	defer binding.mu.Unlock()
 	commandReplies.Lock()
-	live := !binding.revoked && binding.ready
-	commandReplies.Unlock()
-	if !live {
+	if binding.revoked || !binding.ready {
+		commandReplies.Unlock()
 		return domain.Approval{}, fmt.Errorf("%w: command request is no longer live", api.ErrConflict)
 	}
 	expired := false
@@ -279,6 +281,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		a.DecidedBy = actor
 		return nil
 	})
+	commandReplies.Unlock()
 	if err != nil {
 		return domain.Approval{}, err
 	}
@@ -361,9 +364,8 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 		}
 		b.mu.Lock()
 		commandReplies.Lock()
-		live := !b.revoked && b.ready
-		commandReplies.Unlock()
-		if !live {
+		if b.revoked || !b.ready {
+			commandReplies.Unlock()
 			b.mu.Unlock()
 			continue
 		}
@@ -379,10 +381,11 @@ func (e *Engine) ExpireCommandApprovals(ctx context.Context) error {
 			return nil
 		})
 		if updateErr == nil && won {
-			commandReplies.Lock()
 			b.revoked = true
-			commandReplies.Unlock()
-			deleteCommandReply(e, a.ID)
+			delete(commandReplies.m[e], a.ID)
+		}
+		commandReplies.Unlock()
+		if updateErr == nil && won {
 			writeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = b.reply.Reply(writeCtx, false)
 			cancel()

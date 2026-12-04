@@ -151,7 +151,7 @@ func (b *commandApprovalPublishGate) Publish(ctx context.Context, event domain.E
 	return created, err
 }
 
-func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) {
+func TestCommandApprovalPublicationMakesRowVisibleBeforeInvalidation(t *testing.T) {
 	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
 	gate := &commandApprovalPublishGate{Bus: env.e.d.Bus, published: make(chan struct{}), release: make(chan struct{})}
 	env.e.d.Bus = gate
@@ -162,36 +162,34 @@ func TestCommandApprovalPublicationPrecedesConcurrentInvalidation(t *testing.T) 
 		registered <- err
 	}()
 	<-gate.published
-	invalidated := make(chan error, 1)
-	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
-	commandReplies.Lock()
-	registration := commandReplies.registering[env.e]["publish-race"]
-	if registration == nil {
-		commandReplies.Unlock()
-		t.Fatal("registration marker disappeared before invalidation was observed")
+	// A consumer that reacts to the event and refreshes must not observe a missing
+	// pending row. The publication call has fanned out but registration still owns
+	// the registry lock, so the refresh waits for readiness to become visible.
+	visible := make(chan bool, 1)
+	go func() { visible <- env.e.CommandApprovalVisible("publish-race", domain.ApprovalPending) }()
+	select {
+	case got := <-visible:
+		t.Fatalf("visibility refresh returned during publication with %v; want it blocked", got)
+	default:
 	}
-	revoked := registration.revokedCh
-	commandReplies.Unlock()
-	// Ensure invalidation marked the in-flight registration before requested publication resumes.
-	<-revoked
-	decision := make(chan error, 1)
-	go func() {
-		_, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice")
-		decision <- err
-	}()
 	eventsBeforeRelease, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(eventsBeforeRelease) != 1 || eventsBeforeRelease[0].Type != domain.EvCommandApprovalRequested {
 		t.Fatalf("events before publication release = %+v, %v; want only requested", eventsBeforeRelease, err)
 	}
 	close(gate.release)
-	if err := <-registered; !errors.Is(err, api.ErrConflict) {
-		t.Fatalf("registration error = %v, want conflict after invalidation", err)
+	if err := <-registered; err != nil {
+		t.Fatalf("registration error = %v, want success before invalidation", err)
 	}
+	if got := <-visible; !got {
+		t.Fatal("event-driven visibility refresh missed the registered row")
+	}
+	invalidated := make(chan error, 1)
+	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, "publish-race") }()
 	if err := <-invalidated; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-decision; !errors.Is(err, api.ErrConflict) {
-		t.Fatalf("racing decision = %v, want conflict", err)
+	if _, err := env.e.DecideCommandApproval(env.ctx, "publish-race", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after invalidation = %v, want conflict", err)
 	}
 	ordered, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
 	if err != nil || len(ordered) != 2 || ordered[0].Type != domain.EvCommandApprovalRequested || ordered[1].Type != domain.EvApprovalDecided {
@@ -342,6 +340,45 @@ type commandApprovalListGate struct {
 type commandApprovalUpdateFailureStore struct {
 	store.Store
 	fail atomic.Bool
+}
+
+type commandApprovalUpdateBarrierStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *commandApprovalUpdateBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	close(s.entered)
+	<-s.release
+	return s.Store.UpdateApproval(ctx, id, fn)
+}
+
+func TestCommandApprovalRacingDecisionAfterRevocationWritesNoReply(t *testing.T) {
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalUpdateBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	invalidated := make(chan error, 1)
+	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, a.ID) }()
+	<-gate.entered // Invalidation has revoked and removed the handle before its durable update.
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("racing decision error = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls before invalidation settles = %d, want zero", got)
+	}
+	close(gate.release)
+	if err := <-invalidated; err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls after invalidation = %d, want zero", got)
+	}
 }
 
 func (s *commandApprovalUpdateFailureStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
