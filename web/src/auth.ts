@@ -48,10 +48,23 @@ const RETRY_MS = 2_000;
 const listeners = new Set<() => void>();
 let state: AuthState = { status: 'loading' };
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let sessionGeneration = 0;
+
+/** Changes whenever a signed-in session starts or ends, even for the same username. */
+export function getAuthSessionGeneration(): number {
+  return sessionGeneration;
+}
 
 function dispatch(event: AuthEvent): void {
   const next = nextState(state, event);
   if (next === state) return;
+  const wasSignedIn = state.status === 'signed-in';
+  const isSignedIn = next.status === 'signed-in';
+  const sessionChanged = wasSignedIn !== isSignedIn;
+  const accountChanged = state.status === 'signed-in' && next.status === 'signed-in' && state.user.username !== next.user.username;
+  if (sessionChanged || accountChanged) {
+    sessionGeneration++;
+  }
   state = next;
   for (const listener of listeners) listener();
 }

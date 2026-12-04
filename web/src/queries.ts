@@ -6,6 +6,7 @@ import { ApiError } from './api';
 import type { ConfigChange, ConversationSettings, Deployment, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
 import { keys } from './keys';
 import { normaliseProject } from './lib/projects';
+import { getAuthSessionGeneration } from './auth';
 
 export const LIST_REFRESH_MS = 30_000;
 /** The most deployments one list asks for; a full list may be missing older ones. */
@@ -162,11 +163,12 @@ type DeploymentsDenial = { epoch: number; denied: boolean };
 
 export function useDeploymentsPage(project: string, account = '') {
   const qc = useQueryClient();
-  const denialKey = ['deployments', 'denial', account] as const;
+  const session = getAuthSessionGeneration();
+  const denialKey = ['deployments', 'denial', account, session] as const;
   // The app clears the query client when the session ends. Keep this account-level marker for
   // that whole session so query garbage collection cannot make a prior 403 disappear.
   qc.setQueryDefaults(['deployments', 'denial'], { gcTime: Infinity });
-  const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}) });
+  const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}), session });
   return useQuery<DeploymentsPageResult>({
     queryKey: listKey,
     queryFn: async () => {
@@ -191,8 +193,8 @@ export function useDeploymentsPage(project: string, account = '') {
           qc.setQueriesData<DeploymentsPageResult>({
             queryKey: ['deployments', 'page'],
             predicate: (query) => {
-              const filters = query.queryKey[2] as { account?: string; project?: string } | undefined;
-              return (filters?.account ?? '') === account;
+              const filters = query.queryKey[2] as { account?: string; project?: string; session?: number } | undefined;
+              return (filters?.account ?? '') === account && filters?.session === session;
             },
           }, { kind: 'denied' });
           return { kind: 'denied' };

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Deployment } from '../types';
 import { ApiError } from '../api';
 import { keys } from '../keys';
+import { getAuthSessionGeneration, loadAuthState, signIn, UNAUTHORIZED_EVENT } from '../auth';
 
 const api = vi.hoisted(() => ({ listDeployments: vi.fn(), listProjects: vi.fn() }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
@@ -15,6 +16,8 @@ const row = (overrides: Partial<Deployment>): Deployment => ({
   id: 'dep1', project: 'onett', ref: '1234567890abcdef', provider_id: 'local', state: 'healthy',
   started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...overrides,
 });
+
+const pageKey = (project: string, account = '') => keys.deploymentPageList({ project, ...(account ? { account } : {}), session: getAuthSessionGeneration() });
 
 function renderPage(rows: Deployment[]) {
   api.listDeployments.mockResolvedValue(rows);
@@ -28,8 +31,8 @@ function renderPage(rows: Deployment[]) {
   );
 }
 
-beforeEach(() => { api.listProjects.mockResolvedValue([]); });
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+beforeEach(() => { window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); api.listProjects.mockResolvedValue([]); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Deploys loading and errors', () => {
   it('shows loading then the all-projects empty state', async () => {
@@ -66,7 +69,7 @@ describe('Deploys loading and errors', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('healthy')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(await screen.findByText('Showing the last loaded results.')).toBeInTheDocument();
     expect(screen.getByText('healthy')).toBeInTheDocument();
   });
@@ -74,9 +77,9 @@ describe('Deploys loading and errors', () => {
   it('does not show cached deployment rows after access is denied', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentPageList({ project: '' }), { kind: 'rows', rows: [row({})] }, { updatedAt: 0 });
+    client.setQueryData(pageKey(''), { kind: 'rows', rows: [row({})] }, { updatedAt: 0 });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
   });
@@ -84,13 +87,13 @@ describe('Deploys loading and errors', () => {
   it('clears cached rows across project filters when access is denied', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(403, 'forbidden')).mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentPageList({ project: 'onett' }), { kind: 'rows', rows: [row({})] }, { updatedAt: 0 });
-    client.setQueryData(keys.deploymentPageList({ project: '' }), { kind: 'rows', rows: [row({ id: 'other' })] });
+    client.setQueryData(pageKey('onett'), { kind: 'rows', rows: [row({})] }, { updatedAt: 0 });
+    client.setQueryData(pageKey(''), { kind: 'rows', rows: [row({ id: 'other' })] });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
-    expect(client.getQueryData(keys.deploymentPageList({ project: 'onett' }))).toEqual({ kind: 'denied' });
-    expect(client.getQueryData(keys.deploymentPageList({ project: '' }))).toEqual({ kind: 'denied' });
+    expect(client.getQueryData(pageKey('onett'))).toEqual({ kind: 'denied' });
+    expect(client.getQueryData(pageKey(''))).toEqual({ kind: 'denied' });
     cleanup();
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
@@ -120,7 +123,7 @@ describe('Deploys loading and errors', () => {
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     view.unmount();
     client.removeQueries({ queryKey: ['deployments', 'page'] });
-    expect(client.getQueryCache().find({ queryKey: ['deployments', 'denial', ''] })?.gcTime).toBe(Infinity);
+    expect(client.getQueryCache().find({ queryKey: ['deployments', 'denial', '', getAuthSessionGeneration()] })?.gcTime).toBe(Infinity);
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=uncached']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('Cannot reach onett.')).not.toBeInTheDocument();
@@ -144,9 +147,35 @@ describe('Deploys loading and errors', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     resolveAll([row({})]);
-    await waitFor(() => expect(client.getQueryData(keys.deploymentPageList({ project: '' }))).toEqual({ kind: 'denied' }));
+    await waitFor(() => expect(client.getQueryData(pageKey(''))).toEqual({ kind: 'denied' }));
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('ignores a late 403 from a previous same-username session', async () => {
+    const user = { username: 'owner', role: 'owner', created_at: '', updated_at: '' };
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input), 'http://localhost').pathname;
+      return new Response(JSON.stringify(path.endsWith('/auth/state')
+        ? { setup_required: false, user }
+        : user), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    await loadAuthState();
+    let rejectOld!: (error: ApiError) => void;
+    api.listDeployments.mockImplementationOnce(() => new Promise<Deployment[]>((_resolve, reject) => { rejectOld = reject; }))
+      .mockResolvedValue([row({ id: 'fresh', state: 'deploying', log: 'fresh log' })]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(1));
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    await signIn('owner', 'password');
+    await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText(/deploying/i)).toBeInTheDocument();
+    act(() => rejectOld(new ApiError(403, 'forbidden')));
+    await waitFor(() => expect(client.getQueryData(pageKey('', 'owner'))).toMatchObject({ kind: 'rows', rows: [{ id: 'fresh' }] }));
+    expect(screen.getByText(/deploying/i)).toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   });
 
   it('advances the denial generation for every 403 while another filter request is in flight', async () => {
@@ -166,13 +195,13 @@ describe('Deploys loading and errors', () => {
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     await waitFor(() => expect(resolveOnett).toBeDefined());
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(call).toBe(2);
     resolveOnett([row({ log: 'stale private log' })]);
-    await waitFor(() => expect(client.getQueryData(keys.deploymentPageList({ project: 'slow' }))).toEqual({ kind: 'denied' }));
+    await waitFor(() => expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'denied' }));
 
-    expect(client.getQueryData(['deployments', 'denial', ''])).toEqual({ epoch: 2, denied: true });
-    expect(client.getQueryData(keys.deploymentPageList({ project: 'slow' }))).toEqual({ kind: 'denied' });
+    expect(client.getQueryData(['deployments', 'denial', '', getAuthSessionGeneration()])).toEqual({ epoch: 2, denied: true });
+    expect(client.getQueryData(pageKey('slow'))).toEqual({ kind: 'denied' });
     expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
     expect(screen.queryByText('stale private log')).not.toBeInTheDocument();
@@ -184,7 +213,7 @@ describe('Deploys loading and errors', () => {
   it('does not reuse deployment data cached for another account', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentPageList({ project: '', account: 'another-user' }), { kind: 'rows', rows: [row({})] });
+    client.setQueryData(pageKey('', 'another-user'), { kind: 'rows', rows: [row({})] });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
@@ -193,7 +222,7 @@ describe('Deploys loading and errors', () => {
   it('does not reuse deployment rows cached for another project filter', async () => {
     api.listDeployments.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(keys.deploymentPageList({ project: '' }), { kind: 'rows', rows: [row({})] });
+    client.setQueryData(pageKey(''), { kind: 'rows', rows: [row({})] });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys?project=onett']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText(/No deploys recorded for this project\./)).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
@@ -209,10 +238,10 @@ describe('Deploys loading and errors', () => {
     expect(await screen.findByText('healthy')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'View release log' }));
     expect(await screen.findByText('private log')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     await waitFor(() => expect(api.listDeployments).toHaveBeenCalledTimes(3));
     expect(screen.getByText('You don’t have access to deploys.')).toBeInTheDocument();
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
@@ -221,10 +250,10 @@ describe('Deploys loading and errors', () => {
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View release log' })).not.toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(api.listDeployments).toHaveBeenCalledTimes(5);
-    expect(client.getQueryData(['deployments', 'denial', ''])).toEqual({ epoch: 1, denied: false });
-    expect(client.getQueryData<{ kind: string; rows?: Deployment[] }>(keys.deploymentPageList({ project: '' }))?.rows?.[0]?.id).toBe('fresh');
+    expect(client.getQueryData(['deployments', 'denial', '', getAuthSessionGeneration()])).toEqual({ epoch: 1, denied: false });
+    expect(client.getQueryData<{ kind: string; rows?: Deployment[] }>(pageKey(''))?.rows?.[0]?.id).toBe('fresh');
     expect(await screen.findByText('deploying')).toBeInTheDocument();
     expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
     expect(screen.queryByText('private log')).not.toBeInTheDocument();
@@ -237,7 +266,7 @@ describe('Deploys loading and errors', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
     expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
-    await client.refetchQueries({ queryKey: keys.deploymentPageList({ project: '' }) });
+    await client.refetchQueries({ queryKey: pageKey('') });
     expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
     expect(screen.queryByText('No deploys recorded yet.')).not.toBeInTheDocument();
   });
