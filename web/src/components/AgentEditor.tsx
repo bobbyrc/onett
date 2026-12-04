@@ -13,6 +13,8 @@ import { Field } from './Field';
 import { classifySaveFailure } from './config/saveFailure';
 
 const NO_CHOICES: HarnessChoices = { models: [], efforts: [], permission_modes: [] };
+type HarnessSettings = Pick<AgentForm, 'model' | 'effort' | 'permissionMode'>;
+type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; settingsByType: Record<string, HarnessSettings> };
 
 /**
  * A setting in the harness's words: a dropdown of the harness's choices, or a text field when the
@@ -85,7 +87,7 @@ export function AgentEditor({
   const [startFrom, setStartFrom] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
-  const [newHarness, setNewHarness] = useState<{ type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm } | null>(null);
+  const [newHarness, setNewHarness] = useState<HarnessDraft | null>(null);
   const [harnessError, setHarnessError] = useState<string | null>(null);
   const [commandError, setCommandError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -116,7 +118,8 @@ export function AgentEditor({
 
   const selectHarness = (value: string) => {
     if (value === 'action:new-harness') {
-      setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness, previousForm: form });
+      const effectiveType = typeOf(form.harness) ?? '';
+      setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness, previousForm: form, effectiveType, settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {} });
       setHarnessError(null);
       return;
     }
@@ -145,8 +148,20 @@ export function AgentEditor({
   };
 
   const changeNewHarnessType = (type: NewHarnessType | '') => {
-    updateNewHarness({ type });
-    if (type && type !== (typeOf(newHarness?.previous ?? form.harness) ?? '') && type !== newHarness?.type) setForm((prev) => ({ ...prev, model: '', effort: '', permissionMode: '' }));
+    if (!newHarness) return;
+    const currentSettings = { model: form.model, effort: form.effort, permissionMode: form.permissionMode };
+    const settingsByType = { ...newHarness.settingsByType };
+    if (newHarness.effectiveType) settingsByType[newHarness.effectiveType] = currentSettings;
+    const restored = type ? settingsByType[type] : undefined;
+    const next = { ...newHarness, type, effectiveType: type, settingsByType, nameEdited: false };
+    if (!next.nameEdited) {
+      const base = type ? suggestedHarnessName(type, next) : '';
+      if (base) next.name = uniqueHarnessName(base, documentHarnessNames);
+    }
+    setNewHarness(next);
+    setForm((prev) => ({ ...prev, ...(restored ?? { model: '', effort: '', permissionMode: '' }) }));
+    setHarnessError(null);
+    setCommandError(null);
   };
 
   const update = (patch: Partial<AgentForm>) => setForm((prev) => ({ ...prev, ...patch }));
