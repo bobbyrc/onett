@@ -22,6 +22,7 @@ import { elapsedMs, formatDuration, formatRelative, parseTime } from '../lib/tim
 import { NO_REASON } from '../lib/taskWhy';
 import { splitAttemptNotes } from '../lib/attemptNotes';
 import { useNow } from '../lib/clock';
+import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
 import './TaskDetail.css';
@@ -57,7 +58,10 @@ export function TaskDetail() {
   const canOperate = useCan('operate');
   const now = useNow();
 
-  if (detail.isError) return isNotFound(detail.error) ? <NotFound what="task" /> : <ErrorLine error={detail.error} />;
+  if (detail.isError && isNotFound(detail.error)) return <NotFound what="task" />;
+  const down = detail.isError && isUnreachable(detail.error);
+  if (!detail.data && down) return <p className="muted">Cannot reach onett. This task will load when it answers.</p>;
+  if (!detail.data && detail.isError) return <ErrorLine error={detail.error} />;
   if (!detail.data) return <p className="muted">Loading task…</p>;
 
   const { task, runs, approvals, children } = detail.data;
@@ -92,6 +96,13 @@ export function TaskDetail() {
         }
         actions={task.status === 'blocked' ? null : actions}
       />
+      {down ? (
+        <p className="muted">
+          Cannot reach onett. Showing this task as of <RelTime value={new Date(detail.dataUpdatedAt).toISOString()} />.
+        </p>
+      ) : detail.isError ? (
+        <ErrorLine error={detail.error} />
+      ) : null}
       <p className="task-meta muted">
         <span>
           {kicker} · from {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}

@@ -21,6 +21,7 @@ import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
 import { IdChip } from '../components/IdChip';
 import { clipTitle, taskWhy, waitsFor } from '../lib/taskWhy';
+import { isUnreachable } from '../lib/verdict';
 
 /** The statuses shown by default: everything the factory is still moving. */
 const ACTIVE = ['queued', 'running', 'review', 'awaiting_approval', 'merged', 'deploying', 'blocked'];
@@ -154,6 +155,9 @@ export function Tasks() {
   const columns = useMemo(() => makeColumns(paused, titles), [paused, titles]);
 
   const groups = useMemo(() => (sort === 'created' ? [] : groupTasks(rows)), [rows, sort]);
+  // onett did not answer: no reply or a 5xx. Data from an earlier fetch stays on screen.
+  const down = tasks.isError && isUnreachable(tasks.error);
+  const loaded = tasks.data !== undefined;
   const empty = 'No tasks match these filters. Clear a filter, or create a task with New task.';
 
   return (
@@ -199,13 +203,25 @@ export function Tasks() {
           );
         })}
       </div>
-      <ErrorLine error={tasks.error} />
+      {down ? (
+        <p className="muted">
+          {loaded ? (
+            <>
+              Cannot reach onett. Showing the list from <RelTime value={new Date(tasks.dataUpdatedAt).toISOString()} />.
+            </>
+          ) : (
+            'Cannot reach onett. Tasks will appear when it answers.'
+          )}
+        </p>
+      ) : (
+        <ErrorLine error={tasks.error} />
+      )}
       {tasks.isPending ? <p className="muted">Loading tasks…</p> : null}
-      {tasks.isSuccess && sort === 'created' ? (
+      {loaded && sort === 'created' ? (
         <Table columns={columns} rows={rows} rowKey={(t) => t.id} empty={empty} />
       ) : null}
-      {tasks.isSuccess && sort !== 'created' && groups.length === 0 ? <Empty>{empty}</Empty> : null}
-      {tasks.isSuccess && sort !== 'created'
+      {loaded && sort !== 'created' && groups.length === 0 ? <Empty>{empty}</Empty> : null}
+      {loaded && sort !== 'created'
         ? groups.map((g) =>
             g.key === 'finished' ? (
               <details key={g.key} className="section">

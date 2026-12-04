@@ -5,6 +5,8 @@ import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { Field } from './Field';
 
+const NOTHING_CHANGED = 'Cannot reach onett, so nothing changed.';
+
 /** Cancels a task. Needs confirmation; the button reads "Confirm?" for 3 seconds. */
 export function CancelTaskButton({ taskId }: { taskId: string }) {
   const cancel = useCancelTask(taskId);
@@ -15,7 +17,7 @@ export function CancelTaskButton({ taskId }: { taskId: string }) {
       <Button variant="danger" confirm disabled={cancel.isPending} onClick={() => cancel.mutate()}>
         Cancel task
       </Button>
-      <ErrorLine error={cancel.error} />
+      <ErrorLine error={cancel.error} unreachable={NOTHING_CHANGED} />
     </>
   );
 }
@@ -59,7 +61,7 @@ export function RetryTaskControl({ taskId }: { taskId: string }) {
           Dismiss
         </Button>
       </div>
-      <ErrorLine error={retry.error} />
+      <ErrorLine error={retry.error} unreachable={NOTHING_CHANGED} />
     </form>
   );
 }
