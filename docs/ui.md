@@ -671,9 +671,12 @@ On a phone the status is the card's title row and the task comes second, because
 table always takes the first column as the title. With no runs at all the page says
 "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.
 
-**Deploys** (`/deploys`) — table: project, ref (short SHA mono), state (the deploy's notes sit
-under it in muted text), URL, task, started, updated and Log (a View button that opens the
-release's log in a dialog; a dash when there is none). Filter: project.
+**Deploys** (`/deploys`) — table: project, ref (short SHA mono), Outcome (status pill, recorded
+reason and release/task destinations together), URL, started and updated. Failure and rollback
+rows without notes explain that no failure details were recorded; rows without either destination
+say that no linked task or release log was recorded. Release logs open in a wide dialog named
+`Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
+time details. Filter: project.
 
 **Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
 seen, task link.
@@ -833,10 +836,11 @@ opens that group and scrolls to the `onett` card, which gets an `--info` outline
 Edit settings uses it). **Send test** sends one clearly labelled test notification (a notifier) or message (a chat
 channel) through the saved entry and shows the result beside the button; a failure shows the reason
 without any secret. It is disabled with "Save first" while that entry has unsaved edits, because the
-daemon tests what is saved. The **Setup** tab (`?mode=setup`) is a guided flow for Telegram,
-Discord and ntfy: it explains how to get the bot token and your user ID, takes the token in a
-password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`
-or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
+daemon tests what is saved. In the **Channels & notifiers** group, an **Open Setup** link takes the
+owner to the guided flow for Telegram, Discord and ntfy. The **Setup** tab (`?mode=setup`) is a
+guided flow for Telegram, Discord and ntfy: it explains how to get the bot token and your user ID,
+takes the token in a password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
+`DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
 writes, and has a test button. The token is sent once, the field is emptied at once, and nothing
 shows it again. An existing entry of that type is edited instead of duplicated, and the server's
 validation problems are listed under the Save button. The **YAML** tab edits the raw text of the file, with the same bar
