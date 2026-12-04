@@ -56,7 +56,9 @@ export const QUIET_AFTER_MS = 5 * MINUTE;
 export function outputState(run: Run, now: number): { quietMs: number; quiet: boolean } {
   const lastOutput = parseTime(run.last_output_at);
   const started = parseTime(run.started_at);
-  const since = lastOutput ?? started;
+  // New runs seed last_output_at with started_at. Treat that value as "no output yet" until
+  // actual output advances it.
+  const since = lastOutput && started && lastOutput > started ? lastOutput : started;
   const quietMs = since ? Math.max(0, now - since.getTime()) : 0;
   return { quietMs, quiet: quietMs > QUIET_AFTER_MS };
 }

@@ -63,4 +63,8 @@ describe('outputState', () => {
     expect(outputState(run(2 * MIN), now)).toEqual({ quietMs: 2 * MIN, quiet: false });
     expect(outputState(run(9 * MIN), now)).toEqual({ quietMs: 9 * MIN, quiet: true });
   });
+  it('treats the seeded started_at last_output_at as no output yet', () => {
+    expect(outputState(run(2 * MIN, 2 * MIN), now)).toEqual({ quietMs: 2 * MIN, quiet: false });
+    expect(outputState(run(11 * MIN, 11 * MIN), now)).toEqual({ quietMs: 11 * MIN, quiet: true });
+  });
 });

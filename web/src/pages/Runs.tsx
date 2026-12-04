@@ -137,14 +137,17 @@ export function Runs() {
         const elapsed = formatDuration(elapsedMs(start, parseTime(r.ended_at), now));
         if (!isActive(r)) return elapsed;
         const { quietMs, quiet } = outputState(r, now);
+        const lastOutput = parseTime(r.last_output_at);
+        const startedAt = parseTime(r.started_at);
+        const hasOutput = !!lastOutput && !!startedAt && lastOutput > startedAt;
         return (
-          <div className="run-task">
+          <div className="run-task run-duration-cell">
             <span>{elapsed}</span>
             <span className="run-task-meta">
               {quiet ? (
-                <span className="warn-text">quiet for {formatDuration(quietMs)}</span>
+                <span className="warn-text">quiet for {Math.floor(quietMs / 60_000)}m</span>
               ) : (
-                <>output {r.last_output_at ? <RelTime value={r.last_output_at} /> : 'none yet'}</>
+                <>output {hasOutput && r.last_output_at ? <RelTime value={r.last_output_at} /> : 'none yet'}</>
               )}
             </span>
           </div>

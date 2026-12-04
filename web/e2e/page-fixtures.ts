@@ -444,14 +444,14 @@ export const endingRuns: Run[] = [
   endingRun('stalled', 1, { status: 'stalled', error: 'no output for 15m0s' }),
   endingRun('rateLimited', 2, {
     status: 'cancelled',
-    harness: 'codex',
-    model: 'gpt-5-codex',
+    harness: 'claude',
+    model: 'claude-sonnet-5-5',
     exit_code: -1,
     error: 'rate limited: You have hit your usage limit. Try again at 12:37 PM.',
   }),
   endingRun('interrupted', 3, { status: 'interrupted', exit_code: -1, error: 'onett restarted while this run was active' }),
   endingRun('cancelled', 4, { status: 'cancelled', exit_code: -1 }),
-  endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)' }),
+  endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: the sandbox could not bind 127.0.0.1:0 (operation not permitted)' }),
   // Live and quiet for 11 minutes, so /runs shows the warn line next to the fresh running rows.
   {
     id: ulid(306),
