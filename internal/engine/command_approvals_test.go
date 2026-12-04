@@ -187,15 +187,21 @@ func TestCommandApprovalReadinessAndRevocationUseOneLockedTransition(t *testing.
 	commandReplies.Lock()
 	commandReplies.m[env.e] = map[string]*commandReplyBinding{"readiness-boundary": binding}
 	commandReplies.registering[env.e] = map[string]*commandRegistration{"readiness-boundary": registration}
-	ready := publishCommandReplyReadinessLocked(env.e, "readiness-boundary", binding, registration, func() {
-		// Revoke at the actual final readiness boundary. Registration and revocation
-		// are required to share this lock so this request cannot become actionable.
-		revokeCommandReplyLocked(env.e, "readiness-boundary")
+	lockWasHeld := false
+	ready := publishCommandReplyReadinessLocked(env.e, "readiness-boundary", binding, registration, nil, func() {
+		// Probe mutex ownership at the actual final check/write boundary. A test-only
+		// unlock/relock mutation lets invalidation acquire it here.
+		if commandReplies.TryLock() {
+			revokeCommandReplyLocked(env.e, "readiness-boundary")
+			commandReplies.Unlock()
+		} else {
+			lockWasHeld = true
+		}
 	})
 	commandReplies.Unlock()
 	defer deleteCommandReply(env.e, "readiness-boundary")
-	if ready || binding.ready || !binding.revoked || !registration.revoked {
-		t.Fatalf("readiness transition = ready %v, binding %+v, registration revoked %v; want revoked and not ready", ready, binding, registration.revoked)
+	if !lockWasHeld || !ready || !binding.ready || binding.revoked || registration.revoked {
+		t.Fatalf("readiness transition = ready %v, lock held %v, binding %+v, registration revoked %v; want atomic ready transition under lock", ready, lockWasHeld, binding, registration.revoked)
 	}
 }
 

@@ -153,7 +153,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 	commandReplies.m[e][created.ID] = binding
 	// Readiness and revocation share this lock transition. Once ready, registration
 	// has succeeded; no fallible publication follows this point.
-	if !publishCommandReplyReadinessLocked(e, created.ID, binding, registration, nil) {
+	if !publishCommandReplyReadinessLocked(e, created.ID, binding, registration, nil, nil) {
 		commandReplies.Unlock()
 		e.cleanupRevokedRegistration(created.ID)
 		return domain.Approval{}, fmt.Errorf("%w: command request was invalidated during registration", api.ErrConflict)
@@ -164,7 +164,7 @@ func (e *Engine) RegisterCommandApproval(ctx context.Context, a domain.Approval,
 
 // publishCommandReplyReadinessLocked makes readiness one atomic state transition with
 // revocation. commandReplies must be locked by the caller.
-func publishCommandReplyReadinessLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration, beforeReady func()) bool {
+func publishCommandReplyReadinessLocked(e *Engine, id string, binding *commandReplyBinding, registration *commandRegistration, beforeReady func(), afterCheck func()) bool {
 	if commandReplies.m[e][id] != binding || commandReplies.registering[e][id] != registration || binding.revoked || registration.revoked {
 		return false
 	}
@@ -175,6 +175,9 @@ func publishCommandReplyReadinessLocked(e *Engine, id string, binding *commandRe
 	// robust to revocation observed at this boundary in tests and future callers.
 	if commandReplies.m[e][id] != binding || commandReplies.registering[e][id] != registration || binding.revoked || registration.revoked {
 		return false
+	}
+	if afterCheck != nil {
+		afterCheck()
 	}
 	binding.ready = true
 	return true
