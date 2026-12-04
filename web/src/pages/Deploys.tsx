@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Deployment } from '../types';
 import { useDeployments } from '../queries';
@@ -7,6 +7,7 @@ import { Button } from '../components/Button';
 import { ApiError } from '../api';
 import { isUnreachable } from '../lib/verdict';
 import { Modal } from '../components/Modal';
+import { useMe } from '../auth';
 import { PageHeader } from '../components/PageHeader';
 import { ProjectSelect } from '../components/ProjectSelect';
 import { RelTime } from '../components/RelTime';
@@ -17,8 +18,27 @@ import './Deploys.css';
 
 export function Deploys() {
   const [project, setProject] = useParamState('project');
-  const deployments = useDeployments(project);
+  const me = useMe();
+  const account = me?.username ?? '';
+  const deployments = useDeployments(project, account);
   const [open, setOpen] = useState<Deployment | null>(null);
+  const [deniedProjects, setDeniedProjects] = useState<Set<string>>(() => new Set());
+  const forbidden = deployments.error instanceof ApiError && deployments.error.status === 403;
+  const scope = JSON.stringify([account, project]);
+  const denied = deniedProjects.has(scope) || forbidden;
+
+  useEffect(() => {
+    if (deployments.error instanceof ApiError && deployments.error.status === 403) {
+      setDeniedProjects((previous) => new Set(previous).add(scope));
+      setOpen(null);
+    } else if (deployments.isSuccess && denied) {
+      setDeniedProjects((previous) => {
+        const next = new Set(previous);
+        next.delete(scope);
+        return next;
+      });
+    }
+  }, [deployments.error, deployments.isSuccess, denied, scope]);
 
   const columns: Column<Deployment>[] = [
     { key: 'project', header: 'Project', cell: (d) => d.project },
@@ -64,18 +84,16 @@ export function Deploys() {
         <ProjectSelect value={project} onChange={setProject} showLoadError />
       </div>
       {deployments.isPending ? <p className="muted" role="status" aria-live="polite">Loading deploys…</p> : null}
-      {deployments.isError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
-        deployments.error instanceof ApiError && deployments.error.status === 403 ? (
-          <p className="muted">You don’t have access to deploys.</p>
-        ) : (
-          <div className="muted" role="status">
-            <p>{isUnreachable(deployments.error) && !(deployments.error instanceof ApiError) ? 'Cannot reach onett.' : 'Could not load deploys.'}</p>
-            {deployments.data !== undefined ? <p>Showing the last loaded results.</p> : null}
-            <Button onClick={() => void deployments.refetch()}>Try again</Button>
-          </div>
-        )
+      {forbidden ? (
+        <p className="muted">You don’t have access to deploys.</p>
+      ) : deployments.isError && !(deployments.error instanceof ApiError && deployments.error.status === 401) ? (
+        <div className="muted" role="status">
+          <p>{isUnreachable(deployments.error) && !(deployments.error instanceof ApiError) ? 'Cannot reach onett.' : 'Could not load deploys.'}</p>
+          {deployments.data !== undefined && !denied ? <p>Showing the last loaded results.</p> : null}
+          <Button onClick={() => void deployments.refetch()}>Try again</Button>
+        </div>
       ) : null}
-      {deployments.data !== undefined && !(deployments.error instanceof ApiError && (deployments.error.status === 403 || deployments.error.status === 401)) ? (
+      {deployments.data !== undefined && !denied && !(deployments.error instanceof ApiError && (deployments.error.status === 403 || deployments.error.status === 401)) && (deployments.data.length > 0 || !deployments.isError) ? (
         <Table columns={columns} rows={deployments.data} rowKey={(d) => d.id} empty={project ? <>No deploys recorded for this project. <Button onClick={() => setProject('')}>Show all projects</Button></> : 'No deploys recorded yet.'} />
       ) : null}
       <Modal wide open={open !== null} title={open ? `Release ${shortSha(open.ref)} log` : ''} onClose={() => setOpen(null)}>

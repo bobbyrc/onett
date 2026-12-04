@@ -80,6 +80,47 @@ describe('Deploys loading and errors', () => {
     expect(screen.queryByText('healthy')).not.toBeInTheDocument();
   });
 
+  it('does not reuse deployment data cached for another account', async () => {
+    api.listDeployments.mockResolvedValue([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.deploymentList({ project: '', account: 'another-user' }), [row({})]);
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+  });
+
+  it('keeps rows and an open log hidden after denial until an authorized response succeeds', async () => {
+    api.listDeployments.mockResolvedValueOnce([row({ log: 'private log' })])
+      .mockRejectedValueOnce(new ApiError(403, 'forbidden'))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce([row({ log: 'fresh log' })]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View release log' }));
+    expect(await screen.findByText('private log')).toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    expect(await screen.findByText('You don’t have access to deploys.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    expect(screen.queryByText('healthy')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    expect(await screen.findByText('healthy')).toBeInTheDocument();
+    expect(screen.queryByText('You don’t have access to deploys.')).not.toBeInTheDocument();
+  });
+
+  it('does not show the empty sheet when an empty list refresh fails', async () => {
+    api.listDeployments.mockResolvedValueOnce([]).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/deploys']}><Routes><Route path="/deploys" element={<Deploys />} /></Routes></MemoryRouter></QueryClientProvider>);
+    expect(await screen.findByText('No deploys recorded yet.')).toBeInTheDocument();
+    await client.refetchQueries({ queryKey: keys.deploymentList({ project: '' }) });
+    expect(await screen.findByText('Cannot reach onett.')).toBeInTheDocument();
+    expect(screen.queryByText('No deploys recorded yet.')).not.toBeInTheDocument();
+  });
+
   it('shows server errors and suppresses 403 rows and retry', async () => {
     api.listDeployments.mockRejectedValueOnce(new ApiError(500, 'boom'));
     api.listProjects.mockResolvedValue([]);

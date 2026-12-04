@@ -148,9 +148,9 @@ export function useApprovals(status: 'pending' | 'all') {
   });
 }
 
-export function useDeployments(project: string) {
+export function useDeployments(project: string, account = '') {
   return useQuery({
-    queryKey: keys.deploymentList({ project }),
+    queryKey: keys.deploymentList({ project, ...(account ? { account } : {}) }),
     queryFn: () => api.listDeployments({ project, limit: DEPLOYMENT_LIMIT }),
     refetchInterval: LIST_REFRESH_MS,
   });
