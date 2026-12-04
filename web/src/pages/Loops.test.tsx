@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, loopRows: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, loopRows: [] as unknown[], loopRefetchError: false }));
 vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
 vi.mock('../queries', () => ({
-  useLoops: () => ({ data: mocks.loopRows, isSuccess: true, error: null, refetch: async () => ({ isError: false }) }),
+  useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError }) }),
   useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
   useConfigDocument: () => ({ data: mocks.document, isLoading: false, error: null, refetch: async () => ({ isError: false }) }),
   useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: false }),
@@ -31,6 +31,7 @@ beforeEach(() => {
   mocks.owner = true;
   mocks.document = configDoc;
   mocks.loopRows = [row('onett'), row('home', false, '12m')];
+  mocks.loopRefetchError = false;
   mocks.save.mockReset().mockResolvedValue({ version: 'v2' });
 });
 afterEach(cleanup);
@@ -52,7 +53,7 @@ describe('Loops settings', () => {
 
   it('keeps an invalid interval draft and names the expected duration form', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'every 12m' })[0]);
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '5 minutes' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration such as 30s, 5m or 1h.'));
@@ -60,9 +61,38 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('preserves interval inheritance when only changing an enabled switch', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: false },
+    ]);
+  });
+
+  it('keeps an existing project interval override when changing only Enabled', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for home' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: true },
+    ]);
+  });
+
+  it('retains the last runtime rows after a refresh failure following a saved write', async () => {
+    mocks.loopRefetchError = true;
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText('Settings saved. Onett couldn’t reload the settings.')).toBeTruthy();
+    expect(screen.getAllByText('onett').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('home').length).toBeGreaterThan(0);
+  });
+
   it('keeps project reset limited to enabled and interval', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'every 12m' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
@@ -75,7 +105,7 @@ describe('Loops settings', () => {
     mocks.owner = false;
     renderPage();
     expect(screen.queryByRole('button', { name: 'Edit factory defaults' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^every/ })).toBeNull();
   });
 
   it('keeps Self-update Off until a command exists and links refused On saves to its settings', async () => {
@@ -85,10 +115,10 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
     expect(screen.getByText(/needs an update command/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Enabled'), { target: { value: 'on' } });
+    fireEvent.change(screen.getAllByLabelText('Enabled').find((element) => element.tagName === 'SELECT')!, { target: { value: 'on' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=loops');
-    expect(screen.getByLabelText('Enabled')).toHaveValue('on');
+    expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=self-update');
+    expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('on');
   });
 
   it('keeps the Triggers schedule read-only and links to its rules', () => {

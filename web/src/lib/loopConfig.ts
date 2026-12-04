@@ -22,7 +22,7 @@ export function loopSchema(document: ConfigDocument): SchemaNode[] {
 export function loopChanges(
   document: ConfigDocument,
   loop: string,
-  values: { enabled: boolean | null; every: string | null },
+  values: { enabled?: boolean | null; every?: string | null },
   project?: string,
 ): ConfigChange[] {
   const prefix = project ? ['projects', project, 'loops', loop] : ['loops', loop];
