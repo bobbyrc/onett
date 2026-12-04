@@ -312,6 +312,8 @@ type Approval struct {
 	CWD       string     `json:"cwd,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	DecidedBy string     `json:"decided_by,omitempty"`
+	// Decision records the owner's attempted command decision, including uncertain delivery.
+	Decision string `json:"decision,omitempty"`
 	// HeadSHA is the PR head the approval is for; a different head needs a new approval.
 	HeadSHA   string         `json:"head_sha,omitempty"`
 	Status    ApprovalStatus `json:"status"`

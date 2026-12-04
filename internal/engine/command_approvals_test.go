@@ -83,7 +83,7 @@ func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || reply.calls.Load() != 1 {
+	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || decided.Decision != "approve" || reply.calls.Load() != 1 {
 		t.Fatalf("decision = %+v, reply calls %d", decided, reply.calls.Load())
 	}
 	if env.e.CommandApprovalVisible(a) {
@@ -125,6 +125,34 @@ func TestCommandApprovalDoesNotCallReplyWhenDeadlinePassesBeforeSend(t *testing.
 			return base
 		}
 		return expires
+	}
+	reply := &fakeCommandReply{}
+	called, err := commandReplyBeforeExpiry(reply, true, expires, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called || reply.calls.Load() != 0 {
+		t.Fatalf("send called = %v, reply calls = %d; want no call", called, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalChecksContextAfterFinalDeadlineSample(t *testing.T) {
+	base := time.Now()
+	expires := base.Add(250 * time.Millisecond)
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 2 {
+			// Return a sample just before expiry, but resume after the absolute
+			// reply context has expired.
+			sampled := time.Now()
+			if !sampled.Before(expires) {
+				return sampled
+			}
+			time.Sleep(time.Until(expires) + 50*time.Millisecond)
+			return sampled
+		}
+		return base
 	}
 	reply := &fakeCommandReply{}
 	called, err := commandReplyBeforeExpiry(reply, true, expires, clock)
@@ -729,7 +757,7 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := env.e.DecideCommandApproval(env.ctx, a.ID, "decline", "owner:alice")
-	if err == nil || got.Status != domain.ApprovalInvalidated || reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+	if err == nil || got.Status != domain.ApprovalInvalidated || got.Decision != "decline" || reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
 		t.Fatalf("uncertain decision = %+v, %v; calls %d", got, err, reply.calls.Load())
 	}
 
@@ -740,7 +768,7 @@ func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	env.now = expires
-	if got, err := env.e.DecideCommandApproval(env.ctx, b.ID, "approve", "owner:alice"); err == nil || got.Status != domain.ApprovalExpired {
+	if got, err := env.e.DecideCommandApproval(env.ctx, b.ID, "approve", "owner:alice"); err == nil || got.Status != domain.ApprovalExpired || got.Decision != "approve" {
 		t.Fatalf("expired decision = %+v, %v", got, err)
 	}
 	if live.calls.Load() != 0 {

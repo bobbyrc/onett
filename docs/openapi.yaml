@@ -3771,6 +3771,9 @@ components:
           format: date-time
         decided_by:
           type: string
+        decision:
+          type: string
+          description: The owner's attempted command decision, retained even when delivery is uncertain.
         project:
           type: string
         kind:

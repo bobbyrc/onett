@@ -258,6 +258,7 @@ func (e *Engine) decideCommandApproval(ctx context.Context, id, decision, actor 
 		if a.Status != domain.ApprovalPending {
 			return fmt.Errorf("%w: command approval is %s", api.ErrConflict, a.Status)
 		}
+		a.Decision = decision
 		now := e.d.Now()
 		if a.ExpiresAt == nil || !now.Before(*a.ExpiresAt) {
 			a.Status = domain.ApprovalExpired
@@ -364,7 +365,7 @@ func commandReplyBeforeExpiry(reply CommandReply, approved bool, expiresAt time.
 	// A context can already be expired when created if this goroutine was paused
 	// after choosing the deadline. Recheck the request clock immediately before
 	// invoking the one-shot reply handle.
-	if writeCtx.Err() != nil || !now().Before(expiresAt) {
+	if !now().Before(expiresAt) || writeCtx.Err() != nil {
 		return false, nil
 	}
 	return true, reply.Reply(writeCtx, approved)

@@ -163,7 +163,8 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 
 Command approvals are one-time decisions for an already-running command request. The approval row
 contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
-`cwd`, `reason`, `created_at`, `expires_at`, `status`, and decision time/actor); it never contains
+`cwd`, `reason`, `created_at`, `expires_at`, `status`, decision time/actor, and the requested
+`decision` once claimed); it never contains
 the protocol request ID or reply transport. The command-decision route requires an owner session
 and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
 kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
