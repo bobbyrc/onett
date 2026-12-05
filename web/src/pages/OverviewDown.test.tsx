@@ -124,6 +124,7 @@ describe('Overview when onett does not answer', () => {
     resolveApprovals(new Response(JSON.stringify([approval]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     await waitFor(() => expect(screen.queryByText('Nothing needs you')).toBeNull());
     expect(screen.queryByText('1 thing needs you')).toBeNull();
+    expect(screen.getByText('Loading…')).toBeTruthy();
     resolveProblems(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     expect(await screen.findByText('1 thing needs you')).toBeTruthy();
     expect(screen.getByText(/Merge approval on alpha, asked/)).toBeTruthy();
