@@ -17,7 +17,8 @@ vi.mock('./events', () => ({
 }));
 vi.mock('./api', () => ({ getRunLogs: vi.fn(async () => []) }));
 
-import { useRunLogLines } from './runLogs';
+import { getRunLogs } from './api';
+import { fetchAllLogs, useRunLogLines } from './runLogs';
 
 let frames: FrameRequestCallback[] = [];
 const fireFrame = () => {
@@ -58,6 +59,18 @@ async function mount(runId = 'r1', active = true) {
 }
 
 describe('useRunLogLines batching', () => {
+  it('reads every page before completing a log refresh', async () => {
+    const first = Array.from({ length: 1_000 }, (_, index) => line(index + 1));
+    vi.mocked(getRunLogs).mockResolvedValueOnce(first).mockResolvedValueOnce([line(1_001)]);
+
+    const result = await fetchAllLogs('r1');
+
+    expect(result).toHaveLength(1_001);
+    expect(result.at(-1)?.seq).toBe(1_001);
+    expect(getRunLogs).toHaveBeenNthCalledWith(1, 'r1', { after: 0, limit: 1_000 });
+    expect(getRunLogs).toHaveBeenNthCalledWith(2, 'r1', { after: 1_000, limit: 1_000 });
+  });
+
   it('applies a burst as one state commit, in order', async () => {
     const m = await mount();
     m.reset();

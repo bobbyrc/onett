@@ -1005,6 +1005,7 @@ for (const vp of VIEWPORTS) {
       await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
       await expect(warning).toBeVisible();
       await expect.poll(() => delayedAcks.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
       delayedAcks[0]!();
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
       await expect(warning).toBeVisible();

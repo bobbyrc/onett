@@ -98,9 +98,9 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (!active) batcherRef.current?.flush();
   }, [active]);
 
-  const catchUp = async () => {
+  const catchUp = async (afterSubscription = false) => {
     if (!runId) return;
-    const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
+    const refreshGeneration = eventStream.runLogReadStarted(runId, logMode, afterSubscription);
     try {
       const more = await fetchLogsAfter(runId, maxSeq(linesRef.current));
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
@@ -130,7 +130,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // the initial load and the confirmation: an earlier catch-up would read a log that is not loaded
   // yet and pick up only the first page.
   useEffect(() => {
-    if (loaded && subscribedRunId === runId) void catchUp();
+    if (loaded && subscribedRunId === runId) void catchUp(true);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, subscribedRunId, runId]);
@@ -146,7 +146,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
 
   // Lines emitted while the stream was down are never replayed, so fetch them on reconnect.
   useEffect(() => {
-    if (runId && loaded && live) void catchUp();
+    // Live status turns true only after every reconnect subscription has been acknowledged.
+    if (runId && loaded && live) void catchUp(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, live, runId]);
 

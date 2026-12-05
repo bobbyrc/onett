@@ -371,10 +371,14 @@ describe('EventStream over WebSocket', () => {
     for (const listener of cacheListeners) listener({ type: 'updated', query: conversation, action: { type: 'success', manual: false } });
     stream.routeSettled([{ runId: 'r1', mode: 'finished' }]);
 
-    const liveRead = stream.runLogReadStarted('r1', 'live');
+    // A fallback poll while the reconnect socket is still waiting for its watch ack is not proof
+    // that the server is streaming this run's current log.
+    expect(stream.runLogReadStarted('r1', 'live')).toBeNull();
+    expect(stream.isStale()).toBe(true);
+    const liveRead = stream.runLogReadStarted('r1', 'live', true);
     expect(stream.isStale()).toBe(true);
 
-    const finishedRead = stream.runLogReadStarted('r1', 'finished');
+    const finishedRead = stream.runLogReadStarted('r1', 'finished', true);
     // The visible Run Detail changed modes; the old live request may still be unresolved.
     stream.runLogReadSettled('r1', liveRead, 'live');
     expect(stream.isStale()).toBe(true);

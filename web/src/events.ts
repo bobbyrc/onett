@@ -191,8 +191,11 @@ export class EventStream {
     this.finishRefreshIfReady();
   }
 
-  runLogReadStarted(runId: string, mode: RunLogMode = 'live'): number | null {
+  runLogReadStarted(runId: string, mode: RunLogMode = 'live', afterSubscription = false): number | null {
     if (!this.refreshQueries) return null;
+    // Polls and the initial read can finish before this socket's subscription takes effect.
+    // Only the catch-up started after the current acknowledgement proves the live log is current.
+    if (!afterSubscription && mode === 'live') return null;
     const key = runLogKey({ runId, mode });
     // A terminal Run Detail switches from the live reader to the cached finished-log query.
     // The visible reader owns readiness, so a failed live catch-up must not pin recovery once
