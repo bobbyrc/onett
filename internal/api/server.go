@@ -130,6 +130,7 @@ func NewServer(o Options) http.Handler {
 		r.Post("/auth/login", s.authLogin)
 		r.Group(func(r chi.Router) {
 			r.Use(s.principal, clampLimits)
+			r.Use(s.projectScope)
 			r.Post("/auth/logout", s.authLogout)
 			r.Post("/auth/password", s.changePassword)
 			s.apiRoutes(r)

@@ -101,6 +101,8 @@ type Engine struct {
 	// convMu serialises the steps that decide how a task agent conversation continues, so two
 	// messages cannot both start a follow-up or both create the conversation.
 	convMu sync.Mutex
+	// taskTreeMu keeps task creation from changing a parent/child tree during cancellation or retry.
+	taskTreeMu sync.Mutex
 
 	runsMu sync.Mutex
 	active map[string]*activeRun // by run ID
@@ -193,6 +195,9 @@ func New(d Deps) (*Engine, error) {
 	}
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if err := d.Store.ReconcileProjects(context.Background(), configuredProjectIdentities(d.Config)); err != nil {
+		return nil, fmt.Errorf("engine: import project identities: %w", err)
 	}
 	if d.SchedulerTick == 0 {
 		d.SchedulerTick = 5 * time.Second

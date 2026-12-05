@@ -85,8 +85,11 @@ func (r Run) CacheHitRate() (rate float64, ok bool) {
 
 // Task is one unit of work for one agent role in one project.
 type Task struct {
-	ID          string     `json:"id"`
-	Project     string     `json:"project"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped preserves project-chat authority separately from ProjectID ownership.
+	Scoped      bool       `json:"scoped,omitempty"`
 	ParentID    string     `json:"parent_id,omitempty"`
 	Kind        TaskKind   `json:"kind"`
 	Title       string     `json:"title"`
@@ -162,12 +165,13 @@ const (
 
 // Run is one harness session working on a task.
 type Run struct {
-	ID      string `json:"id"`
-	TaskID  string `json:"task_id"`
-	Project string `json:"project"`
-	Role    string `json:"role"`
-	Harness string `json:"harness"`
-	Model   string `json:"model,omitempty"`
+	ID        string `json:"id"`
+	TaskID    string `json:"task_id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	Role      string `json:"role"`
+	Harness   string `json:"harness"`
+	Model     string `json:"model,omitempty"`
 	// Effort and PermissionMode are the reasoning effort and permission mode the run started
 	// with, when the owner chose them or the harness was told; "" means the harness default.
 	Effort         string     `json:"effort,omitempty"`
@@ -337,6 +341,7 @@ const (
 type Deployment struct {
 	ID         string      `json:"id"`
 	Project    string      `json:"project"`
+	ProjectID  string      `json:"project_id,omitempty"`
 	TaskID     string      `json:"task_id,omitempty"`
 	Ref        string      `json:"ref"`         // commit SHA
 	ProviderID string      `json:"provider_id"` // the deployer's own ID
@@ -367,9 +372,10 @@ type SignalObservation struct {
 
 // Signal is a deduplicated production problem, keyed by project, source and fingerprint.
 type Signal struct {
-	ID      string `json:"id"`
-	Project string `json:"project"`
-	Source  string `json:"source"` // observer name
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	Source    string `json:"source"` // observer name
 	SignalObservation
 	TaskID    string    `json:"task_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
@@ -380,6 +386,7 @@ type Signal struct {
 type Friction struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"` // the project whose repo should get the issue
+	ProjectID   string `json:"project_id,omitempty"`
 	RunID       string `json:"run_id,omitempty"`
 	Title       string `json:"title"`
 	Body        string `json:"body"`
@@ -422,7 +429,8 @@ func (t Task) ChatConversationID() string {
 type Conversation struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
-	Project   string    `json:"project,omitempty"` // default project for delegated work
+	Project   string    `json:"project,omitempty"`    // default project for delegated work
+	ProjectID string    `json:"project_id,omitempty"` // immutable scope for project chat
 	SessionID string    `json:"session_id,omitempty"`
 	Busy      bool      `json:"busy"` // the orchestrator is replying
 	CreatedAt time.Time `json:"created_at"`
@@ -568,11 +576,15 @@ const (
 // Goal is an objective the owner stated once. While it is active, the goals loop wakes the
 // orchestrator in the goal's own conversation each time the previous step has settled.
 type Goal struct {
-	ID      string     `json:"id"`
-	Project string     `json:"project"`
-	Title   string     `json:"title"`
-	Body    string     `json:"body"`
-	Status  GoalStatus `json:"status"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped records that the goal was created by a project-scoped conversation. ProjectID is
+	// ownership for every goal; Scoped controls authority for its orchestrator conversation.
+	Scoped bool       `json:"scoped,omitempty"`
+	Title  string     `json:"title"`
+	Body   string     `json:"body"`
+	Status GoalStatus `json:"status"`
 	// ConversationID is the orchestrator conversation the goal's turns run in.
 	ConversationID string `json:"conversation_id"`
 	// Turns counts the orchestrator turns the loop has started; LastTurnAt is when the last began.
