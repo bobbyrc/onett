@@ -88,6 +88,7 @@ export function Loops() {
   const [projectEveryEdited, setProjectEveryEdited] = useState(false);
   const [draftDocument, setDraftDocument] = useState<ConfigDocument | undefined>(undefined);
   const [conflict, setConflict] = useState(false);
+  const [latestConflictRefresh, setLatestConflictRefresh] = useState(false);
   const [runtimeStale, setRuntimeStale] = useState(false);
   const [projectErrors, setProjectErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -173,8 +174,10 @@ export function Loops() {
     if (!projectEdit && !factoryOpen) {
       setDraftDocument(latest.data);
       setConflict(false);
+      setLatestConflictRefresh(false);
       setError('Latest settings loaded. You can make a new edit; the rejected change was not replayed.');
     } else {
+      setLatestConflictRefresh(true);
       setError('Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.');
     }
     setLoadingLatest(false);
@@ -183,6 +186,11 @@ export function Loops() {
   const closeProjectEditor = (key: string) => {
     focusProjectEditAfterClose.current = key;
     setProjectEdit(null);
+    if (latestConflictRefresh) {
+      setConflict(false);
+      setLatestConflictRefresh(false);
+      setError('Latest settings are ready. You can make a new edit; the rejected change was not replayed.');
+    }
   };
 
   const refreshRuntime = async (): Promise<{ rows?: LoopView[]; failed: boolean }> => {

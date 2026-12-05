@@ -451,6 +451,40 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '12m' }]);
   });
 
+  it('allows reopening a project editor after loading the latest version for a conflict', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = {
+      ...configDoc,
+      version: 'v3',
+      document: {
+        ...configDoc.document,
+        projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: false, every: '15m' } } } },
+      },
+    };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => {
+      mocks.document = latest;
+      return { isError: false, data: latest };
+    });
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    expect((await screen.findAllByText(/Latest settings loaded/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    const edit = screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0];
+    await waitFor(() => expect(edit).toBeEnabled());
+    fireEvent.click(edit);
+    expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('15m');
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '12m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].version).toBe('v3');
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '12m' }]);
+  });
+
   it('keeps a daemon reload-hook failure visible after refreshing runtime and config reads', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel rebuild failed'));
