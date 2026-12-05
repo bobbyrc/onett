@@ -22,7 +22,8 @@ behaviour; a task that needs a new flow or new rules goes back to the owner.
    (Chat page) or `npm run shots` (every other page) and, when you have a throwaway daemon and token, `node scripts/shoot-live.mjs` from `web/`
    (read-only, real data). Both mocked commands pick a free port. Run them in the foreground, no
    `sleep` polling.
-   `docs/ui.md` ("Screenshots for UI PRs") has the details.
+   Follow "Capture and export the baseline" in `docs/ui.md` for per-run scratch and separate
+   capture and export steps.
 5. Run the web checks CI runs: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` in
    `web/`. Update `docs/ui.md` when a page's look or behaviour changes.
 6. Write your report. Its `pr_title` becomes the commit message. Screenshots are required for
