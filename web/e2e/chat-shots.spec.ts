@@ -458,7 +458,8 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
-        if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
+        // The ready selector is the app-specific signal that this scene can be captured. Waiting
+        // for every network request to stop is unreliable because the chat page keeps a live socket.
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.
         await page.addStyleTag({
