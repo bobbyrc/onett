@@ -136,7 +136,8 @@ only when the page was opened from the link `onett open` gives, which carries a 
 prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
 Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
 replacement link into the open tab clears that error and says: “Setup link received. Select Create
-account to continue.” The setup code is removed from the address after it is read.
+account to continue.” The setup code is removed from the address after it is read. The setup code
+and typed password stay only in the open form; neither is saved in browser storage.
 Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.

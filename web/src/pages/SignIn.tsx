@@ -31,7 +31,10 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   // `onett open` puts the setup code after # in the address. It is read once, then removed
   // from the address bar so it does not stay in the page's address.
   const [code, setCode] = useState(() => setupCodeFromHash(window.location.hash));
-  const currentCode = useRef(code);
+  // A receipt is a distinct attempt even when the same code is pasted again.
+  const receiptID = useRef(0);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   useEffect(() => {
     // A link pasted into a page that is already open changes only the hash, with no reload.
     const onHashChange = () => {
@@ -39,7 +42,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (pasted) {
         // Clear every received fragment immediately, even if it repeats the current code.
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
-        currentCode.current = pasted;
+        if (modeRef.current !== 'setup') return;
+        receiptID.current++;
         setCode(pasted);
         setError(null);
         setNotice('Setup link received. Select Create account to continue.');
@@ -63,16 +67,17 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
     }
     setBusy(true);
-    const submittedCode = code;
+    const submittedReceiptID = receiptID.current;
     try {
       if (creating) await setUp(username, password, code);
       else await signIn(username, password);
       // On success the App switches to the signed-in screen and this sheet unmounts.
     } catch (err) {
-      if (creating && currentCode.current !== submittedCode) return;
+      if (creating && receiptID.current !== submittedReceiptID) return;
       setBusy(false);
       if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
+        modeRef.current = 'signin';
         setMode('signin');
         setNotice('An owner account already exists. Sign in.');
         setPassword('');
