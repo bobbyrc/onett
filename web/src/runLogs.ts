@@ -12,8 +12,11 @@ const POLL_MS = 3_000;
 
 /** Reads every page of a run's log. */
 export async function fetchAllLogs(runId: string): Promise<LogLine[]> {
+  return fetchLogsAfter(runId, 0);
+}
+
+async function fetchLogsAfter(runId: string, after: number): Promise<LogLine[]> {
   const out: LogLine[] = [];
-  let after = 0;
   for (;;) {
     const page = await getRunLogs(runId, { after, limit: PAGE });
     out.push(...page);
@@ -99,7 +102,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (!runId) return;
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
     try {
-      const more = await getRunLogs(runId, { after: maxSeq(linesRef.current), limit: PAGE });
+      const more = await fetchLogsAfter(runId, maxSeq(linesRef.current));
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
       eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
     } catch {
