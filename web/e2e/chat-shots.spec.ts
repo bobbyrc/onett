@@ -472,14 +472,28 @@ for (const v of VARIANTS) {
           await expect(warning).toContainText('Updates may be out of date.');
           await expect(page.getByLabel('Message the orchestrator')).toHaveValue('unsent offline draft');
           const bounds = await page.evaluate(() => {
+            const warning = document.querySelector('.connection-warning')!.getBoundingClientRect();
             const composer = document.querySelector('.composer-dock')!.getBoundingClientRect();
+            const messages = document.querySelector('.messages-scroll')!.getBoundingClientRect();
+            const messageScroller = document.querySelector('.messages-scroll')!;
             return {
               documentHeight: document.documentElement.scrollHeight,
               viewportHeight: window.innerHeight,
+              warningTop: warning.top,
+              warningBottom: warning.bottom,
+              messagesTop: messages.top,
+              messagesBottom: messages.bottom,
+              messagesOverflow: messageScroller.scrollHeight > messageScroller.clientHeight,
+              composerTop: composer.top,
               composerBottom: composer.bottom,
             };
           });
           expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+          expect(bounds.warningTop).toBeGreaterThanOrEqual(0);
+          expect(bounds.messagesTop).toBeGreaterThanOrEqual(bounds.warningBottom);
+          expect(bounds.messagesBottom).toBeLessThanOrEqual(bounds.composerTop + 1);
+          expect(bounds.messagesOverflow).toBe(true);
+          expect(bounds.composerTop).toBeGreaterThanOrEqual(0);
           expect(bounds.composerBottom).toBeLessThanOrEqual(bounds.viewportHeight + 1);
         }
         if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
