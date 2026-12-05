@@ -42,8 +42,6 @@ export function Overview() {
   const now = useNow();
   const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
-  // The sentence waits for both lists, so it never says "nothing needs you" from half the news.
-  const settled = !problems.isPending && !approvals.isPending;
   const count = projects.data?.length;
   // Nothing to show and onett is not answering: say so, and nothing else.
   const unreachable =
@@ -56,7 +54,7 @@ export function Overview() {
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
-    projects: projects.isSuccess && (count === 0 || settled) ? count : undefined,
+    projects: count === 0 ? (projects.isSuccess ? 0 : undefined) : count,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,

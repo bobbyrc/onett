@@ -7,6 +7,8 @@ import { keys } from '../keys';
 import { shortTime } from '../lib/activity';
 import { Overview } from './Overview';
 
+vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -62,6 +64,8 @@ describe('Overview when onett does not answer', () => {
       client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
     });
 
+    expect(screen.getByText('Finish setting up onett')).toBeTruthy();
+    expect(screen.getByText('Project activity appears here after you add a project.')).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Not updated since/)).toBeTruthy());
     expect(screen.queryByText('No projects yet')).toBeNull();
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
