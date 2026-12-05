@@ -26,6 +26,11 @@ const configDoc = {
 
 const row = (project: string, enabled = true, every = '5m') => ({ name: 'issue_intake', project, enabled, every, last_run_at: '', last_error: '' });
 function renderPage() { return render(<MemoryRouter><Loops /></MemoryRouter>); }
+function saveProjectEnabled(project: string, choice: 'on' | 'off') {
+  fireEvent.click(screen.getAllByRole('button', { name: `Edit schedule Issue Intake for ${project}` })[0]);
+  fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: choice } });
+  fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+}
 
 beforeEach(() => {
   mocks.owner = true;
@@ -288,17 +293,17 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
-  it('offers latest-settings recovery after an inline toggle conflict', async () => {
+  it('offers latest-settings recovery after an explicit project Enabled save conflicts', async () => {
     const { ConfigApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    saveProjectEnabled('onett', 'off');
     expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
     await waitFor(() => expect(mocks.documentRefetch).toHaveBeenCalled());
-    expect(screen.queryByText('Settings changed while you were editing.')).toBeNull();
-    expect(await screen.findByText(/You can make a new edit/)).toBeTruthy();
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled();
+    expect((await screen.findAllByText(/Latest settings loaded/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
   });
 
   it('keeps factory defaults locked after config refresh succeeds but runtime refresh fails', async () => {
@@ -306,49 +311,46 @@ describe('Loops settings', () => {
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
     mocks.documentRefetch.mockResolvedValue({ isError: false, data: { ...configDoc, version: 'v2' } });
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    saveProjectEnabled('onett', 'off');
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
     mocks.loopRefetchError = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
-    expect(await screen.findByText(/Couldn’t refresh the loop status/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    expect((await screen.findAllByText(/Couldn’t refresh the loop status/)).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
   });
 
-  it('locks inline toggles while runtime rows are stale after a saved write', async () => {
+  it('keeps project editing versioned while runtime rows are stale after a saved write', async () => {
     mocks.loopRefetchError = true;
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     expect(await screen.findByText('Settings saved. Onett couldn’t reload the settings.')).toBeTruthy();
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
   });
 
-  it('keeps inline controls locked until both latest config and runtime rows load', async () => {
+  it('keeps project edits locked until both latest config and runtime rows load after conflict', async () => {
     const { ConfigApiError } = await import('../api');
     const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } } };
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
     mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    saveProjectEnabled('onett', 'off');
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
 
     mocks.loopRefetchError = true;
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
-    expect(await screen.findByText(/Couldn’t refresh the loop status/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Load latest settings' })).toBeEnabled();
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    expect((await screen.findAllByText(/Couldn’t refresh the loop status/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Load latest settings' })[0]).toBeEnabled();
+    expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
 
     mocks.loopRefetchError = false;
     mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load latest settings' })).toBeNull());
-    const refreshedCheckbox = screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0];
-    expect(refreshedCheckbox).toBeEnabled();
-    expect(refreshedCheckbox).not.toBeChecked();
-    fireEvent.click(refreshedCheckbox);
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true }]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Cancel' })[0]).toBeEnabled());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
   it('keeps reload-hook failure visible when loop data refresh succeeds', async () => {
@@ -462,7 +464,7 @@ describe('Loops settings', () => {
     expect(await screen.findByText(/Couldn’t load latest settings/)).toBeTruthy();
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
     await waitFor(() => expect(screen.getByText(/Latest settings loaded/)).toBeTruthy());
     expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('on');
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
@@ -556,14 +558,8 @@ describe('Loops settings', () => {
     await waitFor(() => expect(screen.getAllByRole('button', { name: 'Cancel' })[0]).toBeEnabled());
     fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
 
-    const inheritedCheckbox = screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0];
-    expect(inheritedCheckbox).not.toBeChecked();
-    expect(inheritedCheckbox).toBeEnabled();
-    fireEvent.click(inheritedCheckbox);
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true },
-    ]);
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
   it('keeps edits versioned when runtime rows differ from the refreshed config', async () => {
@@ -577,16 +573,16 @@ describe('Loops settings', () => {
     mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
     mocks.refreshedRows = [row('onett', true), row('home', false, '12m')];
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
-    expect(await screen.findByText(/Latest settings loaded/)).toBeTruthy();
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeChecked();
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled();
+    saveProjectEnabled('onett', 'off');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
+    expect((await screen.findAllByText(/Latest settings loaded/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeEnabled();
     expect(mocks.save).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    expect(await screen.findByText(/already follows the saved Enabled setting/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]);
+    expect(screen.getAllByLabelText('Enabled')[0]).toHaveValue('default');
     expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
@@ -659,7 +655,8 @@ describe('Loops settings', () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: store unavailable'));
     renderPage();
-    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Self Update for onett' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'on' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Save failed; Onett restored the previous settings.'))).toBe(true));
     expect(screen.getAllByRole('alert').some((alert) => within(alert).queryByRole('link', { name: 'Self-update settings' }) !== null)).toBe(false);
@@ -672,7 +669,8 @@ describe('Loops settings', () => {
     mocks.save.mockRejectedValueOnce(new ConfigApiError(422, 'invalid', [{ path: 'loops.self_update.command', message: 'required' }]))
       .mockRejectedValueOnce(new ApiError(500, 'the config was saved, but the daemon could not reload it: store unavailable'));
     renderPage();
-    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Self Update for onett' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'on' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     expect((await screen.findAllByRole('link', { name: 'Self-update settings' })).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
@@ -748,7 +746,8 @@ describe('Loops settings', () => {
     const { ConfigApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ConfigApiError(422, 'invalid', [{ path: 'projects.onett.loops.self_update.command', message: 'required' }]));
     renderPage();
-    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Self Update for onett' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'on' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     const links = await screen.findAllByRole('link', { name: 'Project settings' });
     expect(links.every((link) => link.getAttribute('href') === '/config?section=projects')).toBe(true);
@@ -806,7 +805,7 @@ describe('Loops settings', () => {
 
   it('preserves interval inheritance when only changing an enabled switch', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    saveProjectEnabled('onett', 'off');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
       { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: false },
@@ -815,7 +814,7 @@ describe('Loops settings', () => {
 
   it('keeps an existing project interval override when changing only Enabled', async () => {
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for home' })[0]);
+    saveProjectEnabled('home', 'on');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
       { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: true },
@@ -1114,27 +1113,19 @@ describe('Loops settings', () => {
     fireEvent.change(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled'), { target: { value: 'default' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for home' })[0]);
-    expect(await screen.findByText(/already follows the saved Enabled setting/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    expect(screen.getAllByLabelText('Enabled')[0]).toHaveValue('default');
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect((mocks.document as typeof configDoc).document.projects.home.loops.issue_intake).toBeUndefined();
   });
 
-  it('routes an unresolved factory reference through the editor instead of writing from a stale runtime switch', async () => {
-    const { ConfigApiError } = await import('../api');
-    const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '5m' } } } };
-    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
-    mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
+  it('does not write from project status when the runtime and config snapshots disagree', () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } } };
     mocks.loopRows = [row('onett', true), row('home', false, '12m')];
-    mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
     renderPage();
-    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load latest settings' })).toBeNull());
-    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
-    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
-    expect(mocks.save).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]);
+    expect(screen.getAllByLabelText('Enabled')[0]).toHaveValue('default');
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('does not report a failed read as saved after a rejected config write', async () => {
@@ -1168,7 +1159,8 @@ describe('Loops settings', () => {
     mocks.loopRows = [{ ...row('onett', false), name: 'self_update' }];
     mocks.save.mockRejectedValue(new Error('loops.self_update.command is required'));
     renderPage();
-    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Self Update for onett' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'on' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => within(alert).queryByRole('link', { name: 'Self-update settings' }) !== null)).toBe(true));
     expect(screen.getAllByLabelText('Enabled').some((control) => (control as HTMLSelectElement).value === 'on')).toBe(true);
