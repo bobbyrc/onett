@@ -301,6 +301,29 @@ describe('Loops settings', () => {
     expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled();
   });
 
+  it('keeps factory defaults locked after config refresh succeeds but runtime refresh fails', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockResolvedValue({ isError: false, data: { ...configDoc, version: 'v2' } });
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    mocks.loopRefetchError = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    expect(await screen.findByText(/Couldn’t refresh the loop status/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+  });
+
+  it('locks inline toggles while runtime rows are stale after a saved write', async () => {
+    mocks.loopRefetchError = true;
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText('Settings saved. Onett couldn’t reload the settings.')).toBeTruthy();
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+  });
+
   it('keeps inline controls locked until both latest config and runtime rows load', async () => {
     const { ConfigApiError } = await import('../api');
     const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } } };
