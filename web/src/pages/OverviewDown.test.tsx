@@ -86,6 +86,31 @@ describe('Overview when onett does not answer', () => {
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
   });
 
+  it('keeps the access error and removes empty-state claims after a cached-empty 403', async () => {
+    let projectReads = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/projects') && projectReads++ > 0) {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Owner access required' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
+      }
+      const body = path.includes('/projects') ? [] : path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    const at = Date.now() - 5 * 60_000;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.projectsAll, [], { updatedAt: at });
+    client.setQueryData(keys.problemsAll, [], { updatedAt: at });
+    client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    render(<QueryClientProvider client={client}><MemoryRouter><Overview /></MemoryRouter></QueryClientProvider>);
+    void client.refetchQueries({ queryKey: keys.projectsAll });
+
+    await waitFor(() => expect(screen.getByText('Owner access required')).toBeTruthy());
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Finish setting up onett')).toBeNull();
+    expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
+  });
+
   it('waits for pending approvals before saying nothing needs attention', async () => {
     let resolveProblems!: (response: Response) => void;
     const problemsResponse = new Promise<Response>((resolve) => {
@@ -122,6 +147,7 @@ describe('Overview when onett does not answer', () => {
     expect(await screen.findByText('Loading…')).toBeTruthy();
     expect(screen.queryByText('Nothing needs you')).toBeNull();
     resolveApprovals(new Response(JSON.stringify([approval]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy());
     await waitFor(() => expect(screen.queryByText('Nothing needs you')).toBeNull());
     expect(screen.queryByText('1 thing needs you')).toBeNull();
     expect(screen.getByText('Loading…')).toBeTruthy();
