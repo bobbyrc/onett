@@ -118,6 +118,28 @@ describe('SignIn setup code', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('switches to sign-in when a pending setup request confirms an owner exists', async () => {
+    let rejectSetup!: (error: Error) => void;
+    auth.setUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectSetup = reject; }));
+    window.location.hash = '#setup=0a1b2c';
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    window.location.hash = '#setup=1a2b3c';
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    expect(screen.getByText('Setup link received. Select Create account to continue.')).toBeTruthy();
+
+    await act(async () => rejectSetup(new ApiError(409, 'already configured')));
+
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByText('An owner account already exists. Sign in.')).toBeTruthy();
+    expect(screen.queryByText('Setup link received. Select Create account to continue.')).toBeNull();
+    expect(screen.queryByLabelText('Confirm password')).toBeNull();
+  });
+
   it('ignores a late rejection when a superseded code is received again', async () => {
     let rejectSetup!: (error: Error) => void;
     auth.setUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectSetup = reject; }));
