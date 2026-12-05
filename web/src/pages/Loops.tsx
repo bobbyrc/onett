@@ -320,7 +320,7 @@ export function Loops() {
     const overrideEnabled = projectLoopValue(doc.data, loop.project, loop.name, 'enabled');
     const overrideEvery = projectLoopValue(doc.data, loop.project, loop.name, 'every');
     const hasIntervalOverride = overrideEvery !== undefined;
-    const source = `Enabled ${overrideEnabled !== undefined ? 'override' : 'inherited'} · interval ${hasIntervalOverride ? 'override' : 'inherited'}`;
+    const source = `Enabled ${overrideEnabled !== undefined && overrideEnabled !== null ? 'override' : 'inherited'} · interval ${hasIntervalOverride ? 'override' : 'inherited'}`;
     const savedMessage = `Saved ${loopLabel(loop.name)} settings for ${loop.project}.`;
     const conditionalHelp = loop.name === 'retro' || loop.name === 'self_update' ? helpFor(schema.find((node) => node.key === loop.name), loop.name) : '';
     const keepsEnabledReference = loopEnabledChoice(projectLoopValue(draftDocument ?? doc.data!, loop.project, loop.name, 'enabled')) === 'reference';

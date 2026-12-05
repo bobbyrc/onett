@@ -84,3 +84,37 @@ self_project: app
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Equal(t, 1, x.ctl.reloadCalls)
 }
+
+func TestConfigFileRepairKeepsExistingProjectCommandConfigurationEditable(t *testing.T) {
+	x := newHarness(t)
+	c := x.newUserSession(t, "boss", domain.RoleOwner)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "onett.yaml")
+	valid := fmt.Sprintf(`server:
+  addr: 127.0.0.1:7777
+  data_dir: %s
+loops:
+  self_update:
+    enabled: true
+projects:
+  app:
+    repo: o/app
+    loops:
+      self_update:
+        command: ./update.sh
+self_project: app
+`, dir)
+	invalid := valid + "unknown_key: true\n"
+	require.NoError(t, os.WriteFile(path, []byte(invalid), 0o600))
+	cfg, err := config.Parse([]byte(valid), path)
+	require.NoError(t, err)
+	x.ctl.cfg = cfg
+
+	body := fmt.Sprintf(`{"version":%q,"text":%q}`, config.Version([]byte(invalid)), valid)
+	rec := x.authReq(t, http.MethodPut, "/api/v1/config/file", body, withCookie(c))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, valid, string(got))
+	assert.Equal(t, 1, x.ctl.reloadCalls)
+}

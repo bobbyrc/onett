@@ -182,7 +182,12 @@ func (s *server) saveConfigAsWithHooks(w http.ResponseWriter, r *http.Request, v
 		return
 	}
 	old := s.opts.Controller.Config()
-	previous, _ := config.Parse(current, path)
+	previous, previousErr := config.Parse(current, path)
+	if previousErr != nil {
+		// A raw config edit can repair an invalid file. Compare Self-update with the
+		// active config so an unchanged legacy project command remains valid.
+		previous = old
+	}
 	if factorySelfUpdateCommandRequiredOnWrite(previous, cfg) {
 		writeErrorProblems(w, http.StatusUnprocessableEntity, "the config is not valid", config.ProblemsFrom(
 			fmt.Errorf("loops.self_update.command: required when factory self_update is explicitly enabled"),

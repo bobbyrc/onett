@@ -166,6 +166,18 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
+  it('shows a null project Enabled value as inherited', () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: null, every: '12m' } } } },
+      },
+    };
+    renderPage();
+    expect(screen.getAllByText('Enabled inherited · interval override')).toHaveLength(2);
+  });
+
   it('preserves YAML n factory and project overrides when only changing their intervals', async () => {
     mocks.document = {
       ...configDoc,
