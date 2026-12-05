@@ -17,7 +17,7 @@ export interface SetupStep {
 /** The data the checklist reads. `undefined` means not loaded yet (or not allowed): the step is left out. */
 export interface SetupInputs {
   projects?: Pick<ProjectView, 'name' | 'policy'>[];
-  agents?: (Pick<AgentView, 'name' | 'disabled' | 'harness_cli_found'> & Partial<Pick<AgentView, 'harness_type'>>)[];
+  agents?: (Pick<AgentView, 'name' | 'disabled' | 'harness_cli_found'> & Partial<Pick<AgentView, 'harness_type' | 'harness_command_check'>>)[];
   stats?: Pick<Stats, 'owner_unreachable'>;
   secrets?: Pick<SecretView, 'name' | 'set' | 'referenced_by'>[];
 }
@@ -43,11 +43,17 @@ export function setupSteps(in_: SetupInputs): SetupStep[] {
   }
   if (agents) {
     const enabled = agents.filter((a) => !a.disabled);
-    const commandBased = enabled.filter((a) => ['claude-code', 'codex', 'agy', 'exec'].includes(a.harness_type ?? ''));
-    const commandless = enabled.filter((a) => a.harness_type === 'fake').length;
-    const ready = commandBased.filter((a) => a.harness_cli_found === true).length;
-    const missing = commandBased.filter((a) => a.harness_cli_found === false).length;
-    const unavailable = enabled.length - ready - missing - commandless;
+    const check = (a: typeof enabled[number]) => {
+      if (a.harness_command_check) return a.harness_command_check;
+      if (a.harness_type === 'fake') return 'not_required';
+      if (!['claude-code', 'codex', 'agy', 'exec'].includes(a.harness_type ?? '')) return 'unavailable';
+      if (a.harness_cli_found === true) return 'found';
+      return a.harness_cli_found === false ? 'missing' : 'unavailable';
+    };
+    const ready = enabled.filter((a) => check(a) === 'found').length;
+    const missing = enabled.filter((a) => check(a) === 'missing').length;
+    const commandless = enabled.filter((a) => check(a) === 'not_required').length;
+    const unavailable = enabled.filter((a) => check(a) === 'unavailable').length;
     const parts: string[] = [];
     if (ready > 0) parts.push(`Command found for ${ready} enabled agent${ready === 1 ? '' : 's'}`);
     if (missing > 0) parts.push(`${missing} enabled with no CLI found`);

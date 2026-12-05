@@ -134,11 +134,12 @@ func (s *server) controlState(ctx context.Context) (ControlState, error) {
 // the instructions it runs with, and what it is used for. Anyone who can read the view sees
 // PromptText and BuiltinPromptText in full, so prompts must never hold secrets.
 type AgentView struct {
-	Name        string             `json:"name"`
-	Origin      config.AgentOrigin `json:"origin"`
-	Disabled    bool               `json:"disabled"`
-	Harness     string             `json:"harness"`
-	HarnessType string             `json:"harness_type"`
+	Name                string             `json:"name"`
+	Origin              config.AgentOrigin `json:"origin"`
+	Disabled            bool               `json:"disabled"`
+	Harness             string             `json:"harness"`
+	HarnessType         string             `json:"harness_type"`
+	HarnessCommandCheck string             `json:"harness_command_check,omitempty"`
 	// HarnessCLIFound is present when the command lookup can be determined from the daemon's
 	// PATH. Relative paths depend on the run worktree, which is not known on this page.
 	HarnessCLIFound *bool  `json:"harness_cli_found,omitempty"`
@@ -828,28 +829,30 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 			found = harnessCLIFound(raw.Harness[rawAgent.Harness])
 			cliFound[rawAgent.Harness] = found
 		}
+		check := harnessCommandCheck(raw.Harness[rawAgent.Harness], found)
 		kinds := kindsByAgent[name]
 		sort.Strings(kinds)
 		ownBuiltin := a.Prompt == "builtin:"+name && a.PromptText == ""
 		v := AgentView{
-			Name:            name,
-			Origin:          a.Origin,
-			Disabled:        a.Disabled,
-			Harness:         a.Harness,
-			HarnessType:     cfg.Harness[rawAgent.Harness].Type,
-			HarnessCLIFound: found,
-			Model:           a.Model,
-			Effort:          a.Effort,
-			PermissionMode:  a.PermissionMode,
-			Prompt:          a.Prompt,
-			PromptUpdates:   strings.HasPrefix(a.Prompt, "builtin:") && a.PromptText == "",
-			Description:     a.Description,
-			Title:           a.Title,
-			Context:         a.Context,
-			Tools:           a.Tools,
-			Args:            nonNil(a.Args),
-			Kinds:           nonNil(kinds),
-			Uses:            nonNil(uses[name]),
+			Name:                name,
+			Origin:              a.Origin,
+			Disabled:            a.Disabled,
+			Harness:             a.Harness,
+			HarnessType:         cfg.Harness[rawAgent.Harness].Type,
+			HarnessCLIFound:     found,
+			HarnessCommandCheck: check,
+			Model:               a.Model,
+			Effort:              a.Effort,
+			PermissionMode:      a.PermissionMode,
+			Prompt:              a.Prompt,
+			PromptUpdates:       strings.HasPrefix(a.Prompt, "builtin:") && a.PromptText == "",
+			Description:         a.Description,
+			Title:               a.Title,
+			Context:             a.Context,
+			Tools:               a.Tools,
+			Args:                nonNil(a.Args),
+			Kinds:               nonNil(kinds),
+			Uses:                nonNil(uses[name]),
 		}
 		// Inline text comes from the redacted copy; a file is read from its raw path.
 		if a.PromptText != "" {
@@ -867,6 +870,19 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func harnessCommandCheck(h config.Harness, found *bool) string {
+	if h.Type == "fake" {
+		return "not_required"
+	}
+	if found == nil {
+		return "unavailable"
+	}
+	if *found {
+		return "found"
+	}
+	return "missing"
 }
 
 func safeAgentPromptError(err error, rawPrompt, redactedPrompt string) string {

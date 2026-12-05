@@ -52,6 +52,12 @@ describe('AgentCard diagnostics', () => {
     expect(screen.queryByText('Command missing')).not.toBeInTheDocument();
   });
 
+  it('prefers the redacted command diagnostic over legacy fields', () => {
+    render(<AgentCard agent={agent({ harness_type: '***', harness_cli_found: undefined, harness_command_check: 'found' })} />);
+    expect(screen.getByText('Command found')).toBeInTheDocument();
+    expect(screen.queryByText('***')).not.toBeInTheDocument();
+  });
+
   it('shows prompt failure details in a disclosure above role details', () => {
     render(<AgentCard agent={agent({ prompt_error: 'prompt file is missing' })} />);
     expect(screen.getByText('Prompt could not be loaded')).toBeInTheDocument();

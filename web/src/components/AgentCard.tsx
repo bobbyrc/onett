@@ -14,7 +14,11 @@ const PREVIEW_LINES = 8;
 const CHIEF_OF_STAFF = 'chief-of-staff';
 const COMMAND_BASED_HARNESSES = new Set(['claude-code', 'codex', 'agy', 'exec']);
 
-function commandCheckLabel(harnessType: string, found?: boolean): string {
+function commandCheckLabel(harnessType: string, found?: boolean, check?: string): string {
+  if (check === 'found') return 'Command found';
+  if (check === 'missing') return 'Command missing';
+  if (check === 'not_required') return 'No external command required';
+  if (check === 'unavailable') return 'Command check unavailable';
   if (found === undefined || (!COMMAND_BASED_HARNESSES.has(harnessType) && harnessType !== 'fake')) {
     return 'Command check unavailable';
   }
@@ -84,7 +88,7 @@ export function AgentCard({
   const busy = controls?.busy ?? false;
   // A full prompt or a side-by-side compare needs the room of the whole grid row.
   const wide = roleDetailsOpen && (expanded || (canCompare && comparing));
-  const commandCheck = commandCheckLabel(agent.harness_type, agent.harness_cli_found);
+  const commandCheck = commandCheckLabel(agent.harness_type, agent.harness_cli_found, agent.harness_command_check);
 
   return (
     <article className={wide ? 'card agent-card agent-card--wide' : 'card agent-card'}>

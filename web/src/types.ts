@@ -509,6 +509,8 @@ export interface AgentView {
   harness_type: string;
   /** Command lookup result; absent when unavailable (including worktree-relative commands). */
   harness_cli_found?: boolean;
+  /** Redacted command diagnostic; never contains adapter or command values. */
+  harness_command_check?: 'found' | 'missing' | 'not_required' | 'unavailable';
   model: string;
   /** The role's default effort and permission mode; empty is the harness's own. */
   effort?: string;

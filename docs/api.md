@@ -391,8 +391,10 @@ agent runs with, resolved from `prompt` or the inline text; when a file cannot b
 the built-in prompt of its own name. For an `edited` built-in, `builtin_prompt_text` holds that
 built-in prompt so the two can be compared. Anyone who can read this route sees these prompts in
 full, because every run is given them verbatim, so a prompt must never hold a secret.
-`harness_cli_found` is omitted when the daemon cannot determine whether the command is available,
-including worktree-relative commands whose run directory is unknown. `title` is the role's job title
+`harness_command_check` is one of `found`, `missing`, `not_required` or `unavailable`; it never
+contains adapter or command values. `harness_cli_found` remains for older clients and is omitted
+when the daemon cannot determine whether the command is available, including worktree-relative
+commands whose run directory is unknown. `title` is the role's job title
 (such as "Senior Engineer"); `context` lists files the agent reads first and
 `tools` the tool permission rules its runs are pre-approved for. Each is omitted when unset. The
 built-in names are `chief-of-staff`, `senior-engineer`, `code-reviewer`, `tech-lead`, `sre` and

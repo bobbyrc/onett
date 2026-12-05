@@ -4437,6 +4437,11 @@ components:
           description: >-
             Whether the daemon can find the configured command. Omitted when the check cannot
             be determined, including worktree-relative commands whose run directory is unknown.
+        harness_command_check:
+          type: string
+          enum: [found, missing, not_required, unavailable]
+          description: >-
+            Redacted command diagnostic. It never contains the adapter or command value.
         model:
           type: string
         effort:

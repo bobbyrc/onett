@@ -73,6 +73,15 @@ describe('setupSteps', () => {
     expect(step(undefined)).toMatchObject({ done: false, detail: 'Command check unavailable for enabled agents.' });
   });
 
+  it('uses the redacted command diagnostic when available', () => {
+    const step = (harness_command_check: 'found' | 'missing' | 'not_required' | 'unavailable') =>
+      setupSteps({ agents: [{ name: 'agent', disabled: false, harness_command_check, harness_cli_found: true, harness_type: 'unknown' }] })[0];
+    expect(step('found')).toMatchObject({ done: true, detail: 'Command found for 1 enabled agent' });
+    expect(step('missing').done).toBe(false);
+    expect(step('not_required')).toMatchObject({ done: true, detail: '1 enabled agent does not require an external command' });
+    expect(step('unavailable')).toMatchObject({ done: false, detail: 'Command check unavailable for enabled agents.' });
+  });
+
   it('is not incomplete before anything loads', () => {
     expect(setupIncomplete(setupSteps({}))).toBe(false);
   });
