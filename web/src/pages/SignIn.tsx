@@ -29,6 +29,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [slow, setSlow] = useState(false);
   const [uncertainCreate, setUncertainCreate] = useState(false);
   const [checkingCreate, setCheckingCreate] = useState(false);
+  const [checkTimedOut, setCheckTimedOut] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
   const checkID = useRef(0);
   const creating = mode === 'setup';
@@ -52,7 +53,6 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         setCode(pasted);
         setError(null);
         setNotice('Setup link received. Select Create account to continue.');
-        setBusy(false);
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -64,20 +64,22 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const needsLink = creating && !code;
 
   useEffect(() => {
-    if (!busy && !checkingCreate) return;
+    if (!busy) return;
     const timer = setTimeout(() => {
       setSlow(true);
       setStatusMessage('Still waiting for onett. Check your connection.');
     }, 5_000);
     return () => clearTimeout(timer);
-  }, [busy, checkingCreate]);
+  }, [busy]);
 
   const checkCreate = async () => {
-    if (checkingCreate && !slow) return;
+    if (checkingCreate && !checkTimedOut) return;
     const id = ++checkID.current;
+    setCheckTimedOut(false);
     setSlow(false);
     setStatusMessage('');
     setCheckingCreate(true);
+    const timer = setTimeout(() => setCheckTimedOut(true), 5_000);
     try {
       const current = await checkAuthState();
       if (id !== checkID.current) return;
@@ -93,6 +95,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (id !== checkID.current) return;
       setError('Couldn’t check the connection. Try again.');
     } finally {
+      clearTimeout(timer);
       if (id === checkID.current) setCheckingCreate(false);
     }
   };
@@ -119,10 +122,19 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         err instanceof ApiError && creating && modeRef.current === 'setup' && err.status === 409;
       // A 409 is authoritative even if a replacement link arrived while the request was pending:
       // the server has confirmed that setup is complete, so this tab must offer sign-in.
-      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) return;
       setBusy(false);
       setSlow(false);
       setStatusMessage('');
+      // A replaced link does not cancel the request. Once it settles, ignore errors tied to
+      // that old receipt unless the server has authoritatively confirmed setup is complete.
+      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) {
+        if (!(err instanceof ApiError) || err.status >= 500) {
+          setUncertainCreate(true);
+          setError('Couldn’t confirm that the account was created.');
+          setNotice(null);
+        }
+        return;
+      }
       if (creating && (!(err instanceof ApiError) || err.status >= 500)) {
         setUncertainCreate(true);
         setError('Couldn’t confirm that the account was created.');
@@ -219,7 +231,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
               </p>
             ) : null}
             {uncertainCreate || (checkingCreate && slow) ? (
-              <Button type="button" variant="secondary" disabled={checkingCreate && !slow} onClick={() => void checkCreate()}>
+              <Button type="button" variant="secondary" disabled={checkingCreate && !checkTimedOut} onClick={() => void checkCreate()}>
                 Check connection
               </Button>
             ) : null}
