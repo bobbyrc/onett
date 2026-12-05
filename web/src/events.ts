@@ -193,6 +193,7 @@ export class EventStream {
     const existing = this.refreshRunLogReads.get(key);
     if (existing?.generation === this.refreshGeneration) return this.refreshGeneration;
     this.refreshRunLogReads.set(key, { generation: this.refreshGeneration, settled: false });
+    this.refreshPendingRunLogs.add(key);
     return this.refreshGeneration;
   }
 

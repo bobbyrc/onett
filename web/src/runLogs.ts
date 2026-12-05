@@ -34,6 +34,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const [subscribedRunId, setSubscribedRunId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const live = useLiveStatus() === 'live';
+  const logMode = active ? 'live' : 'finished';
   const linesRef = useRef<LogLine[]>([]);
   const batcherRef = useRef<FrameBatcher<LogLine> | null>(null);
 
@@ -48,13 +49,13 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     setLoaded(false);
     setError(null);
     if (!runId) return;
-    const refreshGeneration = eventStream.runLogReadStarted(runId);
+    const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
     fetchAllLogs(runId)
       .then((all) => {
         if (cancelled) return;
         setLines((prev) => mergeLogLines(prev, all));
         setLoaded(true);
-        eventStream.runLogReadSettled(runId, refreshGeneration);
+        eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err);
@@ -62,7 +63,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     return () => {
       cancelled = true;
     };
-  }, [runId]);
+  }, [runId, logMode]);
 
   // Live lines from the event stream. They are buffered and applied once per animation frame, so a
   // fast stream does not re-render the transcript for every event. mergeLogLines sorts and drops
@@ -90,11 +91,11 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
 
   const catchUp = async () => {
     if (!runId) return;
-    const refreshGeneration = eventStream.runLogReadStarted(runId);
+    const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
     try {
       const more = await getRunLogs(runId, { after: maxSeq(linesRef.current), limit: PAGE });
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
-      eventStream.runLogReadSettled(runId, refreshGeneration);
+      eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
     } catch {
       // The next poll or reconnect tries again.
     }

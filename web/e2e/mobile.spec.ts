@@ -972,6 +972,39 @@ for (const vp of VIEWPORTS) {
       await expect(warning).toHaveCount(0);
     });
 
+    test('Run Detail keeps the reconnect warning until its visible log refresh succeeds', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldLogs.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      for (const release of heldLogs) await release();
+      await expect(warning).toHaveCount(0);
+    });
+
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
       await mockBackend(page);
       const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));
