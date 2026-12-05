@@ -127,7 +127,7 @@ export function Loops() {
       setProjectEnabled(enabledValue === true ? 'on' : enabledValue === false ? 'off' : 'default');
       setProjectEvery(typeof everyValue === 'string' ? everyValue : list.find((item) => item.project === project && item.name === loop)?.every ?? '5m');
       setProjectEveryOverridden(typeof everyValue === 'string');
-    } else {
+    } else if (factoryOpen) {
       const settings = asRecord(asRecord(latest.data.document).loops);
       const selected = asRecord(settings[factoryLoop]);
       setFactoryEnabled(typeof selected.enabled === 'boolean' ? selected.enabled ? 'on' : 'off' : 'default');
@@ -204,11 +204,13 @@ export function Loops() {
     <PageHeader title="Loops" />
     <ErrorLine error={loops.error} />
     {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" disabled={Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? () => setFactoryOpen(false) : openFactory}>Edit factory defaults</Button></div> : null}
+    {isOwner && doc.error && !doc.data ? <div className="loop-load-error" role="alert"><span>Couldn’t load loop settings. Factory defaults are unavailable until settings load.</span><Button variant="secondary" onClick={() => void doc.refetch()}>Try again</Button></div> : null}
     {notice ? <p className="muted small" role="status">{notice}</p> : null}
     {!projectEdit && !factoryOpen ? <Problem text={error} /> : null}
+    {!projectEdit && !factoryOpen && conflict ? <Button variant="secondary" onClick={() => void loadLatest()}>Load latest settings</Button> : null}
     {factoryOpen ? <section className="loop-factory-panel" aria-label="Factory loop defaults">
       <h2>Factory loop defaults</h2><p className="muted">Defaults apply to projects without an override for that setting.</p>
-      {doc.isLoading ? <p>Loading settings…</p> : doc.error ? <><p>Couldn’t load settings.</p><Button variant="secondary" onClick={() => void doc.refetch()}>Try again</Button></> : <>
+      {doc.isLoading ? <p>Loading settings…</p> : doc.error ? <p>Couldn’t load settings.</p> : <>
         <label>Loop<select value={factoryLoop} onChange={(event) => { const next = event.target.value; if (factoryDraftDirty) { setPendingFactoryLoop(next); return; } setFactoryLoop(next); const settings = asRecord(loopsConfig[next]); const node = schema.find((item) => item.key === next); const builtin = builtInLoopDefaults(node); setFactoryEnabled(typeof settings.enabled === 'boolean' ? (settings.enabled ? 'on' : 'off') : 'default'); setFactoryEvery(typeof settings.every === 'string' ? settings.every : builtin.every); setFactoryEveryDefault(typeof settings.every !== 'string'); }}>
           {schema.filter((node) => node.key !== 'triggers').map((node) => <option key={node.key} value={node.key}>{loopLabel(node.key)}</option>)}
         </select></label>

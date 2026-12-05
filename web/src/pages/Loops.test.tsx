@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, documentLoading: false, loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
+const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, documentLoading: false, documentError: null as Error | null, documentRefetch: vi.fn(), loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
 vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
 vi.mock('../queries', () => ({
   useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError, data: mocks.refreshedRows ?? mocks.loopRows }) }),
   useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
-  useConfigDocument: () => ({ data: mocks.document, isLoading: mocks.documentLoading, error: null, refetch: async () => ({ isError: false }) }),
+  useConfigDocument: () => ({ data: mocks.document, isLoading: mocks.documentLoading, error: mocks.documentError, refetch: mocks.documentRefetch }),
   useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: false }),
 }));
 
@@ -31,6 +31,8 @@ beforeEach(() => {
   mocks.owner = true;
   mocks.document = configDoc;
   mocks.documentLoading = false;
+  mocks.documentError = null;
+  mocks.documentRefetch.mockReset().mockImplementation(async () => ({ isError: false, data: mocks.document }));
   mocks.loopRows = [row('onett'), row('home', false, '12m')];
   mocks.refreshedRows = null;
   mocks.loopRefetchError = false;
@@ -61,6 +63,38 @@ describe('Loops settings', () => {
     await waitFor(() => expect(screen.getAllByRole('alert')[0]).toHaveTextContent('Enter a duration greater than zero, such as 30s, 5m or 1h.'));
     expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('5 minutes');
     expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('shows a generic server write failure as unsaved and keeps the draft', async () => {
+    mocks.save.mockRejectedValue(new Error('write config: disk full'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('write config: disk full');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.queryByText(/Settings saved/)).toBeNull();
+  });
+
+  it('shows initial config load errors and offers retry while factory editing is disabled', () => {
+    mocks.document = null;
+    mocks.documentError = new Error('offline');
+    renderPage();
+    expect(screen.getByText(/Couldn’t load loop settings/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mocks.documentRefetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+  });
+
+  it('offers latest-settings recovery after an inline toggle conflict', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    await waitFor(() => expect(mocks.documentRefetch).toHaveBeenCalled());
+    expect(screen.queryByText('Settings changed while you were editing.')).toBeNull();
   });
 
   it('clears only the factory interval when the enabled override is Off', async () => {

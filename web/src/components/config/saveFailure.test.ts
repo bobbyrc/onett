@@ -3,14 +3,20 @@ import { ApiError, ConfigApiError } from '../../api';
 import { classifySaveFailure } from './saveFailure';
 
 describe('classifySaveFailure', () => {
-  it('treats a 500 as written but not reloaded, keeping the server message', () => {
-    const err = new ConfigApiError(500, 'listen tcp: address in use', []);
-    expect(classifySaveFailure(err)).toEqual({ kind: 'written-not-reloaded', message: 'listen tcp: address in use' });
+  it('treats a reload failure as written but not reloaded', () => {
+    const message = 'the config was saved, but the daemon could not reload it: listen tcp: address in use';
+    const err = new ConfigApiError(500, message, []);
+    expect(classifySaveFailure(err)).toEqual({ kind: 'written-not-reloaded', message });
   });
 
-  it('treats a plain 500 the same way', () => {
-    const err = new ApiError(500, 'reload failed');
-    expect(classifySaveFailure(err)).toEqual({ kind: 'written-not-reloaded', message: 'reload failed' });
+  it('keeps a generic server error as a refused write', () => {
+    const err = new ApiError(500, 'write config: disk full');
+    expect(classifySaveFailure(err)).toEqual({ kind: 'error', error: err });
+  });
+
+  it('recognizes a config applied before a reload hook failed', () => {
+    const message = 'the config was applied, but a reload hook failed: hook failed';
+    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'written-not-reloaded', message });
   });
 
   it('maps 409 to a conflict', () => {

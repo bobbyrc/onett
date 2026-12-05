@@ -8,16 +8,15 @@ export type SaveFailure =
   | { kind: 'conflict' }
   /** 422: the edited file is invalid. Nothing was written; `problems` says where. */
   | { kind: 'problems'; problems: ConfigProblem[] }
-  /**
-   * 500: onett writes the file before it reloads it, so the new text may already be on disk
-   * even though the save reports failure. The editor must show the file as it is now.
-   */
+  /** 500 after the API confirms it wrote the file but cannot reload it. */
   | { kind: 'written-not-reloaded'; message: string }
   | { kind: 'error'; error: unknown };
 
 export function classifySaveFailure(err: unknown): SaveFailure {
   if (err instanceof ConfigApiError && err.status === 409) return { kind: 'conflict' };
   if (err instanceof ConfigApiError && err.status === 422) return { kind: 'problems', problems: err.problems };
-  if (err instanceof ApiError && err.status === 500) return { kind: 'written-not-reloaded', message: err.message };
+  if (err instanceof ApiError && err.status === 500 && /^(the config was saved, but|the config was applied, but)/i.test(err.message)) {
+    return { kind: 'written-not-reloaded', message: err.message };
+  }
   return { kind: 'error', error: err };
 }

@@ -68,6 +68,15 @@
   font-size: 13px;
 }
 
+.loop-load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--danger);
+}
+
 .loop-factory-panel h2 {
   margin: 0 0 4px;
   font-size: 18px;
