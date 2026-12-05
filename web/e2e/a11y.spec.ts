@@ -59,6 +59,112 @@ test.describe('keyboard, desktop', () => {
     await expect(page).toHaveTitle('Deploys · onett');
   });
 
+  test('Deploys reports an offline paused request and recovers when reconnected', async ({ page }) => {
+    await page.goto('/deploys');
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    await page.context().setOffline(true);
+    await page.locator('.filter-bar select').selectOption('onett');
+    await expect(page.getByText('Cannot reach onett.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('Loading deploys…')).toHaveCount(0);
+    await page.context().setOffline(false);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
+    await expect(page.getByText('Cannot reach onett.')).toHaveCount(0);
+  });
+
+  test('Deploys keeps a recovered session notice when returning to a denied filter offline', async ({ page }) => {
+    let allProjectCalls = 0;
+    await page.route('**/api/v1/deployments*', async (route) => {
+      const url = new URL(route.request().url());
+      const project = url.searchParams.get('project') ?? '';
+      if (project === 'onett') {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+          { id: 'fresh', project: 'onett', ref: 'fresh-ref-123456', provider_id: 'local', state: 'healthy', log: 'fresh release log', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+        ]) });
+      }
+      allProjectCalls++;
+      if (allProjectCalls === 1) return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"forbidden"}' });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 'recovered', project: 'onett', ref: 'recovered-ref-1234', provider_id: 'local', state: 'deploying', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+      ]) });
+    });
+    await page.goto('/deploys');
+    await expect(page.getByText('You don’t have access to deploys.')).toBeVisible();
+    await page.locator('.filter-bar select').selectOption('onett');
+    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('You don’t have access to deploys.')).toHaveCount(0);
+
+    await page.context().setOffline(true);
+    await page.locator('.filter-bar select').selectOption('');
+    await expect(page.getByText('Cannot reach onett.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('You don’t have access to deploys.')).toHaveCount(0);
+    await expect(page.getByText('healthy')).toHaveCount(0);
+    await expect(page.getByText('fresh release log')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View release log' })).toHaveCount(0);
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+
+    await page.context().setOffline(false);
+    await expect(page.getByText('deploying')).toBeVisible();
+    await expect(page.getByText('Cannot reach onett.')).toHaveCount(0);
+  });
+
+  test('Deploys recovers a filter after its pre-denial request settles late on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let releaseOld!: () => void;
+    let oldRequestSeen!: () => void;
+    const oldSeen = new Promise<void>((resolve) => { oldRequestSeen = resolve; });
+    const oldReleased = new Promise<void>((resolve) => { releaseOld = resolve; });
+    let allCalls = 0;
+    await page.route('**/api/v1/projects', (route) => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([{ name: 'denied', repo: 'owner/denied' }, { name: 'recovered', repo: 'owner/recovered' }]),
+    }));
+    await page.route('**/api/v1/deployments*', async (route) => {
+      const project = new URL(route.request().url()).searchParams.get('project') ?? '';
+      if (project === '' && ++allCalls === 1) {
+        oldRequestSeen();
+        await oldReleased;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+          { id: 'stale', project: 'denied', ref: 'stale-ref-123456', provider_id: 'local', state: 'failed', log: 'stale private log', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+        ]) });
+      }
+      if (project === 'denied') return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"forbidden"}' });
+      if (project === 'recovered') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 'recovered', project: 'recovered', ref: 'fresh-ref-123456', provider_id: 'local', state: 'deploying', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+      ]) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([
+        { id: 'current', project: 'current', ref: 'current-ref-123456', provider_id: 'local', state: 'healthy', started_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' },
+      ]) });
+    });
+    await page.goto('/deploys');
+    await oldSeen;
+    const picker = page.locator('.filter-bar select');
+    await picker.selectOption('denied');
+    await expect(page.getByText('You don’t have access to deploys.')).toBeVisible();
+    await picker.selectOption('recovered');
+    await expect(page.getByText('deploying')).toBeVisible();
+    await picker.selectOption('');
+    releaseOld();
+    await expect(page.getByText('Could not load deploys.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(page.getByText('failed')).toHaveCount(0);
+    await expect(page.getByText('stale private log')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'View release log' })).toHaveCount(0);
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await retry.focus();
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('Could not load deploys.')).toHaveCount(0);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
+  });
+
   test('the first Tab stop skips to the page content', async ({ page }) => {
     await page.goto('/tasks');
     await page.locator('main.main').waitFor();
