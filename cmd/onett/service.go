@@ -21,7 +21,7 @@ import (
 // serviceLabel is the launchd label of the daemon. The plist file is named after it.
 const serviceLabel = "io.onett.serve"
 
-// logFileName is the daemon's log, written under the config's data directory.
+// logFileName is the daemon's log, written to ~/Library/Logs/onett.
 const logFileName = "onett.log"
 
 // externalTimeout bounds each command the service and doctor commands run.
@@ -42,6 +42,17 @@ var (
 		}
 		return filepath.Join(home, "Library", "LaunchAgents")
 	}()
+
+	// serviceLogPath is where launchd writes the daemon's output: ~/Library/Logs/onett/onett.log,
+	// not the data directory. launchd opens the file itself, before onett starts, and macOS refuses
+	// launchd a data directory on an external volume, so the job exits with EX_CONFIG (#515).
+	serviceLogPath = func() (string, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("find home directory for ~/Library/Logs: %w", err)
+		}
+		return filepath.Join(home, "Library", "Logs", "onett", logFileName), nil
+	}
 
 	// pause waits between launchctl polls and retries; tests replace it so they do not sleep.
 	pause = time.Sleep
@@ -125,11 +136,17 @@ func serviceInstall(e *env, cfgFlag string) error {
 	if err != nil {
 		return fmt.Errorf("resolve data dir: %w", err)
 	}
-	// launchd opens the log files before the daemon starts, so the directory must exist.
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return fmt.Errorf("create data dir: %w", err)
 	}
-	logPath := filepath.Join(dataDir, logFileName)
+	logPath, err := serviceLogPath()
+	if err != nil {
+		return err
+	}
+	// launchd opens the log file before the daemon starts, so its directory must exist.
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		return fmt.Errorf("create log dir: %w", err)
+	}
 	// launchd starts the daemon with none of this shell's environment, so record each variable
 	// the config references: without them the config does not load. PATH is recorded anyway.
 	data, err := os.ReadFile(absCfg)
@@ -305,15 +322,11 @@ func serviceStatus(e *env, cfgFlag string) error {
 		fmt.Fprintln(e.out, "not installed")
 	}
 
-	cfgPath, err := configPath(cfgFlag)
+	logPath, err := serviceLogPath()
 	if err != nil {
 		return err
 	}
-	if cfg := optionalConfig(cfgPath); cfg != nil {
-		fmt.Fprintf(e.out, "log: %s\n", filepath.Join(cfg.Server.DataDir, logFileName))
-	} else {
-		fmt.Fprintln(e.out, "log: unknown (the config does not load)")
-	}
+	fmt.Fprintf(e.out, "log: %s\n", logPath)
 	return nil
 }
 

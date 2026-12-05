@@ -171,11 +171,12 @@ export const tasks: Task[] = [
     kind: 'review',
     title: 'Review: Show elapsed time on running tool rows from tool_progress',
     role: 'reviewer',
-    status: 'running',
+    status: 'done',
     source: 'shepherd',
     source_ref: `review:${IDS.task}:${SHA}`,
     parent_id: IDS.task,
     updated_at: ago(6),
+    summary: 'Approved the change. The elapsed time is clear while the tool is running.',
   }),
 ];
 
@@ -740,8 +741,8 @@ export const approvals: Approval[] = [
     task_id: IDS.task,
     project: 'onett',
     kind: 'merge',
-    title: tasks[0].title,
-    reason: 'Medium risk: touches user-visible behaviour in web/src/components/Transcript.tsx. Reviewer approved at 9f3c1a7.',
+    title: `Merge: ${tasks[0].title} (#297)`,
+    reason: `Risk **medium**: Touches web/src/components/Transcript.tsx (user-visible behaviour); Diff is 412 lines, over the 400-line default\n\n${PR}/297`,
     status: 'pending',
     head_sha: SHA,
     created_at: ago(12),
@@ -1141,7 +1142,7 @@ const T_DENIED = task(420, {
   blocked_at: ago(480),
   updated_at: ago(480),
 });
-const T_ELAPSED = task(431, {
+export const T_ELAPSED = task(431, {
   id: ulid(431),
   project: 'onett',
   title: 'Show elapsed time on running tool rows from tool_progress',
@@ -1151,14 +1152,34 @@ const T_ELAPSED = task(431, {
   pr_number: 297,
   pr_url: PR + '/297',
 });
+export const T_ELAPSED_REVIEW = task(434, {
+  kind: 'review',
+  title: 'Review: Show elapsed time on running tool rows from tool_progress',
+  role: 'reviewer',
+  status: 'done',
+  parent_id: ulid(431),
+  source: 'shepherd',
+  source_ref: `review:${ulid(431)}:${SHA}`,
+  summary: 'Approved the change. The elapsed time is clear while the tool is running.',
+});
+const T_BACKUP = task(433, {
+  id: ulid(433),
+  project: 'home-lab',
+  title: 'Rotate the backup bucket credentials',
+  status: 'awaiting_approval',
+  risk: 'high',
+  risk_reasons: ['Touches infra/secrets/** (rule: secrets)'],
+  pr_number: 58,
+  pr_url: PR + '/58',
+});
 const T_CHAT = task(441, { id: ulid(441), project: 'onett', title: 'Fix chat threads: system-started turns, viewport scroll, internal links', status: 'running' });
 const A_ELAPSED: Approval = {
   id: ulid(430),
   task_id: ulid(431),
   project: 'onett',
   kind: 'merge',
-  title: T_ELAPSED.title,
-  reason: 'Medium risk: touches user-visible behaviour in web/src/components/Transcript.tsx. Reviewer approved at 9f3c1a7.',
+  title: `Merge: ${T_ELAPSED.title} (#297)`,
+  reason: `Risk **medium**: ${(T_ELAPSED.risk_reasons ?? []).join('; ')}\n\n${PR}/297`,
   status: 'pending',
   head_sha: SHA,
   created_at: ago(12),
@@ -1168,8 +1189,8 @@ const A_BACKUP: Approval = {
   id: ulid(432),
   task_id: ulid(433),
   project: 'home-lab',
-  title: 'Rotate the backup bucket credentials',
-  reason: 'High risk: changes which credentials the nightly backup uses. Reviewer approved at 41be0c2.',
+  title: `Merge: ${T_BACKUP.title} (#${T_BACKUP.pr_number})`,
+  reason: `Risk **${T_BACKUP.risk}**: ${(T_BACKUP.risk_reasons ?? []).join('; ')}\n\n${T_BACKUP.pr_url}`,
   created_at: ago(180),
 };
 const P_DENIED: Problem = {
@@ -1271,16 +1292,7 @@ export const overviewBusy: OverviewState = {
     T_DENIED,
     T_ELAPSED,
     T_CHAT,
-    task(433, {
-      id: ulid(433),
-      project: 'home-lab',
-      title: 'Rotate the backup bucket credentials',
-      status: 'awaiting_approval',
-      risk: 'high',
-      risk_reasons: ['Touches infra/secrets/** (rule: secrets)'],
-      pr_number: 58,
-      pr_url: PR + '/58',
-    }),
+    T_BACKUP,
     task(443, { id: ulid(443), project: 'widgets', title: 'Fix flaky widget cache test', status: 'running' }),
   ],
   runs: [
