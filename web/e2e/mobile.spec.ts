@@ -967,10 +967,8 @@ for (const vp of VIEWPORTS) {
       await releaseConversation[1]!();
       await releaseLogs[0]!();
       await expect(warning).toBeVisible();
-      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(3);
+      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(2);
       await releaseLogs[1]!();
-      await expect(warning).toBeVisible();
-      await releaseLogs[2]!();
       await expect(warning).toHaveCount(0);
     });
 
@@ -1042,7 +1040,7 @@ for (const vp of VIEWPORTS) {
       });
       await page.route(runALog, async (route) => {
         aLogRequests += 1;
-        if (sockets.length < 2 || aLogRequests < 3) return route.fulfill({ json: [] });
+        if (sockets.length < 2 || aLogRequests < 2) return route.fulfill({ json: [] });
         await new Promise<void>((resolve) => heldA.push(async () => {
           await route.fulfill({ json: [{ run_id: runA, seq: 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'late run A' }] });
           resolve();

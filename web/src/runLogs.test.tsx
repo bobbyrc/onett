@@ -5,6 +5,7 @@ import type { OnettEvent, LogLine } from './types';
 
 type Listener = (ev: OnettEvent) => void;
 const listeners = new Set<Listener>();
+let liveStatus: 'live' | 'reconnecting' = 'live';
 
 vi.mock('./events', () => ({
   eventStream: { runLogReadStarted: () => null, runLogReadSettled: () => {}, runLogViewChanged: () => {} },
@@ -13,7 +14,7 @@ vi.mock('./events', () => ({
     return () => listeners.delete(l);
   },
   watch: () => ({ ready: Promise.resolve(), release: () => {} }),
-  useLiveStatus: () => 'live',
+  useLiveStatus: () => liveStatus,
 }));
 vi.mock('./api', () => ({ getRunLogs: vi.fn(async () => []) }));
 
@@ -34,6 +35,7 @@ const emit = (lines: LogLine[]) =>
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   frames = [];
+  liveStatus = 'live';
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {
     frames = [];
@@ -59,6 +61,41 @@ async function mount(runId = 'r1', active = true) {
 }
 
 describe('useRunLogLines batching', () => {
+  it('does not treat the previous socket acknowledgement as current during reconnect', async () => {
+    liveStatus = 'reconnecting';
+    vi.mocked(getRunLogs).mockResolvedValueOnce([line(1)]).mockResolvedValueOnce([line(2)]);
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(1);
+
+    liveStatus = 'live';
+    hook.rerender();
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1, 2]);
+  });
+
+  it('keeps a slow poll response when the next poll interval elapses', async () => {
+    liveStatus = 'reconnecting';
+    let poll!: () => void;
+    vi.stubGlobal('setInterval', (callback: () => void) => { poll = callback; return 1; });
+    vi.stubGlobal('clearInterval', () => {});
+    let release!: (lines: LogLine[]) => void;
+    vi.mocked(getRunLogs).mockResolvedValueOnce([]).mockImplementationOnce(
+      () => new Promise((resolve) => { release = resolve; }),
+    );
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+    act(() => poll());
+    await act(async () => {});
+    act(() => poll());
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+
+    await act(async () => release([line(1)]));
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
+  });
+
   it('ignores a late log response from the previous run after switching runs', async () => {
     let releaseA!: (lines: LogLine[]) => void;
     vi.mocked(getRunLogs)

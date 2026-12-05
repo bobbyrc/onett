@@ -46,6 +46,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const liveRef = useRef(live);
   const requestEpochRef = useRef(0);
   const requestIdRef = useRef(0);
+  const catchUpInFlightRef = useRef<{ runId: string; epoch: number; promise: Promise<void> } | null>(null);
+  const catchUpAfterSubscriptionRef = useRef<{ runId: string; epoch: number } | null>(null);
   // Update during render so a response arriving between render and effect cleanup is already stale.
   currentRunIdRef.current = runId;
   if (liveRef.current !== live) {
@@ -116,21 +118,45 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (!active) batcherRef.current?.flush();
   }, [active]);
 
-  const catchUp = async (afterSubscription = false) => {
+  const catchUp = async (afterSubscription = false): Promise<void> => {
     if (!runId) return;
+    // Slow polls may outlast the polling interval. Let the existing read finish and merge its
+    // response; a post-ack read queues behind it so a pre-ack poll cannot prove recovery.
+    const requestEpoch = requestEpochRef.current;
+    const inFlight = catchUpInFlightRef.current;
+    if (inFlight?.runId === runId && inFlight.epoch === requestEpoch) {
+      if (afterSubscription) catchUpAfterSubscriptionRef.current = { runId, epoch: requestEpoch };
+      await inFlight.promise;
+      return;
+    }
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode, afterSubscription);
     const requestId = ++requestIdRef.current;
-    const requestEpoch = requestEpochRef.current;
     const isCurrent = () => currentRunIdRef.current === runId
       && requestEpochRef.current === requestEpoch && requestIdRef.current === requestId;
+    const request = (async () => {
+      try {
+        const more = await fetchLogsAfter(runId, storedSeqRef.current);
+        if (!isCurrent()) return;
+        storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
+        if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
+        eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
+      } catch {
+        // The next poll or reconnect tries again.
+      }
+    })();
+    const currentRequest = { runId, epoch: requestEpoch, promise: request };
+    catchUpInFlightRef.current = currentRequest;
     try {
-      const more = await fetchLogsAfter(runId, storedSeqRef.current);
-      if (!isCurrent()) return;
-      storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
-      if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
-      eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
-    } catch {
-      // The next poll or reconnect tries again.
+      await request;
+    } finally {
+      if (catchUpInFlightRef.current === currentRequest) catchUpInFlightRef.current = null;
+    }
+    const queued = catchUpAfterSubscriptionRef.current;
+    if (queued && currentRunIdRef.current === queued.runId && requestEpochRef.current === queued.epoch) {
+      catchUpAfterSubscriptionRef.current = null;
+      await catchUp(true);
+    } else if (queued) {
+      catchUpAfterSubscriptionRef.current = null;
     }
   };
 
@@ -154,10 +180,10 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // the initial load and the confirmation: an earlier catch-up would read a log that is not loaded
   // yet and pick up only the first page.
   useEffect(() => {
-    if (loaded && subscribedRunId === runId) void catchUp(true);
+    if (loaded && live && subscribedRunId === runId) void catchUp(true);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, subscribedRunId, runId]);
+  }, [loaded, live, subscribedRunId, runId]);
 
   // Poll while the run is active and the stream is not delivering.
   useEffect(() => {
@@ -167,14 +193,6 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, active, live, runId]);
-
-  // Lines emitted while the stream was down are never replayed, so fetch them on reconnect.
-  useEffect(() => {
-    // A run discovered on an already-open socket has its own acknowledgement; the shared live
-    // status cannot prove that this newly added watch is installed yet.
-    if (runId && loaded && live && subscribedRunId === runId) void catchUp(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, live, runId, subscribedRunId]);
 
   return { lines, loading: !!runId && !loaded && !error, error: error ? (error as Error) : undefined };
 }
