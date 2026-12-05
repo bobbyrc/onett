@@ -14,6 +14,9 @@ for (const viewport of [
     test('keeps two projects compact and preserves edit, save, remove and add navigation', async ({ page }) => {
       await mockBackend(page);
       let storedConfigDocument = structuredClone(d.configDocument) as ConfigDocument;
+      const configRoot = storedConfigDocument.document as Record<string, unknown>;
+      const projects = configRoot.projects as Record<string, Record<string, unknown>>;
+      projects.onett.observe = [{ name: 'observer'.repeat(12), type: 'exec' }];
       await page.route('**/api/v1/config/document', async (route) => {
         if (route.request().method() === 'GET') {
           await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(storedConfigDocument) });
@@ -74,6 +77,8 @@ for (const viewport of [
       await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('bobbyrc/onett');
       await expect(project.getByRole('button', { name: 'Basics' })).toHaveAttribute('aria-expanded', 'true');
       await expect(project.getByRole('button', { name: /Before every task/ })).toHaveAttribute('aria-expanded', 'false');
+      await expect(project.getByRole('button', { name: /Watch production/ })).toContainText('observer'.repeat(12));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       if (viewport.name === 'phone') {
         expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(3 * viewport.height);
       }

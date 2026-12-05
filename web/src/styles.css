@@ -2685,6 +2685,11 @@ a.board-window:hover .board-name {
   cursor: pointer;
 }
 
+.project-subsection-toggle > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .project-subsection-toggle:hover {
   color: var(--accent);
 }
