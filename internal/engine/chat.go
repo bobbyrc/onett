@@ -210,6 +210,10 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		startCtx = context.WithoutCancel(runCtx)
 	}
 	prompt := text + chatSnapshot(cfg, conv)
+	if conv.SessionID != "" && resumeSessionID == "" {
+		// The session came from another harness, which cannot resume it: say the history is gone.
+		prompt = harnessSwitchNote + prompt
+	}
 	sess, err := h.Start(startCtx, harness.Spec{
 		RunID:           run.ID,
 		Workdir:         dir,
