@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, loopRows: [] as unknown[], loopRefetchError: false }));
+const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, documentLoading: false, loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
 vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
 vi.mock('../queries', () => ({
-  useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError }) }),
+  useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError, data: mocks.refreshedRows ?? mocks.loopRows }) }),
   useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
-  useConfigDocument: () => ({ data: mocks.document, isLoading: false, error: null, refetch: async () => ({ isError: false }) }),
+  useConfigDocument: () => ({ data: mocks.document, isLoading: mocks.documentLoading, error: null, refetch: async () => ({ isError: false }) }),
   useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: false }),
 }));
 
@@ -30,7 +30,9 @@ function renderPage() { return render(<MemoryRouter><Loops /></MemoryRouter>); }
 beforeEach(() => {
   mocks.owner = true;
   mocks.document = configDoc;
+  mocks.documentLoading = false;
   mocks.loopRows = [row('onett'), row('home', false, '12m')];
+  mocks.refreshedRows = null;
   mocks.loopRefetchError = false;
   mocks.save.mockReset().mockResolvedValue({ version: 'v2' });
 });
@@ -107,15 +109,47 @@ describe('Loops settings', () => {
     expect(screen.getAllByText('home').length).toBeGreaterThan(0);
   });
 
-  it('keeps project reset limited to enabled and interval', async () => {
+  it('stages project reset so Cancel preserves saved overrides', async () => {
     renderPage();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('5m');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Enabled override · interval override/).length).toBeGreaterThan(0);
+  });
+
+  it('clears only the project enabled and interval overrides after staged reset is saved', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset project override' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
       { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
       { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
     ]);
+  });
+
+  it('does not open factory editing until the config document has loaded', () => {
+    mocks.document = null;
+    mocks.documentLoading = true;
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+    expect(screen.queryByRole('region', { name: 'Factory loop defaults' })).toBeNull();
+  });
+
+  it('confirms an Off project edit as Off even when changing its interval', async () => {
+    mocks.refreshedRows = [row('onett', false, '8m'), row('home', false, '12m')];
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]);
+    const enabledControl = screen.getAllByRole('combobox', { name: 'Enabled' })[0] as HTMLSelectElement;
+    fireEvent.change(enabledControl, { target: { value: 'off' } });
+    expect(enabledControl).toHaveValue('off');
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '8m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Is off.');
   });
 
   it('hides editing controls from viewers', () => {
