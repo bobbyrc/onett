@@ -458,7 +458,8 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
-        if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
+        // The ready selector is the app-specific signal that this scene can be captured. Waiting
+        // for every network request to stop is unreliable because the chat page keeps a live socket.
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.
         await page.addStyleTag({
@@ -472,6 +473,18 @@ for (const v of VARIANTS) {
           }
           const head = page.locator('.tl-head').first();
           if (await head.count()) await head.click();
+        }
+        // Long code lines otherwise scroll horizontally and appear cut off in phone captures.
+        if (v.mobile) {
+          const wrap = page.getByRole('button', { name: /^Wrap long lines in / }).first();
+          if (await wrap.count()) {
+            await wrap.click();
+            await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+            await wrap.evaluate((button) => button.blur());
+            await expect
+              .poll(() => page.locator('.code-block-wrap pre code').first().evaluate((code) => code.scrollWidth <= code.clientWidth))
+              .toBe(true);
+          }
         }
         if (scene.pick) await page.getByRole('button', { name: new RegExp(`^${scene.pick}`) }).click();
         // Threads open at the bottom; make sure of it before the shot.
