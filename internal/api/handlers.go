@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os/exec"
@@ -69,11 +70,12 @@ type TaskDetail struct {
 // always an array ([] when none) and deploy is an object or null.
 type ProjectView struct {
 	config.Project
-	Observe  []config.Observer `json:"observe"`
-	Deploy   *config.Deploy    `json:"deploy"`
-	Paused   bool              `json:"paused"`
-	PausedBy string            `json:"paused_by"`
-	Counts   map[string]int    `json:"counts"`
+	ProjectID string            `json:"project_id"`
+	Observe   []config.Observer `json:"observe"`
+	Deploy    *config.Deploy    `json:"deploy"`
+	Paused    bool              `json:"paused"`
+	PausedBy  string            `json:"paused_by"`
+	Counts    map[string]int    `json:"counts"`
 }
 
 // Stats is the body of GET /stats.
@@ -188,8 +190,20 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 	// The CLI sends the run it is called from, so a task an agent creates names that run. Only
 	// the API token is trusted to say so: a signed-in person's header is ignored.
 	var createdByRun string
+	projectID := ""
+	scoped := false
 	if p, ok := principalFrom(r.Context()); ok && p.token {
 		createdByRun = r.Header.Get(RunIDHeader)
+		if p.scoped {
+			projectID = p.projectID
+			scoped = true
+			source = domain.SourceChatPrefix + p.conversationID
+		}
+	}
+	if projectID == "" && in.Project != "" {
+		if identity, err := s.opts.Store.GetProjectIdentity(r.Context(), in.Project); err == nil && !identity.Archived {
+			projectID = identity.ID
+		}
 	}
 	atts, err := s.taskAttachments(r.Context(), in.Attachments)
 	if err != nil {
@@ -199,6 +213,8 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 	t, err := s.opts.Controller.CreateTask(r.Context(), domain.Task{
 		Attachments:  atts,
 		Project:      in.Project,
+		ProjectID:    projectID,
+		Scoped:       scoped,
 		Kind:         in.Kind,
 		Title:        in.Title,
 		Body:         in.Body,
@@ -368,15 +384,26 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	all, err := s.opts.Store.ListApprovals(ctx, "")
-	if err != nil {
-		s.fail(w, err)
-		return
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := runs[:0]
+		for _, run := range runs {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
+				filtered = append(filtered, run)
+			}
+		}
+		runs = filtered
 	}
 	var approvals []domain.Approval
-	for _, a := range all {
-		if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a)) {
-			approvals = append(approvals, a)
+	if p, ok := principalFrom(r.Context()); !ok || !p.scoped {
+		all, err := s.opts.Store.ListApprovals(ctx, "")
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		for _, a := range all {
+			if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a)) {
+				approvals = append(approvals, a)
+			}
 		}
 	}
 	children, err := s.opts.Store.ListTasks(ctx, store.TaskFilter{ParentID: id, Limit: defaultLimit})
@@ -384,12 +411,33 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := children[:0]
+		for _, child := range children {
+			if child.ProjectID == p.projectID {
+				filtered = append(filtered, child)
+			}
+		}
+		children = filtered
+	}
 	writeJSON(w, http.StatusOK, TaskDetail{
 		Task:      task,
 		Runs:      nonNil(runs),
 		Approvals: nonNil(approvals),
 		Children:  nonNil(children),
 	})
+}
+
+func scopedRunAuthority(ctx context.Context, st store.Store, run domain.Run, projectID string) bool {
+	if run.ProjectID != projectID {
+		return false
+	}
+	if run.ConversationID != "" {
+		conv, err := st.GetConversation(ctx, run.ConversationID)
+		return err == nil && conv.ProjectID == projectID
+	}
+	task, err := st.GetTask(ctx, run.TaskID)
+	return err == nil && task.ProjectID == projectID && task.Scoped
 }
 
 func (s *server) cancelTask(w http.ResponseWriter, r *http.Request) {
@@ -425,14 +473,24 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runs, err := s.opts.Store.ListRuns(r.Context(), store.RunFilter{
-		TaskID:   q.Get("task_id"),
-		Project:  q.Get("project"),
-		Statuses: csvQuery[domain.RunStatus](q, "status"),
-		Limit:    limit,
+		TaskID:    q.Get("task_id"),
+		Project:   q.Get("project"),
+		ProjectID: q.Get("project_id"),
+		Statuses:  csvQuery[domain.RunStatus](q, "status"),
+		Limit:     limit,
 	})
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := runs[:0]
+		for _, run := range runs {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
+				filtered = append(filtered, run)
+			}
+		}
+		runs = filtered
 	}
 	writeJSON(w, http.StatusOK, nonNil(runs))
 }
@@ -609,6 +667,15 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, item)
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
+	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
 
@@ -623,6 +690,15 @@ func (s *server) listSignals(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
 	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
@@ -639,6 +715,15 @@ func (s *server) listFriction(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
+	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
 
@@ -654,10 +739,16 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 		if p == nil {
 			p = &config.Project{Name: name}
 		}
+		identity, err := s.opts.Store.GetProjectIdentity(ctx, name)
+		if err != nil {
+			s.fail(w, fmt.Errorf("project identity %q: %w", name, err))
+			return
+		}
 		tasks, err := s.opts.Store.ListTasks(ctx, store.TaskFilter{
-			Project:  name,
-			Statuses: projectCountStatuses,
-			Limit:    10000,
+			Project:   name,
+			ProjectID: identity.ID,
+			Statuses:  projectCountStatuses,
+			Limit:     10000,
 		})
 		if err != nil {
 			s.fail(w, err)
@@ -676,12 +767,13 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			observe = []config.Observer{}
 		}
 		out = append(out, ProjectView{
-			Project:  *p,
-			Observe:  observe,
-			Deploy:   p.Deploy,
-			Paused:   pausedBy != "",
-			PausedBy: pausedBy,
-			Counts:   counts,
+			Project:   *p,
+			ProjectID: identity.ID,
+			Observe:   observe,
+			Deploy:    p.Deploy,
+			Paused:    pausedBy != "",
+			PausedBy:  pausedBy,
+			Counts:    counts,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -930,6 +1022,8 @@ func (s *server) getConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) reloadConfig(w http.ResponseWriter, r *http.Request) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	if err := s.opts.Controller.ReloadConfig(r.Context()); err != nil {
 		s.fail(w, err)
 		return
@@ -962,6 +1056,15 @@ func (s *server) listConversations(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, c := range out {
+			if c.ID == p.conversationID {
+				filtered = append(filtered, c)
+			}
+		}
+		out = filtered
 	}
 	s.backfillTitles(r.Context(), out)
 	ids := make([]string, len(out))
@@ -1042,23 +1145,84 @@ func (s *server) backfillTitles(ctx context.Context, convs []domain.Conversation
 
 func (s *server) createConversation(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title   string `json:"title"`
-		Project string `json:"project"`
+		Title          string `json:"title"`
+		Project        string `json:"project"`
+		ProjectID      string `json:"project_id"`
+		FirstMessage   string `json:"first_message,omitempty"`
+		IdempotencyKey string `json:"idempotency_key,omitempty"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if in.Project != "" {
-		if _, ok := s.opts.Controller.Config().Projects[in.Project]; !ok {
-			s.fail(w, invalidf("unknown project %q", in.Project))
+	var identity domain.ProjectIdentity
+	cfg := s.opts.Controller.Config()
+	if in.Project != "" && cfg.Projects[in.Project] == nil {
+		s.fail(w, invalidf("unknown project %q", in.Project))
+		return
+	}
+	if in.ProjectID != "" {
+		var err error
+		identity, err = s.opts.Store.GetProjectIdentityByID(r.Context(), in.ProjectID)
+		if err != nil {
+			s.fail(w, invalidf("unknown project identity"))
+			return
+		}
+		if identity.Archived || cfg.Projects[identity.Name] == nil || in.Project != "" && in.Project != identity.Name {
+			s.fail(w, invalidf("project identity does not match an active project"))
+			return
+		}
+		in.Project = identity.Name
+	}
+	if in.FirstMessage != "" && (identity.ID == "" || in.ProjectID == "" || in.IdempotencyKey == "") {
+		s.fail(w, invalidf("first_message requires project_id and idempotency_key"))
+		return
+	}
+	if in.FirstMessage != "" {
+		p, ok := principalFrom(r.Context())
+		if !ok || p.token || p.user.Role != domain.RoleOwner {
+			writeErrorMsg(w, http.StatusForbidden, "only a signed-in owner may start project chat")
 			return
 		}
 	}
-	c, err := s.opts.Store.CreateConversation(r.Context(), domain.Conversation{
-		Title:   in.Title,
-		Project: in.Project,
-	})
+	if in.FirstMessage == "" && in.IdempotencyKey != "" {
+		s.fail(w, invalidf("idempotency_key requires first_message"))
+		return
+	}
+	conversation := domain.Conversation{
+		Title:     in.Title,
+		Project:   in.Project,
+		ProjectID: identity.ID,
+	}
+	if in.FirstMessage != "" {
+		if conversation.Untitled() {
+			if title := domain.TitleFromMessage(in.FirstMessage, ""); title != "" {
+				conversation.Title = title
+			}
+		}
+		c, message, created, err := s.opts.Store.CreateConversationWithFirstMessage(r.Context(), conversation, domain.ChatMessage{
+			Role: "user", Text: in.FirstMessage, Queued: true,
+		}, in.IdempotencyKey)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if err := s.opts.Controller.StartStoredChatMessage(r.Context(), c.ID, message.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		writeJSON(w, status, struct {
+			Conversation domain.Conversation `json:"conversation"`
+			Message      domain.ChatMessage  `json:"message"`
+			Created      bool                `json:"created"`
+		}{c, message, created})
+		return
+	}
+	c, err := s.opts.Store.CreateConversation(r.Context(), conversation)
 	if err != nil {
 		s.fail(w, err)
 		return

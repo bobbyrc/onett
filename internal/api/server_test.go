@@ -225,6 +225,12 @@ func (f *fakeCtl) SendChat(_ context.Context, convID, text string) (domain.ChatM
 	return domain.ChatMessage{ID: "msg-1", ConversationID: convID, Role: "user", Text: text}, nil
 }
 
+func (f *fakeCtl) StartStoredChatMessage(_ context.Context, conversationID, messageID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.note("StartStoredChatMessage:" + conversationID + ":" + messageID)
+}
+
 // BuiltinPrompt and AgentPrompt stand in for the engine's embedded prompts (the engine imports
 // this package, so the test cannot import it). A built-in reads as "# Role: <name>".
 func (f *fakeCtl) BuiltinPrompt(name string) (string, error) {
@@ -286,6 +292,11 @@ func newHarness(t *testing.T) *harness {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := events.NewBus(st, logger)
 	ctl := &fakeCtl{cfg: testConfig(), errs: map[string]error{}}
+	identities := make([]domain.ProjectIdentity, 0, len(ctl.cfg.Projects))
+	for name, project := range ctl.cfg.Projects {
+		identities = append(identities, domain.ProjectIdentity{Name: name, Repo: project.Repo, Path: project.Path})
+	}
+	require.NoError(t, st.ReconcileProjects(context.Background(), identities))
 	x := &harness{st: st, bus: bus, ctl: ctl}
 	x.h = NewServer(Options{
 		Store:      st,
@@ -904,6 +915,7 @@ func TestProjectViewShapeWithoutObserversOrDeployer(t *testing.T) {
 	require.Len(t, projects, 1)
 	assert.JSONEq(t, `[]`, string(projects[0]["observe"]), "observe is an array even when empty")
 	assert.JSONEq(t, `null`, string(projects[0]["deploy"]), "deploy is null when unset")
+	assert.NotEmpty(t, string(projects[0]["project_id"]), "the UI uses this stable ID when creating project chat")
 	assert.Contains(t, rec.Body.String(), `"observe":[]`)
 	assert.Contains(t, rec.Body.String(), `"deploy":null`)
 }

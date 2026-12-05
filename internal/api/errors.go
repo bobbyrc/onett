@@ -7,4 +7,6 @@ var (
 	ErrInvalid = errors.New("invalid request")
 	// ErrConflict marks a request that clashes with current state (HTTP 409).
 	ErrConflict = errors.New("conflict")
+	// ErrConfigApplied marks a reload error after the new config and project identities were committed.
+	ErrConfigApplied = errors.New("config applied")
 )
