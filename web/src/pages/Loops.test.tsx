@@ -833,6 +833,19 @@ describe('Loops settings', () => {
     expect(screen.getAllByText('home').length).toBeGreaterThan(0);
   });
 
+  it('keeps a confirmed save outcome when a later read retry also fails', async () => {
+    mocks.loopRefetchError = true;
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText('Settings saved. Onett couldn’t reload the settings.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh settings' })).toBeEnabled());
+    expect(screen.getByRole('status')).toHaveTextContent('Settings saved. Onett couldn’t reload the settings.');
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
   it('stages project reset so Cancel preserves saved overrides', async () => {
     renderPage();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
@@ -1105,6 +1118,23 @@ describe('Loops settings', () => {
     expect(await screen.findByText(/already follows the saved Enabled setting/)).toBeTruthy();
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect((mocks.document as typeof configDoc).document.projects.home.loops.issue_intake).toBeUndefined();
+  });
+
+  it('routes an unresolved factory reference through the editor instead of writing from a stale runtime switch', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '5m' } } } };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
+    mocks.loopRows = [row('onett', true), row('home', false, '12m')];
+    mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load latest settings' })).toBeNull());
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeEnabled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
   it('does not report a failed read as saved after a rejected config write', async () => {
