@@ -458,8 +458,7 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
-        // The ready selector is the app-specific signal that this scene can be captured. Waiting
-        // for every network request to stop is unreliable because the chat page keeps a live socket.
+        if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.
         await page.addStyleTag({
@@ -493,6 +492,22 @@ for (const v of VARIANTS) {
             if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
           }
         });
+        if (v.mobile && scene.name === 'chat-thread-open') {
+          const codeBlock = page.locator('.code-block-wrap').first();
+          const toolbar = codeBlock.locator('.code-block-bar');
+          const copy = toolbar.getByRole('button', { name: /^Copy/ });
+          const wrap = toolbar.getByRole('button', { name: /^Wrap long lines in / });
+          await codeBlock.scrollIntoViewIfNeeded();
+          await expect(toolbar.locator('.code-block-lang')).toBeInViewport();
+          await expect(copy).toBeInViewport();
+          await expect(wrap).toBeInViewport();
+          await expect
+            .poll(() => codeBlock.locator('pre').evaluate((pre) => {
+              const rect = pre.getBoundingClientRect();
+              return rect.top >= 0 && rect.bottom <= window.innerHeight;
+            }))
+            .toBe(true);
+        }
         if (scene.focus) {
           const field = page.locator('.composer textarea').first();
           await field.click();
