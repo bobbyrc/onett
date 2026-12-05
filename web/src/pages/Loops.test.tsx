@@ -383,10 +383,11 @@ describe('Loops settings', () => {
 
   it('keeps a conflicted draft when latest settings load, and requires reopening before saving', async () => {
     const { ConfigApiError } = await import('../api');
-    const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '15m' } } } };
+    mocks.document = { ...configDoc, version: 'v2' };
+    const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '15m' } } } };
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
     mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
-    renderPage();
+    const view = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
@@ -395,6 +396,17 @@ describe('Loops settings', () => {
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
     expect(mocks.save).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    view.rerender(<MemoryRouter><Loops /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    const factory = within(screen.getByRole('region', { name: 'Factory loop defaults' }));
+    expect(factory.getByLabelText('Enabled')).toHaveValue('off');
+    expect(factory.getByLabelText('Run every')).toHaveValue('15m');
+    fireEvent.change(factory.getByLabelText('Run every'), { target: { value: '12m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].version).toBe('v3');
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '12m' }]);
   });
 
   it('keeps a daemon reload-hook failure visible after refreshing runtime and config reads', async () => {

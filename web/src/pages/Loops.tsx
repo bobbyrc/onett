@@ -170,8 +170,8 @@ export function Loops() {
       setLoadingLatest(false);
       return;
     }
-    setDraftDocument(latest.data);
     if (!projectEdit && !factoryOpen) {
+      setDraftDocument(latest.data);
       setConflict(false);
       setError('Latest settings loaded. You can make a new edit; the rejected change was not replayed.');
     } else {
