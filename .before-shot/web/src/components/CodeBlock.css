@@ -1,0 +1,170 @@
+/* Fenced code blocks in Markdown: header bar, wrap toggle and syntax colours (all --chat-* tokens). */
+
+.markdown .code-block {
+  margin: var(--chat-space-3) 0;
+  border: 1px solid var(--chat-border);
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-code-bg);
+  color: var(--chat-fg);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.code-block-slot {
+  display: contents;
+}
+
+.code-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--chat-space-2);
+  padding: 0 var(--chat-space-1) 0 var(--chat-space-3);
+  border-bottom: 1px solid var(--chat-border);
+  font-family: var(--chat-font);
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+}
+
+.code-block-lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-block-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-1);
+  flex: none;
+}
+
+.code-block-status {
+  color: var(--chat-fg);
+  padding-right: var(--chat-space-1);
+}
+
+.code-block-btn {
+  min-height: 28px;
+  padding: 0 var(--chat-space-2);
+  border: 0;
+  border-radius: var(--chat-radius-sm);
+  background: transparent;
+  color: var(--chat-fg-faint);
+  font: inherit;
+  cursor: pointer;
+}
+
+.code-block-btn:hover,
+.code-block-btn:focus-visible {
+  color: var(--chat-fg-strong);
+}
+
+.code-block-btn:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: -2px;
+}
+
+/* On state: bright text and an underline, not colour alone. */
+.code-block-btn[aria-pressed='true'] {
+  color: var(--chat-fg-strong);
+  text-decoration: underline;
+}
+
+@media (pointer: coarse) {
+  .code-block-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* The block's own border replaces the pre's. */
+.markdown .code-block pre {
+  margin: 0;
+  border: 0;
+  background: none;
+  overflow-x: auto;
+  padding: var(--chat-space-3);
+  font-family: var(--chat-font-mono);
+  font-size: var(--chat-text-code);
+  line-height: var(--chat-leading);
+  color: var(--chat-fg);
+}
+
+.markdown .code-block pre code {
+  font: inherit;
+}
+
+.markdown .code-block-wrap pre {
+  overflow-x: visible;
+}
+
+.markdown .code-block-wrap pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-built_in,
+.hljs-literal,
+.hljs-doctag {
+  color: var(--chat-syntax-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-meta .hljs-string {
+  color: var(--chat-syntax-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--chat-syntax-number);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--chat-syntax-comment);
+}
+
+.hljs-title,
+.hljs-section {
+  color: var(--chat-syntax-function);
+}
+
+.hljs-type,
+.hljs-class .hljs-title {
+  color: var(--chat-syntax-type);
+}
+
+.hljs-meta,
+.hljs-attr,
+.hljs-attribute,
+.hljs-name,
+.hljs-tag,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--chat-syntax-meta);
+}
+
+.hljs-addition {
+  color: var(--chat-diff-add-fg);
+}
+
+.hljs-deletion {
+  color: var(--chat-diff-del-fg);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: bold;
+}

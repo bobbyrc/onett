@@ -38,6 +38,10 @@ type SchemaNode struct {
 	Enum []string `json:"enum,omitempty"`
 	// SecretEnv marks a string that names an environment variable holding a secret, never the secret.
 	SecretEnv bool `json:"secret_env,omitempty"`
+	// Ref marks a string whose value must be the name of an entry of another top-level map:
+	// "harnesses", "agents", "policies" or "projects". The UI shows a dropdown of that map's keys
+	// from the document being edited. On a map of strings (routing) it sits on the map's item.
+	Ref string `json:"ref,omitempty"`
 	// Discriminator (variant only) is the sibling key whose value picks the variant: "type".
 	Discriminator string `json:"discriminator,omitempty"`
 	// Default is the value the setting has when the file leaves it out: a string, a number, true
@@ -237,10 +241,13 @@ func (b schemaBuilder) structNode(t reflect.Type, base string, v reflect.Value) 
 			node = b.variantNode(kind)
 		}
 		if tag := sf.Tag.Get("onett"); tag != "" {
-			if tag != "secret_env" || node.Type != "string" {
-				panic(fmt.Sprintf("config schema: %s has onett tag %q, want secret_env on a string", helpKey, tag))
+			if ref, ok := strings.CutPrefix(tag, "ref:"); ok {
+				b.setRef(&node, helpKey, ref)
+			} else if tag != "secret_env" || node.Type != "string" {
+				panic(fmt.Sprintf("config schema: %s has onett tag %q, want secret_env on a string or ref:<map>", helpKey, tag))
+			} else {
+				node.SecretEnv = true
 			}
-			node.SecretEnv = true
 		}
 		if tag := sf.Tag.Get("default"); tag != "" {
 			d, err := strconv.ParseBool(tag)
@@ -269,6 +276,25 @@ func (b schemaBuilder) structNode(t reflect.Type, base string, v reflect.Value) 
 		}
 	}
 	return SchemaNode{Type: "section", Fields: fields}
+}
+
+// refTargets are the top-level maps of Config that a `ref:` tag may name.
+var refTargets = map[string]bool{"harnesses": true, "agents": true, "policies": true, "projects": true}
+
+// setRef marks node as naming an entry of the map ref. A string carries the mark itself; a map of
+// strings (the routing table) carries it on its values.
+func (schemaBuilder) setRef(node *SchemaNode, helpKey, ref string) {
+	if !refTargets[ref] {
+		panic(fmt.Sprintf("config schema: %s refers to %q, which is not a top-level map", helpKey, ref))
+	}
+	switch {
+	case node.Type == "string":
+		node.Ref = ref
+	case node.Type == "map" && node.Item != nil && node.Item.Type == "string":
+		node.Item.Ref = ref
+	default:
+		panic(fmt.Sprintf("config schema: %s has a ref tag, want it on a string or a map of strings", helpKey))
+	}
 }
 
 // variantNode builds the `options` schema for kind: one section per type, chosen by the sibling

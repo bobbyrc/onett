@@ -1,0 +1,5124 @@
+openapi: 3.1.0
+info:
+  title: onett
+  version: v1
+  summary: HTTP API of the onett agent factory.
+  description: |
+    Every client (the web UI, the `onett` CLI, the orchestrator agent, and native or mobile
+    apps) uses this API. It is the source for client code generation. The prose contract is in
+    docs/api.md. `internal/api/openapi_test.go` fails when a route is added, removed or renamed
+    without a matching change here.
+
+    Times are RFC 3339 strings. Fields marked optional are omitted by the server when they are
+    empty (Go `omitempty`), so clients must treat a missing key and a zero value the same way.
+
+    Errors use the `Error` schema: `{"error": "<message>"}`. The status codes are 400 (invalid
+    request), 401 (missing or wrong token), 404 (not found), 409 (conflict with current state)
+    and 500 (internal error; the message is hidden).
+
+    Requests that contain unknown JSON fields are rejected with 400.
+  license:
+    name: Proprietary
+servers:
+  - url: http://127.0.0.1:7777/api/v1
+    description: Local onett daemon (default listen address)
+security:
+  - bearer: []
+  - session: []
+tags:
+  - name: auth
+    description: Sign-in, sign-out and the signed-in user's own password. Sessions are cookies.
+  - name: users
+    description: Accounts and roles. Owner sessions only.
+  - name: secrets
+    description: Write-only secrets.env entries. Owner sessions only; values are never sent back.
+  - name: health
+  - name: events
+    description: Server-Sent Event stream for the CLI, the WebSocket stream for the web UI, and stored event history.
+  - name: stats
+  - name: control
+    description: The global pause switch.
+  - name: projects
+  - name: agents
+  - name: tasks
+  - name: goals
+    description: Objectives the orchestrator works toward unattended, one step at a time.
+  - name: triggers
+    description: Owner-defined rules that start an orchestrator turn on a schedule or on a new GitHub issue. Changing or firing one needs an owner session; the API token gets 403.
+  - name: runs
+  - name: approvals
+  - name: deployments
+  - name: signals
+  - name: friction
+  - name: loops
+  - name: problems
+    description: What is wrong per project, for the Overview page.
+  - name: config
+    description: Reading and saving onett.yaml. Owner sessions only; the API token cannot.
+  - name: conversations
+    description: Chat threads with the orchestrator agent.
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [health]
+      summary: Liveness check.
+      description: Does not require a token.
+      security: []
+      responses:
+        '200':
+          description: The daemon is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /events:
+    get:
+      operationId: streamEvents
+      tags: [events]
+      summary: Subscribe to the live event stream (Server-Sent Events).
+      description: |
+        Opens a `text/event-stream` response. With `after`, the server first replays stored events
+        whose ID is greater than `after`, then streams live events.
+
+        Frame format. Each event is written as:
+
+        ```text
+        id: 1234
+        event: task.updated
+        data: {"id":1234,"time":"…","type":"task.updated", …}
+
+        ```
+
+        - `id:` is the stored event ID. Clients resume with the last ID they saw. Live-only
+          events have no `id:` line, and their `id` inside `data` is `0`.
+        - `event:` is the event type. Clients must ignore types they do not know.
+        - `data:` is one `Event` JSON object on a single line.
+        - A frame ends with a blank line.
+        - The server sends the comment line `: ping` every 15 seconds to keep the connection
+          open. Clients ignore comment lines.
+        - Live-only types are `run.log` and `chat.delta`. They are not stored, so they never
+          appear in replay.
+        - If a client falls too far behind, the server closes the stream. The client reconnects
+          with its last `id`.
+
+        Authentication: the bearer header or the session cookie. A token in the URL is not
+        accepted.
+      security:
+        - bearer: []
+        - session: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: Replay stored events with an ID greater than this. Absent means live only.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '200':
+          description: An open event stream.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: Frames as described in the operation description.
+              x-data-schema:
+                $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /ws:
+    get:
+      operationId: streamWebSocket
+      tags: [events]
+      summary: Open the WebSocket event stream used by the web UI.
+      description: |
+        Upgrades the connection to a WebSocket. It carries the events that `/events` carries, with
+        the same `after` replay, plus subscriptions: `run.log` is sent only to a socket subscribed to
+        its run, and `chat.delta` only to one subscribed to its conversation.
+
+        Each frame is one JSON text message with a `kind` field.
+
+        - Server to client: `event` (with `event`, one `Event`), `subscribed` and `unsubscribed`
+          (with `run_id` or `conversation_id`), and `error` (with `message`; the socket stays open).
+        - Client to server: `subscribe` and `unsubscribe`, each with exactly one of `run_id` or
+          `conversation_id`. A message that is not valid, or has an unknown field, gets an `error`.
+
+        A client message over 4096 bytes closes the socket, and so does a write that takes more
+        than 10 seconds. A socket may hold 64 subscriptions. The server sends a WebSocket ping every
+        15 seconds. The socket shares the stream limit with `/events`.
+
+        The Origin header, when present, must name this server's host and port, or the upgrade is
+        refused with 403. Clients that send no Origin (the CLI, scripts) are accepted. A token in
+        the URL is not accepted on any route; use the bearer header or the session cookie.
+      security:
+        - bearer: []
+        - session: []
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: Replay stored events with an ID greater than this. Absent means live only.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        '101':
+          description: Switching Protocols. The connection is now a WebSocket.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The Origin header names another host or port.
+        '503':
+          description: The stream limit is reached. Retry after the `Retry-After` header's seconds.
+
+  /events/history:
+    get:
+      operationId: listEventHistory
+      tags: [events]
+      summary: List stored events.
+      description: Returns up to `limit` events in ascending ID order. The default limit is 500.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          description: Return events with an ID greater than this.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: task_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Stored events.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /stats:
+    get:
+      operationId: getStats
+      tags: [stats]
+      summary: Counts and cost summary for the dashboard.
+      responses:
+        '200':
+          description: Current statistics.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Stats'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /control:
+    get:
+      operationId: getControl
+      tags: [control]
+      summary: Read the global pause switch.
+      responses:
+        '200':
+          description: Current pause state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Control'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /control/pause:
+    post:
+      operationId: pauseControl
+      tags: [control]
+      summary: Pause all work.
+      description: While paused, no run starts and no loop acts. The optional body records why.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  enum: [owner, self-update]
+                  description: Defaults to owner.
+                detail:
+                  type: string
+                  maxLength: 200
+                  description: One line, e.g. the commit being installed.
+      responses:
+        '200':
+          description: The new pause state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Control'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /control/resume:
+    post:
+      operationId: resumeControl
+      tags: [control]
+      summary: Resume work after a pause.
+      responses:
+        '200':
+          description: The new pause state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Control'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /projects:
+    post:
+      operationId: createProject
+      tags: [projects]
+      summary: Add a project to the config file.
+      description: >-
+        Owner session only; both API tokens get 403. The same logic as `onett project add`: the new
+        block is inserted into onett.yaml as text, so comments and formatting elsewhere stay as they
+        were. It is then validated, written atomically and reloaded, as PATCH /config/document does,
+        but with no version check, because the block is inserted into whatever the file holds.
+        The repository must have a ready check from POST /projects/inspect first, or the call is
+        409. No copy is made here: the copy is the one that check made. `path` is refused as an
+        unknown field.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProjectRequest'
+      responses:
+        '200':
+          description: The new project, plus the save result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedProject'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      operationId: listProjects
+      tags: [projects]
+      summary: List configured projects with live task counts.
+      responses:
+        '200':
+          description: Projects sorted by name. Config values are redacted.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProjectView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /github/repos:
+    get:
+      operationId: listGithubRepos
+      tags: [projects]
+      summary: List the GitHub repositories the GitHub CLI can see for this machine.
+      description: >-
+        Owner session only; both API tokens get 403. Lists the 100 repositories most recently
+        pushed to, as `gh repo list` shows them for the account signed in to the GitHub CLI on
+        this machine. Not signed in is a 200 with `gh.signed_in` false and `gh.fix` set, not an
+        error. A list that fails is a 200 with `gh.error` set and no repositories.
+      security:
+        - session: []
+      responses:
+        '200':
+          description: The sign-in state and, when signed in, the repositories.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GithubRepos'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /projects/inspect:
+    post:
+      operationId: inspectProject
+      tags: [projects]
+      summary: Check a repository before it is added, streaming each step.
+      description: >-
+        Owner session only; both API tokens get 403. Copies the repository into onett's data
+        directory, reads its default branch, checks that pull requests can be opened and guesses
+        setup and checks from its files. Nothing is written to onett.yaml, and no repository code
+        runs. The response is NDJSON (`application/x-ndjson`): one JSON object per line, flushed as
+        each line is written. Step lines come first (`{"step":…}`), then exactly one last line,
+        `{"result":…}` or, when the check fails after the stream began, `{"error":"…"}`. A failed
+        copy or branch is a result with `copy.ok` false, not an error. Refusals before the stream
+        starts are plain JSON errors: 400 for an empty or unreadable repository text, 409 when a
+        project already has the derived name or works on that repository, or when another check of
+        the same name is running.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectRequest'
+      security:
+        - session: []
+      responses:
+        '200':
+          description: The check, one JSON object per line.
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/InspectLine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '501':
+          description: Adding projects is not set up on this daemon.
+
+  /projects/inspect/{name}:
+    delete:
+      operationId: discardInspect
+      tags: [projects]
+      summary: Discard the copy of a check that was not saved.
+      description: >-
+        Owner session only; both API tokens get 403. Removes the copy that a check under this name
+        made, for a repository that has not been saved as a project. A copy that a project uses is
+        refused with 409.
+      parameters:
+        - $ref: '#/components/parameters/InspectName'
+      security:
+        - session: []
+      responses:
+        '204':
+          description: The copy is removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No check made a copy under this name, or it was already discarded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /projects/{name}:
+    delete:
+      operationId: deleteProject
+      tags: [projects]
+      summary: Remove a project from the config file.
+      description: >-
+        Owner only. Removes the project's block from onett.yaml (comments elsewhere are kept) and
+        reloads. Refused with 409 while the project has queued or running tasks, unless
+        `force=true`. Nothing on disk is deleted: not the clone, the worktrees, nor the project's
+        tasks and runs in the database. When the project is `self_project`, that key is removed too.
+      parameters:
+        - $ref: '#/components/parameters/ProjectName'
+        - name: force
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Remove the project even though it has queued or running tasks.
+      responses:
+        '200':
+          description: Saved and reloaded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigSaved'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /projects/{name}/pause:
+    post:
+      operationId: pauseProject
+      tags: [projects]
+      summary: Pause one project at runtime.
+      description: While the project is paused, the scheduler starts none of its runs and its loops create no tasks. The pause is saved and survives restarts. A project paused in onett.yaml is already paused, and this call reports paused_by as config and leaves the state unchanged.
+      parameters:
+        - $ref: '#/components/parameters/ProjectName'
+      responses:
+        '200':
+          description: The project's pause state after the call.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPauseState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /projects/{name}/resume:
+    post:
+      operationId: resumeProject
+      tags: [projects]
+      summary: Resume a project paused at runtime.
+      description: A project paused in onett.yaml cannot be resumed through the API; edit the config instead and reload it.
+      parameters:
+        - $ref: '#/components/parameters/ProjectName'
+      responses:
+        '200':
+          description: The project's pause state after the call.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPauseState'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /agents:
+    get:
+      operationId: listAgents
+      tags: [agents]
+      summary: List configured agent roles.
+      description: >-
+        Without `project`, the global view. With `project`, that project's merged view (its agent
+        overrides applied, and its own routing in `uses`). Disabled agents are listed too, with
+        `disabled: true`.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Agents sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: List tasks.
+      description: |
+        In pickup order by default: running tasks (oldest start first), tasks in review, CI, approval or deploy, queued tasks in the order the scheduler claims them (with `queue_position`), queued tasks waiting on other tasks, blocked tasks, then finished tasks (most recent first). `sort=created` gives newest created first. The default limit is 200.
+      parameters:
+        - name: sort
+          in: query
+          required: false
+          description: "`pickup` (default) or `created` (newest created first)."
+          schema:
+            type: string
+            enum: [pickup, created]
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Comma-separated list of statuses, such as `queued,running`.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/TaskStatus'
+        - name: kind
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TaskKind'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Matching tasks.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Create a task.
+      description: |
+        The task is queued and the scheduler is woken. The `review` kind is rejected, because
+        onett creates review tasks itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTask'
+      responses:
+        '201':
+          description: The created task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}:
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: Get a task with its runs, approvals and child tasks.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The task and its related records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/conversation:
+    get:
+      operationId: getTaskConversation
+      tags: [tasks]
+      summary: Read a task agent's conversation across its runs.
+      description: |
+        Works for the root task or any conversation follow-up task: both return the same
+        conversation. `tasks` is the root then its follow-ups, oldest first; `runs` are the
+        agent's runs across them, oldest first. `can_send` says whether the owner can message
+        the agent now; when false, `reason` says why.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskConversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/messages:
+    post:
+      operationId: sendTaskMessage
+      tags: [tasks]
+      summary: Send a message to a task's agent.
+      description: |
+        Works for the root task or any conversation follow-up task. A live agent whose harness
+        takes input gets the message at once (the stored message then has `run_id`). Otherwise it
+        is stored queued (`queued: true`) and the next run carries it: with no run live, onett
+        starts one now, resuming the agent's session (a blocked, failed, in-review or
+        done-without-a-PR task is re-queued; a merged or done-with-a-PR task gets a follow-up
+        task with its own branch). While a run is live, the queue waits for that run to succeed;
+        it is never sent after a run that was cancelled, denied, stalled, timed out or failed,
+        only by another send or by the flush route. 409 carries the `reason` the agent cannot
+        be messaged (see `can_send` on the conversation). A signed-in person or the API token may
+        send; the token's message is stored with `author: orchestrator`.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '202':
+          description: The stored user message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/conversation/close:
+    post:
+      operationId: closeTaskConversation
+      tags: [tasks]
+      summary: Close a task agent's conversation.
+      description: |
+        The agent can no longer be messaged. Queued messages stay queued and are never delivered.
+        Only the conversation is marked; the task is untouched. The closer is recorded as
+        `orchestrator` for the API token and `owner:<username>` for a person. Emits
+        `conversation.updated`.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+      responses:
+        '204':
+          description: Closed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/conversation/reopen:
+    post:
+      operationId: reopenTaskConversation
+      tags: [tasks]
+      summary: Reopen a closed task agent conversation.
+      description: |
+        A signed-in person only; the API token gets 403. Clears the close and nothing else.
+        Emits `conversation.updated`.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '204':
+          description: Reopened.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/conversation/flush:
+    post:
+      operationId: flushTaskMessages
+      tags: [tasks]
+      summary: Send a task agent's queued messages now.
+      description: |
+        Starts the follow-up run for the queued messages instead of waiting for the current run
+        to succeed. This is how queued messages move after a run that was denied, stalled, timed
+        out or failed. Does nothing when no message is queued or a run is live. A signed-in person
+        only; the API token gets 403.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '202':
+          description: Accepted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /agent-conversations:
+    get:
+      operationId: listAgentConversations
+      tags: [tasks]
+      summary: List the task agents the owner can talk to.
+      description: Root tasks with at least one run. Open conversations come first, then ones closed or last active in the past 7 days, newest first, at most 100.
+      responses:
+        '200':
+          description: The conversations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AgentConversation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/cancel:
+    post:
+      operationId: cancelTask
+      tags: [tasks]
+      summary: Cancel a task.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '204':
+          description: Cancelled.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /tasks/{id}/retry:
+    post:
+      operationId: retryTask
+      tags: [tasks]
+      summary: Re-queue a blocked, failed or cancelled task.
+      description: Resets the attempt count to 0. A non-empty `note` is appended to the task body as guidance for the next run.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RetryTaskRequest'
+      responses:
+        '204':
+          description: Re-queued.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals:
+    get:
+      operationId: listGoals
+      tags: [goals]
+      summary: List goals.
+      description: Newest first. The default limit is 200.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Comma-separated list of statuses, such as `active,blocked`.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/GoalStatus'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Matching goals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createGoal
+      tags: [goals]
+      summary: Create a goal.
+      description: |
+        The goal starts `active` and gets its own orchestrator conversation. The goals loop runs
+        its first turn on its next tick. Tasks created with `goal_id` are linked to it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewGoal'
+      responses:
+        '201':
+          description: The created goal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals/{id}:
+    get:
+      operationId: getGoal
+      tags: [goals]
+      summary: Get one goal with its tasks.
+      parameters:
+        - $ref: '#/components/parameters/GoalId'
+      responses:
+        '200':
+          description: The goal and the tasks linked to it, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoalDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals/{id}/pause:
+    post:
+      operationId: pauseGoal
+      tags: [goals]
+      summary: Pause an active goal.
+      description: The goals loop starts no turns for a paused goal. Only an `active` goal can be paused; any other status returns 409.
+      parameters:
+        - $ref: '#/components/parameters/GoalId'
+      responses:
+        '200':
+          description: The updated goal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals/{id}/resume:
+    post:
+      operationId: resumeGoal
+      tags: [goals]
+      summary: Resume a paused or blocked goal.
+      description: Moves the goal to `active`. A goal blocked for using up `limits.max_goal_turns` is blocked again on its next tick unless the limit was raised. Any other status returns 409.
+      parameters:
+        - $ref: '#/components/parameters/GoalId'
+      responses:
+        '200':
+          description: The updated goal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals/{id}/done:
+    post:
+      operationId: finishGoal
+      tags: [goals]
+      summary: Mark a goal done.
+      description: Notifies the owner at normal priority. A goal that is already `done` returns 409.
+      parameters:
+        - $ref: '#/components/parameters/GoalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalSummaryRequest'
+      responses:
+        '200':
+          description: The updated goal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /goals/{id}/block:
+    post:
+      operationId: blockGoal
+      tags: [goals]
+      summary: Block a goal.
+      description: Stops the goal until the owner resumes it, and notifies the owner at high priority. Only an `active` or `paused` goal can be blocked.
+      parameters:
+        - $ref: '#/components/parameters/GoalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoalReasonRequest'
+      responses:
+        '200':
+          description: The updated goal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Goal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /triggers:
+    get:
+      operationId: listTriggers
+      tags: [triggers]
+      summary: List triggers.
+      description: Oldest first. Each trigger carries its newest firing as `last_firing`.
+      responses:
+        '200':
+          description: Every trigger.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Trigger'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createTrigger
+      tags: [triggers]
+      summary: Create a trigger.
+      description: Owner session only. A `schedule` trigger needs `cron`; a `github_issue` trigger takes an optional `label` and no `cron`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriggerCreate'
+      responses:
+        '201':
+          description: The created trigger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trigger'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /triggers/{id}:
+    get:
+      operationId: getTrigger
+      tags: [triggers]
+      summary: Get one trigger.
+      parameters:
+        - $ref: '#/components/parameters/TriggerId'
+      responses:
+        '200':
+          description: The trigger with its newest firing as `last_firing`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trigger'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updateTrigger
+      tags: [triggers]
+      summary: Change a trigger.
+      description: Owner session only. Only the fields given change. `kind` and `project` cannot change. Enabling a trigger re-arms it.
+      parameters:
+        - $ref: '#/components/parameters/TriggerId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TriggerPatch'
+      responses:
+        '200':
+          description: The updated trigger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Trigger'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteTrigger
+      tags: [triggers]
+      summary: Delete a trigger and its firings.
+      description: Owner session only. The trigger's conversation stays.
+      parameters:
+        - $ref: '#/components/parameters/TriggerId'
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /triggers/{id}/run:
+    post:
+      operationId: runTrigger
+      tags: [triggers]
+      summary: Fire a schedule trigger now.
+      description: Owner session only. Works on a disabled trigger and does not change `next_run_at`. A `github_issue` trigger answers 409.
+      parameters:
+        - $ref: '#/components/parameters/TriggerId'
+      responses:
+        '200':
+          description: The firing this call recorded (cause `manual`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerFiring'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /triggers/{id}/firings:
+    get:
+      operationId: listTriggerFirings
+      tags: [triggers]
+      summary: List a trigger's firings.
+      description: Newest first. The default limit is 200.
+      parameters:
+        - $ref: '#/components/parameters/TriggerId'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: The firings, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TriggerFiring'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /trigger-firings:
+    get:
+      operationId: listAllTriggerFirings
+      tags: [triggers]
+      summary: Recent firings across all triggers, newest first.
+      description: The log of recent firings. Each firing carries its trigger's ID; join it with GET /triggers for names. The default limit is 50.
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of firings; default 50
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: The firings, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TriggerFiring'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /runs:
+    get:
+      operationId: listRuns
+      tags: [runs]
+      summary: List runs.
+      description: Newest first. The default limit is 200.
+      parameters:
+        - name: task_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          description: Comma-separated list of run statuses.
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/RunStatus'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Matching runs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /runs/{id}:
+    get:
+      operationId: getRun
+      tags: [runs]
+      summary: Get one run.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /runs/{id}/logs:
+    get:
+      operationId: listRunLogs
+      tags: [runs]
+      summary: Read a run's log lines.
+      description: Lines are in ascending `seq` order. Use the last `seq` you saw as `after` to page forward. The default limit is 1000.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - name: after
+          in: query
+          required: false
+          description: Return lines with a `seq` greater than this.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: limit
+          in: query
+          required: false
+          description: Maximum lines to return. Absent or 0 means 1000.
+          schema:
+            type: integer
+            minimum: 0
+            default: 1000
+      responses:
+        '200':
+          description: Log lines.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LogLine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /runs/{id}/cancel:
+    post:
+      operationId: cancelRun
+      tags: [runs]
+      summary: Stop a running run.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '204':
+          description: Cancellation requested.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /approvals:
+    get:
+      operationId: listApprovals
+      tags: [approvals]
+      summary: List approvals.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Filter by approval status. `all` returns every approval. The server accepts `approved` and `rejected` too, which the web UI does not use.
+          schema:
+            type: string
+            enum: [pending, approved, rejected, all]
+            default: pending
+      responses:
+        '200':
+          description: Matching approvals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /approvals/{id}/decide:
+    post:
+      operationId: decideApproval
+      tags: [approvals]
+      summary: Approve or reject a pending approval.
+      description: An approval that is no longer pending returns 409.
+      parameters:
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideApprovalRequest'
+      responses:
+        '200':
+          description: The decided approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /deployments:
+    get:
+      operationId: listDeployments
+      tags: [deployments]
+      summary: List deployments.
+      description: Newest first. The default limit is 200.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Deployments.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Deployment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /signals:
+    get:
+      operationId: listSignals
+      tags: [signals]
+      summary: List production problems observed by the observers.
+      description: The default limit is 200.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Signals.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Signal'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /friction:
+    get:
+      operationId: listFriction
+      tags: [friction]
+      summary: List reports of friction that slowed agents down.
+      description: The default limit is 200.
+      parameters:
+        - name: project
+          in: query
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Friction reports.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Friction'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loops:
+    get:
+      operationId: listLoops
+      tags: [loops]
+      summary: List recurring loops and their last run.
+      responses:
+        '200':
+          description: Loops.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LoopView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /problems:
+    get:
+      operationId: listProblems
+      tags: [problems]
+      summary: What is wrong in each project, one entry per cause.
+      description: |
+        Blocked tasks grouped by the cause of their block, the failing loops of each project, and
+        blocked goals. `[]` when nothing is wrong. Read-only; the Overview page reads it.
+      responses:
+        '200':
+          description: Problems, sorted by project, then kind, then size and age.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /loops/{name}/run:
+    post:
+      operationId: runLoop
+      tags: [loops]
+      summary: Run one loop now.
+      description: |
+        `name` is one of `issue_intake`, `exec_intake`, `pr_shepherd`, `deploy_watch`,
+        `prod_watch`, `friction`, `retro`, `self_update`, `goals` or `heartbeat`. An unknown name, or an unknown project, returns 400. The run is
+        asynchronous, so the response carries no body.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: project
+          in: query
+          required: false
+          description: Run the loop for this project only. Absent runs it for every project.
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /config:
+    get:
+      operationId: getConfig
+      tags: [config]
+      summary: Read the loaded configuration.
+      description: >-
+        Secrets are replaced by `"***"`. That covers env values, the deploy, observer, notifier and
+        channel options whose key names a secret, the ntfy topic, values of six characters or more
+        substituted for `${NAME}` references, and credentials written as literals in the commands
+        and URLs of harnesses, loops, notifiers, channels and projects (best effort; agent args
+        and prose are not scanned; see docs/api.md).
+      responses:
+        '200':
+          description: The redacted configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Config'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /config/reload:
+    post:
+      operationId: reloadConfig
+      tags: [config]
+      summary: Reload the configuration file.
+      description: If the file fails to load or validate, the request returns 400 and the current configuration stays in use.
+      responses:
+        '204':
+          description: Reloaded.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /restart:
+    post:
+      operationId: restartDaemon
+      tags: [config]
+      summary: Restart the daemon.
+      description: >-
+        Owner only (the API token gets 403). Answers 202, then shuts down as a SIGTERM would (running agent runs are stopped the same way) and starts again on the current config file. Under the launchd service the process exits and launchd restarts it; otherwise it re-executes itself with the same arguments and environment. Poll `GET /health` for it to come back. 501 when the daemon cannot restart itself.
+      responses:
+        '202':
+          description: The restart has begun.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The config file names a new `server.addr` that cannot be bound (for example the port is taken). The daemon keeps running; nothing restarted.
+        '501':
+          description: This daemon cannot restart itself.
+
+  /conversations:
+    get:
+      operationId: listConversations
+      tags: [conversations]
+      summary: List chat conversations.
+      description: >-
+        Returns up to 200 conversations, newest first. Each carries `last_turn` and `queued`, so a
+        list can show which ones need the owner without opening them.
+      responses:
+        '200':
+          description: Conversations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConversationListItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createConversation
+      tags: [conversations]
+      summary: Start a conversation.
+      description: If `project` is set, it must name a configured project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationRequest'
+      responses:
+        '201':
+          description: The new conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Conversation'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}:
+    get:
+      operationId: getConversation
+      tags: [conversations]
+      summary: Get a conversation with its messages.
+      description: A task agent's conversation is not found here (404); read it through `/tasks/{id}/conversation`.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: The conversation and its messages in order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/messages:
+    post:
+      operationId: sendMessage
+      tags: [conversations]
+      summary: Send a message to the orchestrator.
+      description: |
+        A task agent's conversation is not found here (404); use `/tasks/{id}/messages`.
+        When the orchestrator is idle this starts its reply, which is not in the response: it
+        arrives on the event stream as `chat.delta` events (live, text chunks) and a final
+        `chat.message` event. While a reply is running the message goes straight to the agent if
+        its harness takes input (the stored message then has `run_id`), and otherwise is queued
+        (`queued: true`) and sent with the next turn. A queued message is sent after a turn that
+        succeeded, or when the owner sends again or flushes; never after a turn that was
+        cancelled, denied, stalled, timed out or failed.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '202':
+          description: The stored user message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/attachments:
+    post:
+      operationId: uploadAttachment
+      tags: [conversations]
+      summary: Upload a file to attach to a message.
+      description: |
+        A multipart/form-data body with the file in the field `file` (one file per request). The
+        file is stored under the data directory and can then be listed in `attachments` of a
+        message. Its type is sniffed from the content; the client's Content-Type and the file
+        extension are ignored, and the name is reduced to a safe base name. A file over
+        `chat.attachments.max_size` gets 413 and nothing is kept. A task agent's conversation is
+        not found here (404). A signed-in person only; the API token gets 403.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: The stored attachment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttachmentUpload'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: The file is larger than `chat.attachments.max_size`.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/attachments/{aid}:
+    get:
+      operationId: downloadAttachment
+      tags: [conversations]
+      summary: Download an attachment.
+      description: |
+        Serves the stored file with its sniffed Content-Type and `X-Content-Type-Options: nosniff`.
+        Raster images and PDFs are `inline`; every other type (text, HTML, SVG, unknown) is sent
+        as an `attachment` download. 404 when the attachment belongs to another conversation or
+        has expired. A signed-in person only; the API token gets 403.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: aid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The file.
+          content:
+            '*/*':
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/flush:
+    post:
+      operationId: flushConversation
+      tags: [conversations]
+      summary: Send the queued messages now.
+      description: |
+        Starts an orchestrator turn from the queued messages. Does nothing when the queue is
+        empty or a turn is already running. A task agent's conversation is not found here (404).
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '202':
+          description: Accepted. The reply arrives on the event stream.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/retry:
+    post:
+      operationId: retryConversation
+      tags: [conversations]
+      summary: Run the last turn again.
+      description: |
+        Starts a new orchestrator turn that carries the owner messages of the last turn, which did
+        not succeed. No message is added: the same messages are stamped with the new run. If the
+        last turn never got a run (the harness was held), its queued messages are sent as flush
+        does. Answers 409 when the last turn succeeded, when a turn is running, or when there is
+        nothing to retry. A task agent's conversation is not found here (404). A signed-in person
+        only: the API token is refused (403).
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '202':
+          description: Accepted. The reply arrives on the event stream.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /new-conversation/settings:
+    get:
+      operationId: getNewConversationSettings
+      tags: [conversations]
+      summary: Read the settings choices for a conversation that does not exist yet.
+      description: |
+        What the chat start screen shows before the first message: the orchestrator's defaults and
+        the choices its harness accepts. `settings` is always empty. The client creates the
+        conversation, replaces its settings, then sends the message.
+      responses:
+        '200':
+          description: The defaults and choices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSettingsView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/settings:
+    get:
+      operationId: getConversationSettings
+      tags: [conversations]
+      summary: Read a conversation's agent settings and the choices for them.
+      description: |
+        Works for the orchestrator's conversations and for a task agent's. `settings` are the
+        owner's overrides (an empty field means the role's default); `defaults` is the role's
+        model, effort and permission mode; `choices` is what the conversation's harness accepts, built in one place per
+        harness (the models named in the agents config are added).
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: The settings and choices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSettingsView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: putConversationSettings
+      tags: [conversations]
+      summary: Replace a conversation's agent settings.
+      description: |
+        Applies from the conversation's next turn (a turn already running is not changed). An
+        empty field resets that setting to the role's default. A value outside `choices` is 400.
+        Choosing a dangerous permission mode (one that skips safety checks) that is not already
+        set needs `confirm_dangerous: true`, else 400. A signed-in person only; the API token
+        gets 403, so an agent cannot widen its own permissions.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/ConversationSettings'
+                - type: object
+                  properties:
+                    confirm_dangerous:
+                      type: boolean
+      responses:
+        '200':
+          description: The stored settings, with the choices.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSettingsView'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /messages/{id}:
+    patch:
+      operationId: editMessage
+      tags: [conversations]
+      summary: Edit a queued message.
+      description: Only a message still waiting in the queue can be edited; once delivered it returns 409. A signed-in person only; the API token gets 403.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '200':
+          description: The updated message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: cancelMessage
+      tags: [conversations]
+      summary: Cancel a queued message.
+      description: Only a message still waiting in the queue can be cancelled; once delivered it returns 409. A signed-in person only; the API token gets 403.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Cancelled.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/state:
+    get:
+      operationId: getAuthState
+      tags: [auth]
+      summary: Whether setup is needed, and who is signed in.
+      description: Never answers 401. `user` is the signed-in user when the request carries a valid session cookie, otherwise null.
+      security: []
+      responses:
+        '200':
+          description: The sign-in state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/setup:
+    post:
+      operationId: setupOwner
+      tags: [auth]
+      summary: Create the first account, as an owner.
+      description: Allowed only while no user exists, and only with the setup code that `onett open` puts in the address it opens; a missing or wrong code answers 403. The check and the insert happen in one transaction, so two racing requests cannot both succeed. On success the response sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetupRequest'
+      responses:
+        '200':
+          description: The owner account, with the session cookie set.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/login:
+    post:
+      operationId: logIn
+      tags: [auth]
+      summary: Sign in with a username and password.
+      description: Five failed attempts for one username within 15 minutes lock that username; further attempts answer 429 until the window passes. The lock is in memory, so a restart clears it. An unknown username takes as long as a wrong password.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Signed in. The session cookie is set.
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/logout:
+    post:
+      operationId: logOut
+      tags: [auth]
+      summary: End the current session.
+      description: Requires a session cookie. The API token has no session, so it gets 403.
+      responses:
+        '204':
+          description: Signed out. The session cookie is cleared.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /auth/password:
+    post:
+      operationId: changeOwnPassword
+      tags: [auth]
+      summary: Change the signed-in user's password.
+      description: Every other session of that user ends. The session making the request stays signed in. Any role may call it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Changed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List accounts.
+      description: Owner only. Sorted by username. The password hash is never sent.
+      responses:
+        '200':
+          description: Every account.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create an account.
+      description: Owner only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewUser'
+      responses:
+        '201':
+          description: The created account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{name}/role:
+    post:
+      operationId: setUserRole
+      tags: [users]
+      summary: Change an account's role.
+      description: Owner only. Demoting the last owner is refused with 409.
+      parameters:
+        - $ref: '#/components/parameters/UserName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleRequest'
+      responses:
+        '200':
+          description: The updated account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{name}/password:
+    post:
+      operationId: setUserPassword
+      tags: [users]
+      summary: Set an account's password.
+      description: Owner only. The account's sessions end. An owner cannot set their own password here (403); `POST /auth/password` does that and asks for the current password.
+      parameters:
+        - $ref: '#/components/parameters/UserName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetPasswordRequest'
+      responses:
+        '204':
+          description: Set.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /users/{name}:
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete an account and its sessions.
+      description: Owner only. Deleting the last owner is refused with 409.
+      parameters:
+        - $ref: '#/components/parameters/UserName'
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /secrets:
+    get:
+      operationId: listSecrets
+      tags: [secrets]
+      summary: List secret names and where each comes from.
+      description: >-
+        Owner only. The union of the names in secrets.env and the names the config refers to
+        (every `*_env` option value and every `${NAME}` reference). A value, or its length, is
+        never sent.
+      responses:
+        '200':
+          description: The secrets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secrets]
+                properties:
+                  secrets:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SecretView'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /secrets/{name}:
+    put:
+      operationId: putSecret
+      tags: [secrets]
+      summary: Set or replace a secret.
+      description: >-
+        Owner only. Writes secrets.env (atomically, mode 0600, other lines kept), sets the value
+        in the daemon's environment unless the daemon's own environment already defines the name
+        (then `shadowed` is true), and reloads the config. There is no way to read a value back.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Z_][A-Z0-9_]*$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  type: string
+                  description: Non-empty, one line.
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: deleteSecret
+      tags: [secrets]
+      summary: Remove a secret from secrets.env.
+      description: Owner only. Also unsets it in the daemon when it came from the file, then reloads the config.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /notify/test:
+    post:
+      operationId: testNotifier
+      tags: [config]
+      summary: Send a test notification through one notifier.
+      description: >-
+        Owner only. Builds notifier `index` of the current config with the same factory the fanout uses and sends one notification labelled as a test. The error text never holds a secret value.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [index]
+              properties:
+                index:
+                  type: integer
+                  minimum: 0
+                  description: Position in the current config's list.
+      responses:
+        '200':
+          description: Delivered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '422':
+          description: The notifier cannot be built (a bad option, an unset token variable).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '502':
+          description: The notifier was built but delivery failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /channels/test:
+    post:
+      operationId: testChannel
+      tags: [config]
+      summary: Send a test message through a running chat channel.
+      description: >-
+        Owner only. Sends one labelled message through the running bot of channel `index` to its allowed users. 409 when the bot is not running (the error says why, for example an unset token variable, or that only the first channel of each type runs); 501 for a channel type that cannot send a test message.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [index]
+              properties:
+                index:
+                  type: integer
+                  minimum: 0
+                  description: Position in the current config's list.
+      responses:
+        '200':
+          description: Delivered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '409':
+          description: The channel is not running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '501':
+          description: This channel type has no test message.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '502':
+          description: The bot is running but delivery failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /config/file:
+    get:
+      operationId: getConfigFile
+      tags: [config]
+      summary: Read the config file as written.
+      description: Owner only. Unlike GET /config, nothing is redacted, so `${NAME}` references appear as written. The version is the SHA-256 of the text and must be sent back with a save.
+      responses:
+        '200':
+          description: The file.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigFile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: putConfigFile
+      tags: [config]
+      summary: Replace the config file's text.
+      description: Owner only. Refused with 409 when the file changed since the version was read. The new text is validated like a load before anything is written. On success the file is written atomically and the daemon reloads it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PutConfigFileRequest'
+      responses:
+        '200':
+          description: Saved and reloaded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /config/document:
+    get:
+      operationId: getConfigDocument
+      tags: [config]
+      summary: Read the config file as a document tree, with its settings schema.
+      description: Owner only. The tree is parsed without `${NAME}` expansion, so references stay as written. The schema lists every setting with its type and help text, taken from the doc comments in the config code.
+      responses:
+        '200':
+          description: The document, its version and the schema.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigDocument'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: patchConfigDocument
+      tags: [config]
+      summary: Apply setting changes to the config file.
+      description: Owner only. Changes walk the YAML tree, so comments and key order are kept. The same version check, validation, atomic write and reload as PUT /config/file apply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchConfigDocumentRequest'
+      responses:
+        '200':
+          description: Saved and reloaded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigSaved'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: The token in `<data_dir>/token`, created on first start with mode 600. The CLI and the orchestrator agent use it. It can read and act, never edit config or manage users.
+    session:
+      type: apiKey
+      in: cookie
+      name: onett_session_7777
+      description: Set by signing in (POST /auth/login or /auth/setup). HttpOnly, SameSite=Strict. Browsers only. The role decides what the session may do. The name ends in the port onett listens on (`onett_session_<port>`; 7777 by default), so two onetts on one host keep separate sessions.
+
+  parameters:
+    UserName:
+      name: name
+      in: path
+      required: true
+      description: Account username.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum rows to return. Absent or 0 uses the endpoint's default, which is stated in its description.
+      schema:
+        type: integer
+        minimum: 0
+    TaskId:
+      name: id
+      in: path
+      required: true
+      description: Task ID.
+      schema:
+        type: string
+    TriggerId:
+      name: id
+      in: path
+      required: true
+      description: Trigger ID.
+      schema:
+        type: string
+    GoalId:
+      name: id
+      in: path
+      required: true
+      description: Goal ID.
+      schema:
+        type: string
+    RunId:
+      name: id
+      in: path
+      required: true
+      description: Run ID.
+      schema:
+        type: string
+    ApprovalId:
+      name: id
+      in: path
+      required: true
+      description: Approval ID.
+      schema:
+        type: string
+    ProjectName:
+      name: name
+      in: path
+      required: true
+      description: Project name as it appears in onett.yaml.
+      schema:
+        type: string
+    InspectName:
+      name: name
+      in: path
+      required: true
+      description: The name a check gave its copy (the repository's name unless the check was given another).
+      schema:
+        type: string
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: Conversation ID.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: The request is invalid. The `error` message says what to fix.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: No valid token or session. A bad username or password on sign-in also answers this.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The caller is signed in or has the token, but the role or the token may not do this. Also returned for a cross-site browser request that would change state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Too many failed sign-ins for this username. Wait for the window to pass.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unprocessable:
+      description: The input is well formed but not acceptable, such as a short password or an unknown role.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ProblemsError:
+      description: The config does not validate. `problems` lists each setting path and its message.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConfigProblems'
+    NotFound:
+      description: No record has that ID.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request clashes with the current state, for example a task that is already terminal.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InternalError:
+      description: An unexpected server error. The message is hidden and the server logs it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  headers:
+    SessionCookie:
+      description: onett_session_<port>=<value>; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000 (30 days). Secure when public_url is https.
+      schema:
+        type: string
+
+  schemas:
+    SecretView:
+      type: object
+      required: [name, set, source, referenced_by]
+      properties:
+        name:
+          type: string
+        set:
+          type: boolean
+        source:
+          type: string
+          enum: [file, environment, '']
+          description: >-
+            `file` when the value came from secrets.env, `environment` when the daemon's own
+            environment defines it (that wins over the file), empty when unset.
+        referenced_by:
+          type: array
+          items:
+            type: string
+          description: Config paths that refer to the name, such as `channels[0].options.bot_token_env`.
+
+    TestResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: string
+          description: Why the test failed. Never holds a secret value.
+    SecretSaved:
+      type: object
+      required: [name, set, shadowed]
+      properties:
+        name:
+          type: string
+        set:
+          type: boolean
+        shadowed:
+          type: boolean
+          description: The daemon's environment owns the name, so the saved value is not in effect.
+
+    User:
+      type: object
+      description: A signed-in account. The password hash is never included.
+      required: [username, role, created_at, updated_at]
+      properties:
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Role:
+      type: string
+      enum: [viewer, operator, owner]
+      description: viewer reads; operator also acts on work; owner also edits config and manages users.
+
+    AuthState:
+      type: object
+      required: [setup_required, user]
+      properties:
+        setup_required:
+          type: boolean
+          description: True while no account exists; the UI then shows the owner setup page.
+        user:
+          oneOf:
+            - $ref: '#/components/schemas/User'
+            - type: 'null'
+
+    Credentials:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+
+    SetupRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password, code]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        code:
+          type: string
+          description: The setup code from the address that onett open opens.
+
+    NewUser:
+      type: object
+      additionalProperties: false
+      required: [username, password, role]
+      properties:
+        username:
+          type: string
+          description: Lower case letters, digits, dots, underscores and hyphens; starts with a letter or digit; at most 64 characters.
+        password:
+          type: string
+          description: At least 12 characters.
+        role:
+          $ref: '#/components/schemas/Role'
+
+    RoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+
+    SetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current, new]
+      properties:
+        current:
+          type: string
+        new:
+          type: string
+
+    ConfigFile:
+      type: object
+      required: [path, version, text]
+      properties:
+        path:
+          type: string
+        version:
+          type: string
+          description: SHA-256 (hex) of text. Send it back with a save.
+        text:
+          type: string
+
+    ConfigDocument:
+      type: object
+      required: [path, version, document, schema, default_routing]
+      properties:
+        path:
+          type: string
+        version:
+          type: string
+        document:
+          description: The file as a JSON-compatible tree; references such as `${NAME}` stay as text.
+        default_routing:
+          type: object
+          additionalProperties:
+            type: string
+          description: The built-in agent for each task kind, used when the file does not route that kind.
+        schema:
+          type: object
+          description: Every setting, with its key, type, help text, fields (sections) or item (maps and lists).
+        harness_choices:
+          type: object
+          description: >-
+            For each harness type (`claude-code`, `codex`, `agy`), the models, efforts and
+            permission modes its adapter offers. A type that offers none (`exec`) is left out.
+          additionalProperties:
+            type: object
+            required: [models, efforts, permission_modes]
+            properties:
+              models:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              efforts:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              permission_modes:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+
+    PutConfigFileRequest:
+      type: object
+      additionalProperties: false
+      required: [version, text]
+      properties:
+        version:
+          type: string
+        text:
+          type: string
+
+    PatchConfigDocumentRequest:
+      type: object
+      additionalProperties: false
+      required: [version, changes]
+      properties:
+        version:
+          type: string
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigChange'
+
+    ConfigChange:
+      type: object
+      additionalProperties: false
+      required: [op, path]
+      properties:
+        op:
+          type: string
+          enum: [set, delete]
+        path:
+          type: array
+          description: Mapping keys; a decimal string indexes a list.
+          items:
+            type: string
+        value:
+          description: For set. Any JSON value.
+
+    NewProjectRequest:
+      type: object
+      required: [repo]
+      additionalProperties: false
+      properties:
+        repo:
+          type: string
+          description: The GitHub repository, `owner/name` or a GitHub link (an absolute local path is accepted too). It must have a ready check from POST /projects/inspect.
+        name:
+          type: string
+          description: Letters, digits, `.`, `_` and `-`; must not exist yet. Default is the repository's name.
+        branch:
+          type: string
+          description: Written as `default_branch`. Default is the default branch the check read.
+        policy:
+          type: string
+          description: Must name a configured policy. Default `supervised` when left out. A project already in onett.yaml with no policy still uses `default`, the loader's default, which is unchanged.
+        instructions:
+          type: string
+          description: Appended to every agent prompt for this project.
+        setup:
+          type: array
+          description: Commands run in each fresh copy before an agent starts. Written as the project's `setup`.
+          items:
+            $ref: '#/components/schemas/ProjectCommand'
+        checks:
+          type: array
+          description: Commands run before onett opens a pull request. Written as the project's `checks`.
+          items:
+            $ref: '#/components/schemas/ProjectCommand'
+    ProjectCommand:
+      type: object
+      required: [name, run]
+      properties:
+        name:
+          type: string
+          description: A label for the command.
+        run:
+          type: string
+          description: The shell command, run in the project's copy with the agent's limited environment.
+    GhStatus:
+      type: object
+      required: [signed_in, user, host]
+      properties:
+        signed_in:
+          type: boolean
+        user:
+          type: string
+          description: The account signed in to the GitHub CLI. Empty when signed out or unknown.
+        host:
+          type: string
+          description: The short host name of this machine.
+        fix:
+          type: string
+          description: Set when signed out. The command to run on this machine, `gh auth login`.
+        error:
+          type: string
+          description: Set when signed in but the repository list failed. Redacted.
+    GitHubRepo:
+      type: object
+      required: [full_name, private, description, default_branch, pushed_at, project]
+      properties:
+        full_name:
+          type: string
+          description: owner/name.
+        private:
+          type: boolean
+        description:
+          type: string
+        default_branch:
+          type: string
+        pushed_at:
+          type: string
+          format: date-time
+        project:
+          description: The configured project that uses this repository, or null.
+          oneOf:
+            - type: string
+            - type: 'null'
+    GithubRepos:
+      type: object
+      required: [gh, repos]
+      properties:
+        gh:
+          $ref: '#/components/schemas/GhStatus'
+        repos:
+          type: array
+          description: Most recently pushed first. Never null.
+          items:
+            $ref: '#/components/schemas/GitHubRepo'
+    InspectRequest:
+      type: object
+      required: [repo]
+      additionalProperties: false
+      properties:
+        repo:
+          type: string
+          description: owner/name, a GitHub link, or an absolute path. Empty is a 400.
+    InspectStep:
+      type: object
+      required: [name, state]
+      properties:
+        name:
+          type: string
+          enum: [copy, branch, pull_requests, guess]
+        state:
+          type: string
+          enum: [running, done, failed, skipped]
+        detail:
+          type: string
+          description: Set for a failed step (redacted), and for a finished branch step (the branch name).
+    GuessedCommand:
+      type: object
+      required: [name, run]
+      properties:
+        name:
+          type: string
+        run:
+          type: string
+        from:
+          type: string
+          description: The file the guess came from, such as `package-lock.json`.
+    InspectResult:
+      type: object
+      required: [name, repo, github, private, copy, default_branch, branch_from, pull_requests, guess, suggest]
+      properties:
+        name:
+          type: string
+          description: The derived project name, and the name of the copy.
+        repo:
+          type: string
+          description: The repository, normalised to owner/name or an absolute path.
+        github:
+          type: boolean
+          description: True when the repository is owner/name on GitHub.
+        private:
+          type: boolean
+        copy:
+          type: object
+          required: [ok, error]
+          properties:
+            ok:
+              type: boolean
+            error:
+              type: string
+              description: Why the copy failed, redacted. Empty when it worked.
+        default_branch:
+          type: string
+          description: Empty when it could not be read.
+        branch_from:
+          type: string
+          enum: ['', github, repository]
+          description: Where the default branch was read. GitHub when `gh` is signed in, otherwise the repository itself.
+        pull_requests:
+          type: object
+          required: [ok, gh_user, error]
+          properties:
+            ok:
+              type: boolean
+            gh_user:
+              type: string
+            error:
+              type: string
+        guess:
+          type: object
+          required: [setup, checks, top_files]
+          properties:
+            setup:
+              type: array
+              items:
+                $ref: '#/components/schemas/GuessedCommand'
+            checks:
+              type: array
+              items:
+                $ref: '#/components/schemas/GuessedCommand'
+            top_files:
+              type: array
+              description: The files and directories at the top of the copy, at most 12. Never null.
+              items:
+                type: string
+        suggest:
+          type: string
+          description: When the copy failed, the closest repository the owner has. Empty otherwise.
+    InspectLine:
+      description: One line of the NDJSON stream from POST /projects/inspect. Each line holds exactly one of the three keys.
+      oneOf:
+        - type: object
+          required: [step]
+          additionalProperties: false
+          properties:
+            step:
+              $ref: '#/components/schemas/InspectStep'
+        - type: object
+          required: [result]
+          additionalProperties: false
+          properties:
+            result:
+              $ref: '#/components/schemas/InspectResult'
+        - type: object
+          required: [error]
+          additionalProperties: false
+          properties:
+            error:
+              type: string
+    CreatedProject:
+      allOf:
+        - $ref: '#/components/schemas/ProjectView'
+        - $ref: '#/components/schemas/ConfigSaved'
+    ConfigSaved:
+      type: object
+      required: [version, restart_required]
+      properties:
+        version:
+          type: string
+          description: Version of the saved text.
+        restart_required:
+          type: array
+          description: Settings read only at start-up that changed. They take effect after a restart. Empty when none.
+          items:
+            type: string
+
+    ConfigProblem:
+      type: object
+      required: [path, message]
+      properties:
+        path:
+          type: string
+          description: Dotted setting path, empty when the message names none (for example a YAML syntax error).
+        message:
+          type: string
+
+    ConfigProblems:
+      type: object
+      required: [error, problems]
+      properties:
+        error:
+          type: string
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigProblem'
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+
+    Health:
+      type: object
+      required: [ok, version, started_at]
+      properties:
+        ok:
+          type: boolean
+        version:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+          description: When this process started serving. It changes across a restart.
+
+    Control:
+      type: object
+      required: [paused, pause]
+      properties:
+        paused:
+          type: boolean
+          description: While true, no run starts and no loop acts.
+        pause:
+          $ref: '#/components/schemas/PauseView'
+
+    PauseView:
+      type: object
+      nullable: true
+      description: Why the factory is paused; null while it runs.
+      required: [reason, by, since]
+      properties:
+        reason:
+          type: string
+          enum: [owner]
+        by:
+          type: string
+          description: The signed-in user, or "api token".
+        since:
+          type: string
+          format: date-time
+
+    ProjectPauseState:
+      type: object
+      required: [paused, paused_by]
+      properties:
+        paused:
+          type: boolean
+          description: True when paused_by is set.
+        paused_by:
+          type: string
+          enum: ['', config, owner]
+          description: Why the project is paused. `config` means paused in onett.yaml, which the API cannot change. `owner` means paused through the API. Empty when running.
+
+    Stats:
+      type: object
+      required: [tasks_by_status, active_runs, approvals_pending, cost_today_usd, subscription_cost_today_usd, daily_budget_usd, paused, pause, preflight, holds, owner_unreachable, blocked_goals, awaiting_owner]
+      properties:
+        tasks_by_status:
+          type: object
+          description: Task count per status. Every status key is present, with 0 when there are none.
+          additionalProperties:
+            type: integer
+        active_runs:
+          type: integer
+          description: Runs in `starting` or `running`.
+        approvals_pending:
+          type: integer
+        cost_today_usd:
+          type: number
+          description: Agent cost of pay-per-token and unknown-billing runs that started since local midnight; this is what the daily budget counts.
+        subscription_cost_today_usd:
+          type: number
+          description: API-price estimate for subscription runs that started since local midnight. Nobody is billed for it and the daily budget ignores it.
+        daily_budget_usd:
+          type: number
+          description: "`limits.daily_budget_usd`; 0 when unlimited. New runs stop once `cost_today_usd` reaches it."
+        paused:
+          type: boolean
+        pause:
+          $ref: '#/components/schemas/PauseView'
+        preflight:
+          type: array
+          description: |
+            The daemon's last check, per project, that the directories agent runs read (PATH
+            entries, the project path, the worktrees directory) can be read. While one fails, no
+            run starts for that project and its tasks stay queued.
+          items:
+            type: object
+            required: [project, ok, checked_at]
+            properties:
+              project: {type: string}
+              ok: {type: boolean}
+              path: {type: string, description: The directory that could not be read.}
+              error: {type: string, description: The read error, or that the read blocked.}
+              fix: {type: string, description: What the owner can do about it.}
+              checked_at: {type: string, format: date-time}
+        holds:
+          type: array
+          description: |
+            Harnesses held because they hit a subscription or provider rate limit. No new run
+            starts on a held harness until `until`; tasks that use it stay queued and the hit does
+            not use up an attempt. Empty when nothing is held.
+          items:
+            type: object
+            required: [harness, until, hits]
+            properties:
+              harness: {type: string}
+              until: {type: string, format: date-time}
+              message: {type: string, description: The harness's own words about the limit.}
+              hits: {type: integer, description: Consecutive limit hits; sets the backoff when the harness gave no reset time.}
+        owner_unreachable:
+          type: boolean
+          description: |
+            True when only the `log` notifier is configured and there is no two-way channel, so
+            onett cannot tell the owner when it needs them.
+        blocked_goals:
+          type: array
+          description: Goals that are blocked right now.
+          items:
+            type: object
+            required: [id, project, title, reason]
+            properties:
+              id: {type: string}
+              project: {type: string}
+              title: {type: string}
+              reason: {type: string}
+        awaiting_owner:
+          type: integer
+          description: Pending approvals plus blocked tasks plus blocked goals.
+
+    Duration:
+      type: string
+      description: A Go duration such as `15m` or `2h`.
+      examples: ['15m', '2h']
+
+    # --- domain types (internal/domain) ---
+
+    TaskKind:
+      type: string
+      enum: [feature, bugfix, issue, incident, review, chore, improve, question]
+
+    TaskStatus:
+      type: string
+      enum: [queued, running, review, awaiting_approval, merged, deploying, done, blocked, failed, cancelled]
+
+    Risk:
+      type: string
+      description: How dangerous a change is. Omitted when unrated.
+      enum: [low, medium, high]
+
+    RunStatus:
+      type: string
+      enum: [starting, running, succeeded, failed, stalled, timed_out, denied, cancelled, interrupted]
+
+    LogKind:
+      type: string
+      enum: [text, tool_use, tool_result, denial, system, stderr, error, prompt, owner]
+
+    EventType:
+      type: string
+      description: |
+        The event type, which is the SSE `event:` name. The server may add types later, so
+        clients must map unknown values to a fallback instead of failing.
+      enum:
+        - task.created
+        - task.updated
+        - run.updated
+        - run.log
+        - pr.opened
+        - pr.merged
+        - policy.decision
+        - approval.requested
+        - approval.decided
+        - deploy.updated
+        - signal.new
+        - friction.reported
+        - issue.filed
+        - chat.message
+        - conversation.updated
+        - chat.delta
+        - loop.error
+        - notification
+        - system
+
+    ApprovalStatus:
+      type: string
+      enum: [pending, approved, rejected]
+
+    DeployState:
+      type: string
+      enum: [pending, deploying, verifying, healthy, failed, rolled_back]
+
+    Task:
+      type: object
+      description: One unit of work for one agent role in one project.
+      required: [id, project, kind, title, body, role, status, priority, source, attempts, max_attempts, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        parent_id:
+          type: string
+        kind:
+          $ref: '#/components/schemas/TaskKind'
+        title:
+          type: string
+        body:
+          type: string
+        role:
+          type: string
+          description: The agent role that works the task.
+        status:
+          $ref: '#/components/schemas/TaskStatus'
+        priority:
+          type: integer
+          description: Higher runs first.
+        risk:
+          $ref: '#/components/schemas/Risk'
+        risk_reasons:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+          description: "Where the task came from: chat, api, github_issue, signal, friction, followup, shepherd or conversation (a follow-up task started by an owner message to a task agent whose work had shipped)."
+        source_ref:
+          type: string
+          description: Dedupe key per project, such as `github_issue:42`.
+        branch:
+          type: string
+        pr_number:
+          type: integer
+        pr_url:
+          type: string
+        merge_sha:
+          type: string
+        approved_sha:
+          type: string
+          description: The PR head commit a reviewer approved. A new push invalidates it.
+        summary:
+          type: string
+          description: The latest agent summary.
+        blocked_reason:
+          type: string
+        blocked_cause:
+          type: string
+          description: The short reason onett gave up, such as `workspace setup failed`. Tasks that share it share a cause. Empty for any other block.
+        blocked_detail:
+          type: string
+          description: The underlying error, redacted and cut to its last 2,000 characters. Empty for any other block.
+        blocked_at:
+          type: string
+          format: date-time
+          description: When the task was blocked.
+        goal_id:
+          type: string
+          description: The goal this task works toward, when it was queued for one.
+        waiting_on:
+          type: array
+          items:
+            type: string
+          description: Tasks that must merge (or finish without a pull request) before this queued task may start. Onett clears an entry when its task lands and cancels this task when one ends blocked, failed or cancelled.
+        queue_position:
+          type: integer
+          description: Only in `GET /tasks`, on a queued task nothing is holding back. Its place in the order the scheduler claims tasks, from 1 (next).
+        project_queue_position:
+          type: integer
+          description: Only in `GET /tasks`, beside `queue_position`. Its place among its own project's queued tasks; the number to read when that project is at its run limit.
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attachment'
+          description: Files handed to the task's agent. Each is copied into the agent's worktree under `.onett-run/attachments/` for every run. One that `chat.attachments.retention` has deleted stays listed with `expired` set.
+        created_by_run:
+          type: string
+          description: The run that created this task, when an agent created it through the CLI with the API token. Set from the `X-Onett-Run-ID` request header; ignored for a signed-in user.
+        follow_up_pending:
+          type: boolean
+          description: The task was queued by an owner message to its agent. Only its next run takes the queued messages and resumes the agent's session; Cancel and Retry clear it.
+        attempts:
+          type: integer
+        max_attempts:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Run:
+      type: object
+      description: One harness session working on a task.
+      required: [id, task_id, project, role, harness, status, started_at, last_output_at, exit_code, cost_usd, input_tokens, output_tokens]
+      properties:
+        id:
+          type: string
+        task_id:
+          type: string
+        project:
+          type: string
+        role:
+          type: string
+        harness:
+          type: string
+        model:
+          type: string
+        effort:
+          type: string
+          description: Reasoning effort the run started with; empty is the harness default.
+        permission_mode:
+          type: string
+          description: Permission mode the run started with; empty is the harness default.
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        session_id:
+          type: string
+          description: The harness session ID, used to resume.
+        workdir:
+          type: string
+        branch:
+          type: string
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        last_output_at:
+          type: string
+          format: date-time
+        exit_code:
+          type: integer
+        cost_usd:
+          type: number
+        cost_estimated:
+          type: boolean
+          description: cost_usd was estimated from tokens and the harness price, not reported.
+        billing:
+          type: string
+          enum: [metered, subscription]
+          description: How the run was paid for. Absent when unknown. A subscription run's cost_usd is an estimate nobody is billed for.
+        input_tokens:
+          type: integer
+          format: int64
+        output_tokens:
+          type: integer
+          format: int64
+        cached_input_tokens:
+          type: integer
+          format: int64
+          description: Part of input_tokens read from the prompt cache. Absent when the harness reports none.
+        cache_write_tokens:
+          type: integer
+          format: int64
+          description: Part of input_tokens written to the prompt cache. Absent when the harness reports none.
+        context_tokens:
+          type: integer
+          format: int64
+          description: Prompt size of the run's last model request, how full the context window is. Updated while the run is going, as each model request starts. Absent when unknown.
+        context_window:
+          type: integer
+          format: int64
+          description: The model's context window in tokens as the CLI reported it (the Claude result's modelUsage). Absent when the CLI did not say, as on runs from before it was stored.
+        summary:
+          type: string
+        error:
+          type: string
+        stream_offset:
+          type: integer
+          format: int64
+          description: For a run behind a shim (limits.run_shim), the byte offset in the shim's stdout log up to which lines are stored in the run's log. Lets a restarted onett reattach.
+        deadline_at:
+          type: string
+          format: date-time
+          description: When the run times out (started_at + limits.run_timeout). Kept absolute so a restart does not extend it.
+        start_sha:
+          type: string
+          description: The workspace's HEAD when the agent started.
+        remote_sha:
+          type: string
+          description: origin/<branch> when the agent started; empty when the branch was not on origin.
+        goal_turn:
+          type: boolean
+          description: The run is an orchestrator turn that was a goal check-in. Lets a restarted onett run the goal's after-turn check.
+        conversation_id:
+          type: string
+          description: The chat conversation an orchestrator turn ran in, so a client can link the run to its conversation. Absent on task runs.
+
+    LogLine:
+      type: object
+      description: One line of a run's streamed output.
+      required: [run_id, seq, time, kind, text]
+      properties:
+        run_id:
+          type: string
+        seq:
+          type: integer
+          format: int64
+          description: Assigned by the store, starting at 1 per run.
+        time:
+          type: string
+          format: date-time
+        kind:
+          $ref: '#/components/schemas/LogKind'
+        text:
+          type: string
+        tool_id:
+          type: string
+          description: Pairs a `tool_use` line with its `tool_result` line. Omitted on other lines.
+
+    Event:
+      type: object
+      description: |
+        An append-only record of something that happened. In the SSE stream this object is the
+        `data:` of each frame. Live-only events have `id` 0.
+      required: [id, time, type, message]
+      properties:
+        id:
+          type: integer
+          format: int64
+          description: Store-assigned, increasing. 0 for live-only events.
+        time:
+          type: string
+          format: date-time
+        type:
+          $ref: '#/components/schemas/EventType'
+        project:
+          type: string
+        task_id:
+          type: string
+        run_id:
+          type: string
+        message:
+          type: string
+          description: One human-readable line.
+        data:
+          description: Type-specific payload. Task for task.*, Run for run.updated, Approval for approval.*, Deployment for deploy.updated, Signal for signal.new, Friction for friction.reported, ChatMessage for chat.message, `{task_id}` for conversation.updated, `[]LogLine` for run.log and `{conversation_id, text}` for chat.delta. Omitted when the event has no payload.
+
+    Approval:
+      type: object
+      description: A decision onett is waiting for a human to make.
+      required: [id, task_id, project, kind, title, reason, status, created_at]
+      properties:
+        id:
+          type: string
+        task_id:
+          type: string
+        project:
+          type: string
+        kind:
+          type: string
+          description: "`merge` or `unblock`."
+        title:
+          type: string
+        reason:
+          type: string
+        head_sha:
+          type: string
+          description: The PR head this approval is for. A different head needs a new approval.
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+
+    Deployment:
+      type: object
+      description: onett's record of one release of a project.
+      required: [id, project, ref, provider_id, state, started_at, updated_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        task_id:
+          type: string
+        ref:
+          type: string
+          description: Commit SHA.
+        provider_id:
+          type: string
+          description: The deployer's own ID for the release.
+        url:
+          type: string
+        state:
+          $ref: '#/components/schemas/DeployState'
+        notes:
+          type: string
+        log:
+          type: string
+          description: 'Evidence gathered for this release: the deploy output tail and, on failure, the deploy.logs output. Secrets are redacted.'
+        verifying_since:
+          type: string
+          format: date-time
+          description: When the release became ready and its health window started.
+        started_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Signal:
+      type: object
+      description: A deduplicated production problem, keyed by project, source and fingerprint.
+      required: [id, project, source, fingerprint, title, level, count, first_seen, last_seen, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        source:
+          type: string
+          description: The observer that reported it.
+        fingerprint:
+          type: string
+        title:
+          type: string
+        level:
+          type: string
+          description: "`error`, `warning` or `fatal`."
+        count:
+          type: integer
+          format: int64
+        url:
+          type: string
+        culprit:
+          type: string
+        release:
+          type: string
+        first_seen:
+          type: string
+          format: date-time
+        last_seen:
+          type: string
+          format: date-time
+        task_id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Friction:
+      type: object
+      description: Something that slowed an agent down, deduplicated by fingerprint.
+      required: [id, project, title, body, fingerprint, count, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+          description: The project whose repository should get the issue.
+        run_id:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        fingerprint:
+          type: string
+        count:
+          type: integer
+        issue_url:
+          type: string
+        issue_state:
+          type: string
+          enum: [open, closed]
+          description: State of the filed issue as last seen; absent until known.
+        issue:
+          type: integer
+          description: The open friction issue the reporting agent named as the same problem; absent when it named none.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ConversationSettings:
+      type: object
+      description: >-
+        Per-conversation overrides of the agent's model, reasoning effort and permission mode.
+        An empty or missing field means the role's default.
+      properties:
+        model:
+          type: string
+        effort:
+          type: string
+        permission_mode:
+          type: string
+    SettingsChoice:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        hint:
+          type: string
+        dangerous:
+          type: boolean
+          description: Skips safety checks; choosing it needs `confirm_dangerous`.
+    ConversationSettingsView:
+      type: object
+      required: [settings, defaults, harness, choices]
+      properties:
+        settings:
+          $ref: '#/components/schemas/ConversationSettings'
+        defaults:
+          $ref: '#/components/schemas/ConversationSettings'
+        harness:
+          type: string
+          description: The configured harness the conversation's agent runs on.
+        choices:
+          type: object
+          required: [models, efforts, permission_modes]
+          properties:
+            models:
+              type: array
+              items:
+                $ref: '#/components/schemas/SettingsChoice'
+            efforts:
+              type: array
+              items:
+                $ref: '#/components/schemas/SettingsChoice'
+            permission_modes:
+              type: array
+              items:
+                $ref: '#/components/schemas/SettingsChoice'
+    ConversationListItem:
+      description: A conversation as `GET /conversations` lists it.
+      allOf:
+        - $ref: '#/components/schemas/Conversation'
+        - type: object
+          required: [queued]
+          properties:
+            last_turn:
+              type: object
+              description: >-
+                The run of the conversation's newest message that has one. Absent when no turn has
+                run.
+              required: [run_id, status, rate_limited]
+              properties:
+                run_id:
+                  type: string
+                status:
+                  $ref: '#/components/schemas/RunStatus'
+                rate_limited:
+                  type: boolean
+                  description: True when the run's error starts `rate limited:`.
+            queued:
+              type: integer
+              description: Owner messages held until the agent's current run finishes.
+    Conversation:
+      type: object
+      description: One chat thread with the orchestrator agent.
+      required: [id, title, busy, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        project:
+          type: string
+          description: Default project for delegated work.
+        session_id:
+          type: string
+        busy:
+          type: boolean
+          description: True while the orchestrator is replying.
+        active_run_id:
+          type: string
+          description: The orchestrator run in flight, while busy.
+        task_id:
+          type: string
+          description: The root task of a task agent conversation. Empty for the orchestrator.
+        closed_at:
+          type: string
+          format: date-time
+        closed_by:
+          type: string
+          description: "`agent`, `orchestrator` or `owner:<username>`."
+        closed_reason:
+          type: string
+        goal_id:
+          type: string
+          description: The goal this conversation runs, when it is a goal's conversation.
+        kind:
+          type: string
+          description: >-
+            `operations` for the conversation the heartbeat wakes the orchestrator in; empty for
+            an ordinary chat.
+        settings:
+          $ref: '#/components/schemas/ConversationSettings'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatMessage:
+      type: object
+      required: [id, conversation_id, role, text, created_at]
+      properties:
+        id:
+          type: string
+        conversation_id:
+          type: string
+        role:
+          type: string
+          description: "`user`, `assistant` or `system`."
+        text:
+          type: string
+        run_id:
+          type: string
+          description: The run the message was delivered in (set once it has been).
+        queued:
+          type: boolean
+          description: True while the message waits for the agent's current run to finish.
+        attachments:
+          type: array
+          description: Files sent with the message. One that retention has deleted is left out.
+          items:
+            $ref: '#/components/schemas/Attachment'
+        kind:
+          type: string
+          description: "`internal` on a prompt onett wrote to the orchestrator itself (follow-up or goal check-in); clients hide it. `turn_error` on a reply onett wrote because a turn did not finish; clients show it as a note, not as agent prose. Omitted otherwise."
+        hold_until:
+          type: string
+          format: date-time
+          description: On a `turn_error` message caused by a rate limit, when the harness's hold lifts and a new turn can start.
+        author:
+          type: string
+          description: "`orchestrator` on a message the API token sent to a task agent. Omitted on the owner's own messages."
+        created_at:
+          type: string
+          format: date-time
+
+    Attachment:
+      type: object
+      required: [id, conversation_id, name, mime, size, created_at]
+      properties:
+        id:
+          type: string
+        conversation_id:
+          type: string
+        name:
+          type: string
+          description: The cleaned file name, never a path.
+        mime:
+          type: string
+          description: The type sniffed from the content.
+        size:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        expired:
+          type: boolean
+          description: Only on a task's attachment. Retention deleted the file, so the task's agent does not get it.
+
+    AttachmentUpload:
+      type: object
+      required: [id, name, mime, size]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        mime:
+          type: string
+        size:
+          type: integer
+          format: int64
+
+    # --- view types (internal/api and internal/api/controller.go) ---
+
+    NewTask:
+      type: object
+      description: Body of `POST /tasks`. Only the fields listed as required must be sent.
+      additionalProperties: false
+      required: [project, kind, title]
+      properties:
+        project:
+          type: string
+          description: A configured project name.
+        kind:
+          type: string
+          description: The `review` kind is rejected.
+          enum: [feature, bugfix, issue, incident, chore, improve, question]
+        title:
+          type: string
+        body:
+          type: string
+        role:
+          type: string
+          description: Agent role. Empty uses the routing default for the kind.
+        priority:
+          type: integer
+          default: 0
+        parent_id:
+          type: string
+        source:
+          type: string
+          default: api
+        goal_id:
+          type: string
+          description: The goal this task works toward. It must exist and belong to the same project.
+        waiting_on:
+          type: array
+          items:
+            type: string
+          description: Tasks that must merge before this one starts, for work that builds on another task's unmerged pull request. An unknown task, or one that ended blocked, failed or cancelled, is 400; one that already merged is dropped.
+        attachments:
+          type: array
+          items:
+            type: string
+          description: IDs of chat attachments (from `POST /conversations/{id}/attachments`) to hand to the task's agent. Any conversation's attachment may be used. At most `chat.attachments.max_per_message`; an unknown or repeated ID, or too many, is 400.
+
+    GoalStatus:
+      type: string
+      enum: [active, paused, blocked, done]
+
+    Goal:
+      type: object
+      description: An objective the owner stated once, which the orchestrator works toward unattended.
+      required: [id, project, title, body, status, conversation_id, turns, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        project:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        status:
+          $ref: '#/components/schemas/GoalStatus'
+        conversation_id:
+          type: string
+          description: The orchestrator conversation the goal's turns run in.
+        turns:
+          type: integer
+          description: Orchestrator turns started so far; capped by `limits.max_goal_turns`.
+        stalled_turns:
+          type: integer
+          description: Consecutive turns without progress (0 or 1). One gets a second chance; the next blocks the goal.
+        last_turn_at:
+          type: string
+          format: date-time
+        summary:
+          type: string
+          description: Why the goal is done or blocked.
+        created_by_run:
+          type: string
+          description: The run that created this goal, when an agent created it through the CLI with the API token. Set from the `X-Onett-Run-ID` request header; ignored for a signed-in user.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    NewGoal:
+      type: object
+      description: Body of `POST /goals`.
+      additionalProperties: false
+      required: [project, title]
+      properties:
+        project:
+          type: string
+          description: A configured project name.
+        title:
+          type: string
+        body:
+          type: string
+          description: What the goal is and what done looks like.
+
+    GoalDetail:
+      type: object
+      required: [goal, tasks]
+      properties:
+        goal:
+          $ref: '#/components/schemas/Goal'
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+
+    GoalSummaryRequest:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary:
+          type: string
+          description: What was achieved.
+
+    GoalReasonRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Why only the owner can unblock the goal.
+
+    TaskDetail:
+      type: object
+      required: [task, runs, approvals, children]
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+        approvals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+        children:
+          type: array
+          description: Tasks whose parent_id is this task.
+          items:
+            $ref: '#/components/schemas/Task'
+
+    ProjectView:
+      description: A configured project plus its live task counts. Config values are redacted. `paused` is the effective state (true whenever `paused_by` is set), not the raw config value.
+      allOf:
+        - $ref: '#/components/schemas/Project'
+        - type: object
+          required: [observe, deploy, paused, paused_by, counts]
+          properties:
+            paused:
+              type: boolean
+              description: Effective pause state. True when paused_by is set, whether in onett.yaml or through the API.
+            paused_by:
+              type: string
+              enum: ['', config, owner]
+              description: Why the project is paused. `config` means paused in onett.yaml. `owner` means paused through the API. Empty when running.
+            counts:
+              type: object
+              description: Count of tasks in each live status.
+              required: [queued, running, review, awaiting_approval, blocked]
+              properties:
+                queued:
+                  type: integer
+                running:
+                  type: integer
+                review:
+                  type: integer
+                awaiting_approval:
+                  type: integer
+                blocked:
+                  type: integer
+
+    AgentView:
+      type: object
+      description: >-
+        One agent role. Anyone who can read it sees `prompt_text` and `builtin_prompt_text` in
+        full, since every run is given its instructions verbatim, so prompts must never hold
+        secrets.
+      required: [name, origin, disabled, harness, harness_type, harness_cli_found, model, prompt,
+        prompt_text, prompt_updates, description, args, kinds, uses]
+      properties:
+        name:
+          type: string
+        origin:
+          type: string
+          enum: [builtin, edited, custom]
+          description: >-
+            `builtin` is the factory's own agent, unchanged. `edited` is a built-in whose config
+            replaces it. `custom` is an agent the config adds.
+        disabled:
+          type: boolean
+          description: The agent is removed from use; no task is routed to it.
+        harness:
+          type: string
+          description: Name of the harness entry in the config.
+        harness_type:
+          type: string
+          description: The harness type, such as `codex` or `claude-code`.
+        harness_cli_found:
+          type: boolean
+          description: >-
+            False when the harness's CLI (`claude`, `codex` or an exec command) is not on onett's
+            PATH, so a run on this agent would fail to start. True for a harness with no
+            external program.
+        model:
+          type: string
+        effort:
+          type: string
+          description: The role's default reasoning effort; empty is the harness's own.
+        permission_mode:
+          type: string
+          description: The role's default permission mode; empty is the harness's own.
+        prompt:
+          type: string
+          description: "`builtin:<name>` or a path to a Markdown file; empty when the instructions are inline."
+        prompt_text:
+          type: string
+          description: The resolved instructions. Empty when `prompt_error` is set.
+        prompt_error:
+          type: string
+          description: Why the instructions could not be read, such as a missing file.
+        prompt_updates:
+          type: boolean
+          description: True when the agent runs the built-in prompt of its own name, so a new release changes it.
+        builtin_prompt_text:
+          type: string
+          description: For a built-in whose instructions the config replaces, the built-in prompt for comparison.
+        description:
+          type: string
+        title:
+          type: string
+          description: The role's job title, such as `Senior Engineer`. Omitted when unset.
+        context:
+          type: array
+          description: Files the agent reads before it starts. Omitted when unset.
+          items:
+            type: string
+        tools:
+          type: array
+          description: Tool permission rules the agent's runs are pre-approved for. Omitted when unset.
+          items:
+            type: string
+        args:
+          type: array
+          items:
+            type: string
+        kinds:
+          type: array
+          description: Global task kinds routed to this agent.
+          items:
+            type: string
+        uses:
+          type: array
+          description: What the agent is used for. Empty for a disabled agent.
+          items:
+            type: object
+            required: [description]
+            properties:
+              kind:
+                type: string
+                description: Task kind; absent for chat and delegation.
+              project:
+                type: string
+                description: The project whose own routing sets the route; absent for the global routing.
+              description:
+                type: string
+
+    LoopView:
+      type: object
+      required: [name, project, enabled, every, last_run_at]
+      properties:
+        name:
+          type: string
+        project:
+          type: string
+          description: Empty for the global loop.
+        enabled:
+          type: boolean
+        every:
+          type: string
+          description: The interval, such as `1m`.
+        last_run_at:
+          type: string
+          format: date-time
+        last_error:
+          type: string
+        next_run_at:
+          type: string
+          format: date-time
+          description: When the loop next runs on its schedule. Only loops that report it (heartbeat) set it.
+        item_count:
+          type: integer
+          description: How many items the loop's last run found. Only loops that report it (heartbeat) set it.
+        actions_24h:
+          type: integer
+          description: Orchestrator action lines the heartbeat read in the last 24 hours. Heartbeat only.
+        escalations_24h:
+          type: integer
+          description: Escalations the heartbeat sent to the notifiers in the last 24 hours. Heartbeat only.
+        operations_conversation_id:
+          type: string
+          description: The Operations conversation the heartbeat wakes. Heartbeat only; absent until it exists.
+        quiet_now:
+          type: boolean
+          description: True while the heartbeat's quiet hours are on. Heartbeat only.
+
+    ConversationDetail:
+      type: object
+      required: [conversation, messages]
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+
+    TaskConversation:
+      type: object
+      description: The owner's view of a task agent across its runs.
+      required: [task, tasks, runs, messages, can_send]
+      properties:
+        task:
+          $ref: '#/components/schemas/Task'
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        live_run_id:
+          type: string
+          description: A run of the agent that is running now.
+        can_send:
+          type: boolean
+        reason:
+          type: string
+          description: Why `can_send` is false.
+
+    AgentConversation:
+      type: object
+      required: [task_id, title, project, role, task_status, live, closed, updated_at]
+      properties:
+        task_id:
+          type: string
+          description: The root task.
+        title:
+          type: string
+        project:
+          type: string
+        role:
+          type: string
+        task_status:
+          $ref: '#/components/schemas/TaskStatus'
+        live:
+          type: boolean
+        closed:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+
+    DecideApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [approve]
+      properties:
+        approve:
+          type: boolean
+          description: True approves; false rejects.
+        note:
+          type: string
+
+    RetryTaskRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note:
+          type: string
+          description: Guidance appended to the task body for the next run.
+
+    CreateConversationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        project:
+          type: string
+          description: Must name a configured project when set.
+
+    SendMessageRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        text:
+          type: string
+          description: Required unless `attachments` is given.
+        attachments:
+          type: array
+          description: |
+            IDs from `POST /conversations/{id}/attachments`. At most `chat.attachments.max_per_message`;
+            each must exist and belong to this conversation, else 400.
+          items:
+            type: string
+
+    # --- configuration (internal/config). GET /config returns Config with env values redacted. ---
+
+    Config:
+      type: object
+      description: The loaded onett.yaml, redacted as in GET /config. Env values and deploy and observer option values are `"***"`.
+      required: [server, limits, harnesses, agents, routing, policies, projects, loops, notify, self_project, path]
+      properties:
+        server:
+          $ref: '#/components/schemas/ServerConfig'
+        limits:
+          $ref: '#/components/schemas/Limits'
+        harnesses:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Harness'
+        agents:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Agent'
+        routing:
+          type: object
+          description: Task kind to agent name.
+          additionalProperties:
+            type: string
+        policies:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Policy'
+        projects:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Project'
+        loops:
+          $ref: '#/components/schemas/Loops'
+        notify:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notifier'
+        channels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Channel'
+        self_project:
+          type: string
+          description: The project that is onett itself. Factory friction is filed there.
+        path:
+          type: string
+          description: The file the configuration was loaded from.
+
+    ServerConfig:
+      type: object
+      required: [addr, data_dir, public_url]
+      properties:
+        addr:
+          type: string
+          description: Listen address, default 127.0.0.1:7777.
+        data_dir:
+          type: string
+        public_url:
+          type: string
+        retain_events:
+          $ref: '#/components/schemas/Duration'
+          description: Event history kept this long, default 720h.
+        retain_run_logs:
+          $ref: '#/components/schemas/Duration'
+          description: Agent run logs kept this long, default 2160h.
+
+    Limits:
+      type: object
+      required: [max_concurrent_runs, max_runs_per_project, stall_timeout, run_timeout, max_attempts, max_goal_turns, daily_budget_usd]
+      properties:
+        max_concurrent_runs:
+          type: integer
+        max_runs_per_project:
+          type: integer
+        stall_timeout:
+          $ref: '#/components/schemas/Duration'
+        run_timeout:
+          $ref: '#/components/schemas/Duration'
+        max_attempts:
+          type: integer
+        max_goal_turns:
+          type: integer
+          description: Orchestrator turns one goal gets before it is blocked. Default 40.
+        run_shim:
+          type: boolean
+          description: Start each agent behind a per-run helper process that keeps it alive if onett exits. Default false.
+        daily_budget_usd:
+          type: number
+          description: New task runs stop once today's reported cost reaches this. 0 means no limit.
+
+    Harness:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: "A registered harness type: claude-code, codex, exec or fake."
+        command:
+          type: array
+          items:
+            type: string
+        args:
+          type: array
+          items:
+            type: string
+        env:
+          type: object
+          additionalProperties:
+            type: string
+        isolate:
+          type: boolean
+          description: "claude-code only: run agents without the owner's MCP servers, plugins, hooks and user-level settings. Default true."
+        claude:
+          type: object
+          description: "Options only a claude-code harness has; an error on other types."
+          properties:
+            full_access:
+              type: boolean
+              description: "Run Claude Code with no permission prompts (bypassPermissions) instead of auto mode. Default false."
+        codex:
+          type: object
+          description: "Options only a codex harness has; an error on other types."
+          properties:
+            full_access:
+              type: boolean
+              description: "Run Codex with no sandbox and no approval prompts instead of the workspace-write sandbox. Default false."
+
+    Agent:
+      type: object
+      required: [harness, prompt]
+      properties:
+        harness:
+          type: string
+        model:
+          type: string
+        effort:
+          type: string
+        permission_mode:
+          type: string
+        prompt:
+          type: string
+        args:
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+
+    Rule:
+      type: object
+      required: [risk, reason]
+      properties:
+        paths:
+          type: array
+          description: Doublestar globs matched against changed file paths.
+          items:
+            type: string
+        labels:
+          type: array
+          description: Any label matches.
+          items:
+            type: string
+        kinds:
+          type: array
+          description: Any task kind matches.
+          items:
+            type: string
+        risk:
+          $ref: '#/components/schemas/Risk'
+        reason:
+          type: string
+
+    Gate:
+      type: object
+      required: [auto_merge, require_review, require_ci]
+      properties:
+        auto_merge:
+          type: boolean
+        require_review:
+          type: boolean
+        require_ci:
+          type: boolean
+
+    Policy:
+      type: object
+      required: [max_lines, max_files, rules, gates]
+      properties:
+        max_lines:
+          type: integer
+          description: A diff with more added and deleted lines is at least medium risk.
+        max_files:
+          type: integer
+          description: A diff touching more files is at least medium risk.
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Rule'
+        gates:
+          type: object
+          description: Gates keyed by risk level (`low`, `medium`, `high`).
+          additionalProperties:
+            $ref: '#/components/schemas/Gate'
+
+    Project:
+      type: object
+      description: A configured project. Also the base of ProjectView.
+      required: [name, repo, path, default_branch, policy, paused]
+      properties:
+        name:
+          type: string
+        repo:
+          type: string
+          description: owner/name on GitHub.
+        path:
+          type: string
+          description: Local clone path.
+        default_branch:
+          type: string
+        policy:
+          type: string
+        instructions:
+          type: string
+          description: Appended to every agent prompt for this project.
+        env:
+          type: object
+          description: Added to agent sessions. Values are redacted.
+          additionalProperties:
+            type: string
+        deploy:
+          description: Deploy settings, or null when the project has no deployer.
+          oneOf:
+            - $ref: '#/components/schemas/Deploy'
+            - type: 'null'
+        observe:
+          type: array
+          description: Observers. Empty when the project has none.
+          items:
+            $ref: '#/components/schemas/Observer'
+        loops:
+          $ref: '#/components/schemas/Loops'
+        paused:
+          type: boolean
+
+    Deploy:
+      type: object
+      required: [type, verify_for, timeout]
+      properties:
+        type:
+          type: string
+        options:
+          type: object
+          additionalProperties: true
+        health_url:
+          type: string
+          description: Must answer 2xx during the verify window. Empty skips the HTTP check.
+        verify_for:
+          $ref: '#/components/schemas/Duration'
+        timeout:
+          $ref: '#/components/schemas/Duration'
+        auto_rollback:
+          type: boolean
+
+    Observer:
+      type: object
+      required: [name, type]
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        options:
+          type: object
+          additionalProperties: true
+
+    Notifier:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+        options:
+          type: object
+          additionalProperties: true
+        min_priority:
+          type: string
+
+    Channel:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          description: Only `telegram` exists.
+        options:
+          type: object
+          additionalProperties: true
+
+    Problem:
+      type: object
+      required: [kind, project, key, title, detail, count, since]
+      properties:
+        kind:
+          type: string
+          enum: [blocked_tasks, failing_loops, blocked_goal]
+        project:
+          type: string
+        key:
+          type: string
+          description: Unique in one response, and the same while the problem lasts.
+        title:
+          type: string
+          description: One line, at most 200 characters. For `blocked_tasks`, the cause or the whole reason; for `blocked_goal`, the goal's title; empty for `failing_loops`.
+        detail:
+          type: string
+          description: "One to three lines, at most 300 characters in all: the first non-empty line of the underlying error and its last two, each redacted and cut from its start. A blocked goal's reason is one line. May be empty."
+        count:
+          type: integer
+          description: For `blocked_tasks`, how many tasks; for `failing_loops`, the longest run of failed passes; 1 for a goal.
+        since:
+          type: string
+          format: date-time
+          description: For `blocked_tasks`, the earliest block; for `failing_loops`, the earliest streak start; for `blocked_goal`, the goal's last update.
+        last_at:
+          type: string
+          format: date-time
+          description: For `blocked_tasks`, the latest block; for `failing_loops`, the latest failed pass. Absent for goals.
+        told_at:
+          type: string
+          format: date-time
+          description: When onett last notified the owner about this problem after it stayed open. Absent when it has not.
+        tasks:
+          type: array
+          description: For `blocked_tasks` only, most recently blocked first, at most 50.
+          items:
+            $ref: '#/components/schemas/ProblemTask'
+        loops:
+          type: array
+          description: For `failing_loops` only, one per failing loop of the project.
+          items:
+            $ref: '#/components/schemas/ProblemLoop'
+        goal_id:
+          type: string
+          description: For `blocked_goal` only.
+
+    ProblemTask:
+      type: object
+      required: [id, title, attempts, max_attempts]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        attempts:
+          type: integer
+        max_attempts:
+          type: integer
+
+    ProblemLoop:
+      type: object
+      required: [name, fails, since]
+      properties:
+        name:
+          type: string
+        fails:
+          type: integer
+          description: How many passes failed in a row.
+        since:
+          type: string
+          format: date-time
+          description: When the streak of failures began.
+
+    Loop:
+      type: object
+      required: [every]
+      properties:
+        enabled:
+          type: boolean
+          description: Default true.
+        every:
+          $ref: '#/components/schemas/Duration'
+
+    Loops:
+      type: object
+      required: [issue_intake, exec_intake, pr_shepherd, deploy_watch, prod_watch, friction, retro, self_update, goals, heartbeat]
+      properties:
+        issue_intake:
+          description: Turns open issues carrying `label` into tasks.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [label]
+              properties:
+                label:
+                  type: string
+                  description: Default `onett`.
+        exec_intake:
+          description: >-
+            Runs each project's intake sources (their commands print tasks as JSON lines) and
+            creates a task for each new id. Default every `1m`.
+          $ref: '#/components/schemas/Loop'
+        goals:
+          description: >-
+            Wakes the orchestrator on each active goal whose last step has settled. Default every
+            `1m`.
+          $ref: '#/components/schemas/Loop'
+        pr_shepherd:
+          description: Moves tasks in review through CI, review, policy and merge.
+          $ref: '#/components/schemas/Loop'
+        deploy_watch:
+          description: Releases merged work and verifies it.
+          $ref: '#/components/schemas/Loop'
+        prod_watch:
+          description: Polls observers and opens incident tasks.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [min_level, min_count]
+              properties:
+                min_level:
+                  type: string
+                  description: Default `error`.
+                min_count:
+                  type: integer
+                  format: int64
+                  description: Default 1.
+        friction:
+          description: Files GitHub issues for reported friction.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [auto_queue, label, min_count]
+              properties:
+                auto_file:
+                  type: boolean
+                  description: Default true. Omitted when unset.
+                auto_queue:
+                  type: boolean
+                  description: Also label the issue for intake.
+                label:
+                  type: string
+                  description: Default `friction`.
+                min_count:
+                  type: integer
+                  description: Reports needed before filing. Default 1.
+        heartbeat:
+          description: >-
+            Builds an attention digest (blocked or failed work, stuck queues, failed deploys,
+            pending approvals) and wakes the orchestrator only when it holds an item not reported
+            before. Default every `15m`.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [quiet_hours, stale_queued, escalate_after]
+              properties:
+                quiet_hours:
+                  type: string
+                  description: >-
+                    Window such as `22:00-07:00` in the daemon's local time when nothing wakes
+                    the orchestrator. May wrap midnight. Empty means none.
+                stale_queued:
+                  allOf:
+                    - $ref: '#/components/schemas/Duration'
+                  description: How long a task may sit queued before it counts as stuck. Default `4h`.
+                escalate_after:
+                  type: integer
+                  description: >-
+                    Heartbeats in a row an item may stay unresolved before the owner gets one
+                    high-priority notification. Default 3.
+        retro:
+          description: >-
+            Gives an improver agent the recent evidence of what went wrong (blocked and failed
+            tasks, friction, incidents, review findings). Enabled by default only for the
+            self project.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [lookback]
+              properties:
+                lookback:
+                  allOf:
+                    - $ref: '#/components/schemas/Duration'
+                  description: Evidence window. Defaults to `every`.
+        self_update:
+          description: >-
+            Starts `command` to update the running daemon to the self project's latest release
+            once it has been healthy for `min_healthy`. Off unless `enabled`; self project only.
+          allOf:
+            - $ref: '#/components/schemas/Loop'
+            - type: object
+              required: [min_healthy, command]
+              properties:
+                min_healthy:
+                  allOf:
+                    - $ref: '#/components/schemas/Duration'
+                  description: Default `10m`.
+                command:
+                  type: string
+                  description: Run with `sh -c`; gets `ONETT_UPDATE_REF`. Required when enabled.
+
+    Trigger:
+      type: object
+      description: >-
+        An owner-defined rule that starts one orchestrator turn with `prompt`. `last_firing` is
+        the newest firing, present only once the trigger has fired or been run.
+      required: [id, name, kind, project, prompt, enabled, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          $ref: '#/components/schemas/TriggerKind'
+        project:
+          type: string
+          description: Fixed after creation. The trigger's conversation runs in this project, and for `github_issue` it is the repository watched.
+        prompt:
+          type: string
+        enabled:
+          type: boolean
+          description: A disabled trigger never fires by itself.
+        cron:
+          type: string
+          description: Five-field cron expression. `schedule` only.
+        time_zone:
+          type: string
+          description: IANA zone name. Empty is the daemon's local zone. `schedule` only.
+        next_run_at:
+          type: string
+          format: date-time
+          description: When a `schedule` trigger fires next. Absent while disabled.
+        label:
+          type: string
+          description: Limits a `github_issue` trigger to issues with this label.
+        issues_after:
+          type: string
+          format: date-time
+          description: Only issues created after this time can fire a `github_issue` trigger. Set on create and on each enable.
+        conversation_id:
+          type: string
+          description: The conversation the trigger's turns run in, set at the first firing.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_firing:
+          $ref: '#/components/schemas/TriggerFiring'
+
+    TriggerCreate:
+      type: object
+      description: Body of `POST /triggers`.
+      additionalProperties: false
+      required: [name, kind, project, prompt]
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        kind:
+          $ref: '#/components/schemas/TriggerKind'
+        project:
+          type: string
+        prompt:
+          type: string
+          maxLength: 20000
+        enabled:
+          type: boolean
+          default: false
+        cron:
+          type: string
+          description: Required for `schedule`; not allowed for `github_issue`.
+        time_zone:
+          type: string
+          description: '`schedule` only.'
+        label:
+          type: string
+          description: '`github_issue` only.'
+    TriggerPatch:
+      type: object
+      description: Body of `PATCH /triggers/{id}`. Any subset of the fields; a field left out is unchanged.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        prompt:
+          type: string
+          maxLength: 20000
+        enabled:
+          type: boolean
+        cron:
+          type: string
+        time_zone:
+          type: string
+        label:
+          type: string
+
+    TriggerFiring:
+      type: object
+      description: One time a trigger fired, or would have. A started firing names the conversation and message that carried its prompt.
+      required: [id, trigger_id, at, cause, outcome]
+      properties:
+        id:
+          type: string
+        trigger_id:
+          type: string
+        at:
+          type: string
+          format: date-time
+          description: When onett evaluated the trigger.
+        cause:
+          type: string
+          enum: [schedule, github_issue, manual]
+        scheduled_for:
+          type: string
+          format: date-time
+          description: The scheduled time a `schedule` firing answers.
+        issue_number:
+          type: integer
+        issue_url:
+          type: string
+        by:
+          type: string
+          description: Who asked for a `manual` firing, as `owner:<username>`.
+        outcome:
+          type: string
+          enum: [started, skipped, failed]
+          description: Started means the prompt reached the orchestrator, or is queued behind the turn already running in the trigger's conversation.
+        reason:
+          type: string
+          description: Why it was skipped or failed.
+        conversation_id:
+          type: string
+        message_id:
+          type: string
+
+    TriggerKind:
+      type: string
+      enum: [schedule, github_issue]

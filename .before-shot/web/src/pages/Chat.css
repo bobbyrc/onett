@@ -1,0 +1,728 @@
+/* Chat page. Every rule sits under .chat-page so it outranks the older chat rules in styles.css. */
+
+/* Buttons on the page (New conversation, Close, Retry) take Orca's control radius. */
+.chat-page .btn {
+  border-radius: var(--chat-radius-md);
+}
+
+.chat-page .chat-layout > *,
+.chat-page .thread > *,
+.chat-page .messages {
+  min-width: 0;
+}
+
+/* The page is exactly one screen tall (the .main padding is taken off), so the document never
+   scrolls: the thread header and the sidebar's "New conversation" stay put, and only the message
+   list and the sidebar list scroll inside it. */
+.chat-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: calc(100vh - 76px);
+  height: calc(100dvh - 76px);
+}
+
+.chat-page .chat-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 28px;
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-page .chat-layout > .conv-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-page .thread {
+  min-height: 0;
+}
+
+/* The only scrolling part of a thread (useStickToBottom finds it as the scrolling ancestor). */
+.chat-page .messages-scroll {
+  /* Positioned so absolutely placed children (the sr-only spans) are clipped here and cannot
+     stretch the document. */
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-page .thread-head {
+  flex: none;
+}
+
+.chat-page .chat-layout.no-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Conversation list: rows with rules between them; the open one sits on a panel. */
+/* Titles are Orca's quiet sentence-case type, not the app's condensed uppercase signage. */
+.chat-page .conv-heading,
+.chat-page .thread-title {
+  font-family: var(--chat-font);
+  font-size: var(--chat-text-md);
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--chat-fg-strong);
+}
+
+.chat-page .conv-heading {
+  margin-bottom: var(--chat-space-2);
+}
+
+.chat-page .conv-list ul {
+  border-top: 1px solid var(--chat-border);
+}
+
+.chat-page .conv-item {
+  gap: 2px;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--chat-border);
+}
+
+.chat-page .conv-item.active {
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-surface);
+  font-weight: 600;
+}
+
+.chat-page .conv-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-page .conv-meta-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-page .conv-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* New chat: centred under the top of the thread, with the composer and example prompts. */
+.chat-page .chat-start {
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin: 8vh auto 0;
+}
+
+.chat-page .chat-start .chat-state {
+  margin: 0 0 var(--chat-space-5);
+  padding: 0;
+}
+
+/* Example prompts: quiet rounded chips. */
+.chat-page .chat-start .chip {
+  min-height: 44px;
+  border-radius: var(--chat-radius-md);
+  border: 1px solid var(--chat-border);
+  background: var(--chat-surface);
+  color: var(--chat-fg-faint);
+  font-size: var(--chat-text-sm);
+}
+
+.chat-page .chat-start .chip:hover {
+  color: var(--chat-fg-strong);
+}
+
+.chat-page .chat-start .chip:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 1px;
+}
+
+.chat-page .examples-row,
+.chat-page .examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-page .chat-start .examples-row {
+  margin-top: 16px;
+}
+
+.chat-page .examples {
+  flex-direction: row;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.chat-page .examples > p {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+}
+
+.chat-page .jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  margin-bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: calc(100% - 16px);
+  padding: 0 16px;
+  border: 1px solid var(--chat-field-border);
+  border-radius: 22px;
+  background: var(--chat-surface);
+  color: var(--chat-fg-strong);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--chat-shadow-composer);
+}
+
+.chat-page .jump-latest:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+}
+
+.chat-page .jump-count {
+  font-weight: 600;
+}
+
+/* Thread. On a phone the column's side gutters shrink from the page's 16px to 12px. */
+@media (max-width: 759px) {
+  .chat-page .chat-layout > .thread {
+    margin-inline: calc(-1 * var(--chat-space-1));
+  }
+}
+
+.chat-page .msg.user .bubble {
+  max-width: 72ch;
+  background: var(--chat-user-bg);
+  border: 1px solid var(--chat-user-border);
+  border-radius: var(--chat-radius-lg);
+}
+
+.chat-page .msg.assistant {
+  max-width: 72ch;
+}
+
+.chat-page .msg-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: var(--chat-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--chat-fg-faint);
+}
+
+/* Phone: one column; an open thread sits under a back bar (below), the full list shows otherwise. */
+@media (max-width: 759px) {
+  /* Under the top bar and the page's 16px / 40px padding (plus the home-indicator inset). */
+  .chat-page {
+    height: calc(100vh - (56px + env(safe-area-inset-top, 0px)) - 56px - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - (56px + env(safe-area-inset-top, 0px)) - 56px - env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat-page .chat-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .chat-page .chat-start {
+    margin-top: 4vh;
+  }
+}
+
+/* Sidebar: New conversation, the orchestrator's conversations, then a quieter Agents section. */
+.chat-page .conv-new {
+  display: block;
+  width: 100%;
+  margin-bottom: 14px;
+  text-align: left;
+  text-decoration: none;
+}
+
+.chat-page .conv-heading-quiet {
+  margin-top: 20px;
+  color: var(--chat-fg-faint);
+  font-size: var(--chat-text-sm);
+}
+
+.chat-page .conv-agent-group {
+  border-top: 1px solid var(--chat-border);
+  padding-top: 6px;
+}
+
+.chat-page .conv-task {
+  margin: 0;
+  padding: 2px 10px 0;
+  color: var(--chat-fg-faint);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-page .conv-agent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 6px 20px;
+  font-size: 13.5px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.chat-page .conv-agent.active {
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-surface);
+  font-weight: 600;
+}
+
+.chat-page .conv-agent-state {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.chat-page .conv-agent-title {
+  display: none;
+}
+
+.chat-page .chat-lamp {
+  flex: none;
+  width: 9px;
+  height: 9px;
+}
+
+.chat-page .chat-lamp-run {
+  background: var(--lamp-run);
+}
+
+.chat-page .chat-lamp-ok {
+  background: var(--lamp-run);
+}
+
+.chat-page .chat-lamp-idle {
+  background: var(--lamp-off-light);
+}
+
+.chat-page .chat-lamp-call {
+  background: var(--lamp-call);
+}
+
+.chat-page .chat-lamp-stop {
+  background: var(--lamp-stop);
+}
+
+.chat-page .chat-lamp-done {
+  background: var(--lamp-done);
+}
+
+/* Thread header: who you are talking to on the left, Close and the view switch on the right.
+   The back bar (.conv-crumb) inside it is for the phone; here it dissolves (display: contents) so
+   Close, which lives in it, lines up before the switch, and its link and title are hidden. */
+.chat-page .thread-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--chat-border);
+}
+
+.chat-page .thread-head .conv-crumb {
+  display: contents;
+}
+
+.chat-page .thread-head .conv-back,
+.chat-page .thread-head .conv-crumb-title,
+.chat-page .thread-sub-phone {
+  display: none;
+}
+
+.chat-page .thread-title {
+  margin: 0 0 var(--chat-space-1);
+}
+
+.chat-page .thread-who {
+  order: -1;
+  min-width: 0;
+  margin-right: auto;
+}
+
+.chat-page .thread-sub {
+  overflow-wrap: anywhere;
+}
+
+/* A long branch name stays on one line and ends in an ellipsis; its title shows the whole name. */
+.chat-page .thread-branch {
+  display: inline-block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.chat-page .thread-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.chat-page .send-now {
+  /* Same column as the transcript and the activity line above it. */
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Task agents: a muted line above the box (not a state, so no lamp colour), and the closed state
+   that replaces the box. */
+.chat-page .chat-hint {
+  margin-top: 10px;
+  color: var(--chat-fg-faint);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.chat-page .chat-hint a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.chat-page .closed-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--chat-border);
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-surface);
+}
+
+.chat-page .closed-note p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat-modal-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+.chat-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Phone, thread open: the list gives way to one bar, a back link to the full list (at /chat) and
+   the open conversation's title, ellipsed. The bar exists only there. */
+.chat-page .conv-crumb {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  .chat-page .conv-list.compact > :not(.conv-crumb) {
+    display: none;
+  }
+
+  .chat-page .conv-list.compact .conv-crumb,
+  .chat-page .thread-head .conv-crumb {
+    display: flex;
+    align-items: center;
+    gap: var(--chat-space-3);
+    min-width: 0;
+  }
+
+  /* Once the thread has loaded, its header carries the back bar, so the list's copy goes and the
+     thread takes the whole column. */
+  .chat-page .chat-layout:has(.thread-head) {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .chat-page .chat-layout:has(.thread-head) > .conv-list {
+    display: none;
+  }
+
+  /* The page's "Chat" heading stays the h1 for screen readers, as on the Overview. */
+  .chat-page.thread-open > .page-header {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  /* Two 44px rows: the back bar (title, then Close in a task thread), then one muted line
+     ("Orchestrator · harness · model") beside the compact view switch. */
+  .chat-page .thread-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 44px 44px;
+    gap: var(--chat-space-1) var(--chat-space-2);
+    padding-bottom: var(--chat-space-1);
+    margin-bottom: var(--chat-space-2);
+  }
+
+  .chat-page .thread-head .conv-crumb {
+    grid-column: 1 / -1;
+  }
+
+  .chat-page .thread-head .conv-back {
+    display: inline-flex;
+  }
+
+  .chat-page .thread-head .conv-crumb-title {
+    display: block;
+  }
+
+  .chat-page .thread-close {
+    flex: none;
+    min-height: 44px;
+  }
+
+  /* One line: the name, then the status or model, then the task link. The middle part is cut
+     first and the link never is. */
+  .chat-page .thread-who {
+    order: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 0.3em;
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--chat-fg-faint);
+  }
+
+  .chat-page .thread-head .thread-title,
+  .chat-page .thread-sub-phone {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The name holds its width unless it is very long. */
+  .chat-page .thread-head .thread-title {
+    flex-shrink: 0;
+    max-width: 60%;
+    font-size: inherit;
+    font-weight: 400;
+    color: inherit;
+  }
+
+  .chat-page .thread-sub-link {
+    flex: none;
+  }
+
+  .chat-page .thread-head .thread-sub {
+    display: none;
+  }
+
+  .chat-page .thread-sub-phone a {
+    color: inherit;
+  }
+
+  /* Segments 36px tall; each takes taps 4px above and below, so its hit area is 44px. */
+  .chat-page .thread-tools .tr-seg button {
+    position: relative;
+    min-height: 36px;
+    padding-inline: 10px;
+  }
+
+  .chat-page .thread-tools .tr-seg button::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  .chat-page .conv-back {
+    flex: none;
+    min-height: 44px;
+    padding-inline: var(--chat-space-3) 14px;
+    gap: var(--chat-space-2);
+    color: var(--chat-fg-strong);
+  }
+
+  .chat-page .conv-back:focus-visible {
+    outline: 2px solid var(--chat-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .chat-page .conv-back-chev {
+    width: 7px;
+    height: 7px;
+    margin-left: 3px;
+    border-left: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .chat-page .conv-crumb-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--chat-font);
+    font-size: var(--chat-text-md);
+    color: var(--chat-fg-faint);
+  }
+}
+
+
+.att-chips,
+.msg-atts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.msg-atts {
+  padding: 6px 0 0;
+}
+
+.att-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--chat-border);
+  border-radius: var(--chat-radius-md);
+  background: var(--chat-surface);
+  color: var(--chat-fg-strong);
+  text-decoration: none;
+}
+
+.att-chip.is-error {
+  border-color: var(--chat-danger);
+}
+
+.msg-att-chip {
+  padding-right: 10px;
+  min-height: 44px;
+}
+
+.att-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: var(--chat-radius-sm);
+  flex: none;
+}
+
+.att-icon {
+  width: 36px;
+  text-align: center;
+  flex: none;
+}
+
+.att-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.att-name {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.att-progress {
+  width: 100%;
+  height: 6px;
+}
+
+.att-error {
+  color: var(--chat-danger);
+  overflow-wrap: anywhere;
+}
+
+.att-remove {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--chat-fg-strong);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.msg-att-img {
+  display: block;
+  max-width: 100%;
+}
+
+.msg-att-img img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(100%, 320px);
+  max-height: 320px;
+  border: 1px solid var(--chat-border);
+  border-radius: var(--chat-radius-md);
+}
+
+/* On a phone the thumbnail fills the bubble, keeping its aspect ratio. */
+@media (max-width: 640px) {
+  .msg-atts li:has(> .msg-att-img) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .msg-att-img img {
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .att-name {
+    max-width: 55vw;
+  }
+}
