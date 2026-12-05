@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigDocument } from '../types';
-import { loopChanges, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
+import { loopChanges, loopEnabledChoice, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
 
 const document: ConfigDocument = {
   path: '', version: 'v1', document: {
@@ -19,6 +19,20 @@ describe('loopConfig', () => {
   it('writes only changed factory enabled and interval values', () => {
     expect(loopChanges(document, 'issue_intake', { enabled: false, every: '10m' })).toEqual([
       { op: 'set', path: ['loops', 'issue_intake', 'enabled'], value: false },
+      { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+  });
+
+  it('reads YAML boolean spellings and preserves them on interval-only edits', () => {
+    expect(loopEnabledChoice('n')).toBe('off');
+    expect(loopEnabledChoice('N')).toBe('off');
+    expect(loopEnabledChoice('y')).toBe('on');
+    expect(loopEnabledChoice('Y')).toBe('on');
+    const withYamlOff: ConfigDocument = {
+      ...document,
+      document: { loops: { issue_intake: { enabled: 'n', every: '12m' } } },
+    };
+    expect(loopChanges(withYamlOff, 'issue_intake', { every: '10m' })).toEqual([
       { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
     ]);
   });

@@ -15,8 +15,8 @@ export function loopEnabledChoice(value: unknown): 'default' | 'on' | 'off' {
   if (value === false) return 'off';
   if (typeof value === 'string') {
     switch (value.trim().toLowerCase()) {
-      case 'true': case 'yes': case 'on': return 'on';
-      case 'false': case 'no': case 'off': return 'off';
+      case 'true': case 'yes': case 'y': case 'on': return 'on';
+      case 'false': case 'no': case 'n': case 'off': return 'off';
     }
   }
   return 'default';
