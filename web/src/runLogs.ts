@@ -44,12 +44,15 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const storedSeqRef = useRef(0);
   const currentRunIdRef = useRef(runId);
   const liveRef = useRef(live);
+  const logModeRef = useRef(logMode);
   const requestEpochRef = useRef(0);
   const requestIdRef = useRef(0);
+  const retryTimerRef = useRef<number | null>(null);
   const catchUpInFlightRef = useRef<{ runId: string; epoch: number; promise: Promise<void> } | null>(null);
   const catchUpAfterSubscriptionRef = useRef<{ runId: string; epoch: number } | null>(null);
   // Update during render so a response arriving between render and effect cleanup is already stale.
   currentRunIdRef.current = runId;
+  logModeRef.current = logMode;
   if (liveRef.current !== live) {
     liveRef.current = live;
     requestEpochRef.current += 1;
@@ -91,6 +94,10 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
       });
     return () => {
       cancelled = true;
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
     };
   }, [runId, logMode]);
 
@@ -141,7 +148,17 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
         if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
         eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
       } catch {
-        // The next poll or reconnect tries again.
+        // Live mode disables fallback polling, so retry a failed acknowledged catch-up on this
+        // connection. The epoch check prevents a retry from a superseded socket or run.
+        if (afterSubscription && liveRef.current && currentRunIdRef.current === runId
+          && logModeRef.current === logMode) {
+          if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = window.setTimeout(() => {
+            retryTimerRef.current = null;
+            if (requestEpochRef.current === requestEpoch && liveRef.current
+              && currentRunIdRef.current === runId && logModeRef.current === logMode) void catchUp(true);
+          }, POLL_MS);
+        }
       }
     })();
     const currentRequest = { runId, epoch: requestEpoch, promise: request };

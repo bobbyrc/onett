@@ -96,6 +96,30 @@ describe('useRunLogLines batching', () => {
     expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
   });
 
+  it('retries a failed acknowledged catch-up on the current connection', async () => {
+    liveStatus = 'reconnecting';
+    vi.mocked(getRunLogs)
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('temporary log read failure'))
+      .mockResolvedValueOnce([line(1)]);
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+
+    liveStatus = 'live';
+    hook.rerender();
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.lines).toEqual([]);
+
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getRunLogs).toHaveBeenCalledTimes(3);
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
+  });
+
   it('ignores a late log response from the previous run after switching runs', async () => {
     let releaseA!: (lines: LogLine[]) => void;
     vi.mocked(getRunLogs)
