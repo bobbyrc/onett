@@ -69,6 +69,8 @@ var cancellableStatuses = []domain.TaskStatus{
 // cancelled). It also cancels the task's open children, such as an in-flight review, and stops
 // their runs. The status check and the change happen in one store update.
 func (e *Engine) CancelTask(ctx context.Context, id, by string) error {
+	e.taskTreeMu.Lock()
+	defer e.taskTreeMu.Unlock()
 	t, err := e.setTask(ctx, id, "cancelled by owner", func(t *domain.Task) error {
 		switch t.Status {
 		case domain.TaskDone, domain.TaskFailed, domain.TaskCancelled:
@@ -104,7 +106,7 @@ func (e *Engine) cancelTree(ctx context.Context, id string) error {
 		return err
 	}
 	for _, a := range pending {
-		if a.TaskID != id {
+		if a.Kind == "command" || a.TaskID != id {
 			continue
 		}
 		_, err := e.recordDecision(ctx, a.ID, domain.ApprovalRejected, "task cancelled")
@@ -137,6 +139,8 @@ func (e *Engine) cancelTree(ctx context.Context, id string) error {
 // finished are cancelled, so the new head gets a review of its own. The agent token cannot retry
 // a task blocked by a denial, and its note is headed as the orchestrator's.
 func (e *Engine) RetryTask(ctx context.Context, id, note string) error {
+	e.taskTreeMu.Lock()
+	defer e.taskTreeMu.Unlock()
 	t, err := e.d.Store.GetTask(ctx, id)
 	if err != nil {
 		return err
@@ -229,6 +233,9 @@ func (e *Engine) DecideApproval(ctx context.Context, id string, approve bool, no
 		return domain.Approval{}, err
 	}
 	if cur.Kind != "merge" {
+		if cur.Kind == "command" {
+			return domain.Approval{}, fmt.Errorf("%w: command approvals use the command decision route", store.ErrNotFound)
+		}
 		return e.recordDecision(ctx, id, status, note)
 	}
 	if cur.Status != domain.ApprovalPending {
@@ -278,6 +285,9 @@ func (e *Engine) DecideApproval(ctx context.Context, id string, approve bool, no
 	p, err := e.project(t.Project)
 	if err != nil {
 		return domain.Approval{}, err
+	}
+	if !e.activeTaskProject(ctx, p, t) {
+		return domain.Approval{}, fmt.Errorf("%w: task %s no longer belongs to active project %s", api.ErrConflict, t.ID, t.Project)
 	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
@@ -344,6 +354,31 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 		return fmt.Errorf("%w: %v", api.ErrInvalid, err)
 	}
 	e.cfgMu.Lock()
+	states, err := e.d.Store.ListLoopStates(ctx)
+	if err != nil {
+		e.cfgMu.Unlock()
+		return fmt.Errorf("load project pauses: %w", err)
+	}
+	// Reconciliation archives or creates identities transactionally. Keep it as the last
+	// fallible store operation before publishing the config, so a later read failure cannot
+	// leave SQLite ahead of the active config after a caller rolls its file back.
+	if err := e.d.Store.ReconcileProjects(ctx, configuredProjectIdentities(cfg)); err != nil {
+		e.cfgMu.Unlock()
+		return fmt.Errorf("reconcile project identities: %w", err)
+	}
+	e.projMu.Lock()
+	e.projPaused = make(map[string]bool, len(cfg.Projects))
+	for name, project := range cfg.Projects {
+		e.projPaused[name] = project.Paused
+	}
+	for _, state := range states {
+		if state.Name == controlLoop && state.Project != "" {
+			if _, ok := cfg.Projects[state.Project]; ok {
+				e.projPaused[state.Project] = state.Cursor == "paused"
+			}
+		}
+	}
+	e.projMu.Unlock()
 	e.cfg = cfg
 	e.cfgMu.Unlock()
 	e.resetPreflight()
@@ -351,7 +386,7 @@ func (e *Engine) ReloadConfig(ctx context.Context) error {
 	e.wakeScheduler()
 	if e.d.AfterReload != nil {
 		if err := e.d.AfterReload(ctx, cfg); err != nil {
-			return fmt.Errorf("config applied, but: %w", err)
+			return fmt.Errorf("%w: %w", api.ErrConfigApplied, err)
 		}
 	}
 	return nil
@@ -469,6 +504,10 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	if cur.TaskID != "" {
 		return domain.ChatMessage{}, fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
 	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return domain.ChatMessage{}, err
+	}
 	var atts []domain.Attachment
 	if len(attachmentIDs) > 0 {
 		if e.d.Attachments == nil {
@@ -528,7 +567,7 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	// or cancel of a queued message either lands before (and is respected) or conflicts.
 	queued, err := e.claimQueued(ctx, conv.ID)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	_, queuedIDs := messageTexts(queued)
@@ -537,17 +576,100 @@ func (e *Engine) SendChatWith(ctx context.Context, conversationID, text string, 
 	})
 	if err != nil {
 		e.restoreQueued(ctx, queuedIDs)
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	texts, ids := chatTexts(queued)
 	texts, ids = append(texts, withAttachmentNote(text, atts)), append(ids, msg.ID)
 	images := append(chatImages(queued), attachmentImages(atts)...)
 	if err := e.startTurn(ctx, conv, texts, ids, images); err != nil {
-		e.restoreQueued(ctx, queuedIDs)
+		e.restoreQueued(ctx, append(queuedIDs, msg.ID))
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return domain.ChatMessage{}, err
 	}
 	return msg, nil
+}
+
+// StartStoredChatMessage starts the first turn from a message that the API has already stored
+// atomically with its conversation. Repeated calls cannot create another turn: a delivered
+// message is a no-op, and claiming the conversation's busy flag decides the first call.
+func (e *Engine) StartStoredChatMessage(ctx context.Context, conversationID, messageID string) error {
+	conv, err := e.d.Store.GetConversation(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return err
+	}
+	messages, err := e.d.Store.ListChatMessages(ctx, conversationID)
+	if err != nil {
+		return err
+	}
+	found := false
+	messageQueued := false
+	for _, m := range messages {
+		if m.ID != messageID {
+			continue
+		}
+		if m.ConversationID != conversationID || m.Role != "user" || m.Author != "" || m.Kind != "" {
+			return fmt.Errorf("%w: not an owner chat message", api.ErrInvalid)
+		}
+		if m.RunID != "" {
+			return nil
+		}
+		messageQueued = m.Queued
+		found = true
+		break
+	}
+	if !found {
+		return store.ErrNotFound
+	}
+	if !messageQueued {
+		if conv.Busy {
+			return nil // another call already claimed it for the active turn
+		}
+		alreadyDelivered := false
+		if _, err := e.d.Store.UpdateChatMessage(ctx, messageID, func(m *domain.ChatMessage) error {
+			if m.RunID != "" {
+				alreadyDelivered = true
+				return nil
+			}
+			m.Queued = true
+			return nil
+		}); err != nil {
+			return err
+		}
+		if alreadyDelivered {
+			return nil
+		}
+	}
+	won := false
+	conv, err = e.d.Store.UpdateConversation(ctx, conversationID, func(c *domain.Conversation) error {
+		if !c.Busy {
+			c.Busy, won = true, true
+		}
+		return nil
+	})
+	if err != nil || !won {
+		return err
+	}
+	queued, err := e.claimQueued(ctx, conv.ID)
+	if err != nil {
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return err
+	}
+	if len(queued) == 0 {
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return nil
+	}
+	texts, ids := chatTexts(queued)
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
+		e.restoreQueued(ctx, ids)
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return err
+	}
+	return nil
 }
 
 // titleOf names a conversation from its first owner message, or its first attachment.
@@ -638,8 +760,14 @@ func messageTexts(msgs []domain.ChatMessage) (texts, ids []string) {
 }
 
 // startTurn runs one orchestrator turn in the background with the given owner message texts
-// joined as its prompt. The conversation is already busy. On failure to start it clears the flag.
+// joined as its prompt. The caller owns the busy claim and must restore messages before releasing
+// it when this returns an error.
 func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts, ids, images []string) error {
+	var err error
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return err
+	}
 	prompt := strings.Join(texts, "\n\n")
 	// The reply outlives the request, so it does not use the request's context. It derives from
 	// Run's context instead, so shutdown cancels it.
@@ -651,7 +779,6 @@ func (e *Engine) startTurn(ctx context.Context, conv domain.Conversation, texts,
 		e.chatReply(runCtx, conv, prompt, ids, chatOpts{images: images})
 	})
 	if !started {
-		e.releaseConversation(context.WithoutCancel(ctx), conv.ID)
 		return errStopped
 	}
 	return nil
@@ -666,6 +793,10 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	}
 	if cur.TaskID != "" {
 		return fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
+	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return err
 	}
 	if cur.Busy {
 		return nil
@@ -694,16 +825,17 @@ func (e *Engine) FlushChat(ctx context.Context, conversationID string) error {
 	}
 	queued, err := e.claimQueued(ctx, conv.ID)
 	if err != nil {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	if len(queued) == 0 {
-		e.releaseConversation(ctx, conv.ID)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return nil
 	}
 	texts, ids := chatTexts(queued)
 	if err := e.startTurn(ctx, conv, texts, ids, chatImages(queued)); err != nil {
 		e.restoreQueued(ctx, ids)
+		e.releaseClaimedConversation(ctx, conv.ID)
 		return err
 	}
 	return nil
@@ -721,6 +853,10 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 	}
 	if cur.TaskID != "" {
 		return fmt.Errorf("%w: conversation %s", store.ErrNotFound, conversationID)
+	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		return err
 	}
 	if cur.Busy {
 		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
@@ -781,7 +917,11 @@ func (e *Engine) RetryChat(ctx context.Context, conversationID string) error {
 		return fmt.Errorf("%w: A turn is running", api.ErrConflict)
 	}
 	texts, ids := chatTexts(retry)
-	return e.startTurn(ctx, conv, texts, ids, chatImages(retry))
+	if err := e.startTurn(ctx, conv, texts, ids, chatImages(retry)); err != nil {
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return err
+	}
+	return nil
 }
 
 // EditQueuedMessage changes the text of a message that has not been delivered yet.
@@ -884,6 +1024,14 @@ func (e *Engine) releaseConversation(ctx context.Context, id string) {
 	}); err != nil {
 		e.d.Logger.Error("chat: release conversation", "conversation", id, "err", err)
 	}
+}
+
+const chatClaimCleanupTimeout = 5 * time.Second
+
+func (e *Engine) releaseClaimedConversation(ctx context.Context, id string) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), chatClaimCleanupTimeout)
+	defer cancel()
+	e.releaseConversation(cleanup, id)
 }
 
 // firstRunes returns at most the first n runes of s.

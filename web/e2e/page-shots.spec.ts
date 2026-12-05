@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -30,6 +30,7 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     return want?.length ? rows.filter((r) => want.includes(r.status)) : rows;
   };
   const [head, a, b] = path.split('/').filter(Boolean);
+  if (head === 'deployments' && variant === 'deploysEmpty') return [];
   // The three Overview states answer from their own state; anything not listed falls through.
   if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
     const o = d[variant];
@@ -147,6 +148,8 @@ async function install(page: Page, variant: Variant) {
     }
     if (req.method() !== 'GET') return route.fallback();
     if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
+    if (variant === 'deploysLoading' && path === '/deployments') return new Promise<void>(() => {});
+    if (variant === 'deploysError' && path === '/deployments') return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
     // The Overview lists stay pending for good; the page is shot while it waits.
     if (variant === 'overviewLoading' && /^\/(projects|problems|approvals|stats|control)(\/|$)/.test(path)) return new Promise<void>(() => {});
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
@@ -187,9 +190,14 @@ const SCENES: Scene[] = [
     return { route, variant: 'default' as Variant };
   }),
   { route: '/deploys', variant: 'default', name: 'deploys_release_log', press: 'View release log' },
+  { route: '/deploys', variant: 'deploysLoading', name: 'deploys_loading' },
+  { route: '/deploys', variant: 'deploysEmpty', name: 'deploys_empty' },
+  { route: '/deploys', variant: 'deploysError', name: 'deploys_error' },
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
   { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
   { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
@@ -260,22 +268,28 @@ for (const vp of VIEWPORTS) {
           }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
+          if (scene.route === '/agents') await expect(page.getByText('Command found', { exact: true }).first()).toBeVisible();
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
           await page.locator('.live.live-on').first().waitFor({ state: 'attached' });
           // Chat threads fetch each run's log after the conversation loads, so settle twice.
           // (Requests that never answer keep the network from going idle, so the loading scene skips this.)
-          const idle = scene.variant !== 'overviewLoading';
+          const loadingScene = scene.variant === 'overviewLoading' || scene.variant === 'deploysLoading';
+          const idle = !loadingScene;
           if (idle) await page.waitForLoadState('networkidle');
           await page.waitForTimeout(400);
           if (idle) await page.waitForLoadState('networkidle');
           // Fully loaded: no "Loading…" text and no chat skeleton.
           // The overview_loading scene is the one place that text is the point.
-          if (scene.variant === 'overviewLoading') await expect(page.getByText(/Loading/).first()).toBeVisible();
-          else await expect(page.getByText(/Loading/)).toHaveCount(0);
+          if (loadingScene && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText(/Loading/).first()).toBeVisible();
+          else if (!loadingScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
+          if (scene.variant === 'deploysError') await expect(page.getByText('Could not load deploys.')).toBeVisible();
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).first().click();
-            if (scene.name === 'users_add') {
+            if (scene.name === 'config_project_advanced') {
+              await expect(page.getByText(/Leave blank to let onett keep its own copy/)).toBeVisible();
+              await expect(page.getByText(/detached HEAD/)).toBeVisible();
+            } else if (scene.name === 'users_add') {
               await page.locator('form.users-add').waitFor();
               const role = page.locator('form.users-add select');
               await expect(role).toHaveValue('operator');
@@ -293,6 +307,11 @@ for (const vp of VIEWPORTS) {
               await expect(page.getByText('At least 12 characters.')).toBeVisible();
             }
             else await page.getByRole('dialog').waitFor();
+          }
+          if (scene.name === 'config_project_entry' || scene.route === '/config') {
+            await expect(page.locator('.project-entry')).toHaveCount(2);
+            await expect(page.getByText('bobbyrc/onett · main · Run a command · 1 check')).toBeVisible();
+            if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();

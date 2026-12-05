@@ -42,8 +42,8 @@ describe('verdictFor when the list did not load', () => {
     });
   });
 
-  it('still says not set up yet when there are no projects', () => {
-    expect(verdictFor({ ...base, projects: 0, needs: [], failed: true }).head).toBe('Not set up yet');
+  it('uses the empty project state when a separate list failed', () => {
+    expect(verdictFor({ ...base, projects: 0, needs: [], failed: true }).head).toBe('No projects yet');
   });
 });
 

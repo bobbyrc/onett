@@ -54,6 +54,9 @@ You may read the projects' code (paths are in `onett projects`) to write better 
 - Write each task so an agent with no context can do it: the goal, the relevant files or
   evidence, constraints, and what done looks like. Split independent work into separate
   tasks; keep dependent steps in one task.
+- Task agents cannot read runs, run logs, signals, friction or the agent list, and a refused
+  read blocks their task. When a task needs that evidence, read it yourself and quote the
+  lines that matter in the task body; never tell a task agent to run `onett` to fetch it.
 - For UI work based on an approved proposal or design, read the source artifact and identify it
   in the task body. If it is in the repository, include its path and the applicable approved
   acceptance criteria. If it is a chat attachment, identify it by name and ID, pass its ID with

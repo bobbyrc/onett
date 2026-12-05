@@ -20,6 +20,7 @@ var signals = entity[domain.Signal]{
 		return []col{
 			{"id", s.ID},
 			{"project", s.Project},
+			{"project_id", s.ProjectID},
 			{"source", s.Source},
 			{"fingerprint", s.Fingerprint},
 			{"updated_at", nanos(s.UpdatedAt)},
@@ -36,6 +37,7 @@ var friction = entity[domain.Friction]{
 		return []col{
 			{"id", f.ID},
 			{"project", f.Project},
+			{"project_id", f.ProjectID},
 			{"fingerprint", f.Fingerprint},
 			{"updated_at", nanos(f.UpdatedAt)},
 		}
@@ -49,10 +51,15 @@ func (s *Store) UpsertSignal(ctx context.Context, sig domain.Signal) (domain.Sig
 	var out domain.Signal
 	var isNew bool
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		sig.ProjectID, err = resolveProjectID(ctx, tx, sig.Project, sig.ProjectID)
+		if err != nil {
+			return err
+		}
 		cur, err := queryOne[domain.Signal](ctx, tx,
 			fmt.Sprintf("signal %s/%s/%s", sig.Project, sig.Source, sig.Fingerprint),
-			`SELECT data FROM signals WHERE project = ? AND source = ? AND fingerprint = ?`,
-			sig.Project, sig.Source, sig.Fingerprint)
+			`SELECT data FROM signals WHERE project = ? AND project_id = ? AND source = ? AND fingerprint = ?`,
+			sig.Project, sig.ProjectID, sig.Source, sig.Fingerprint)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			isNew = true
@@ -119,10 +126,15 @@ func (s *Store) UpsertFriction(ctx context.Context, f domain.Friction) (domain.F
 	var out domain.Friction
 	var isNew bool
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		f.ProjectID, err = resolveProjectID(ctx, tx, f.Project, f.ProjectID)
+		if err != nil {
+			return err
+		}
 		cur, err := queryOne[domain.Friction](ctx, tx,
 			fmt.Sprintf("friction %s/%s", f.Project, f.Fingerprint),
-			`SELECT data FROM friction WHERE project = ? AND fingerprint = ?`,
-			f.Project, f.Fingerprint)
+			`SELECT data FROM friction WHERE project = ? AND project_id = ? AND fingerprint = ?`,
+			f.Project, f.ProjectID, f.Fingerprint)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			isNew = true

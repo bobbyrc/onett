@@ -71,8 +71,9 @@ Everything the agent does must happen inside the working directory. The agent re
 onett through the outbox: the folder `.onett-run/` in the worktree, which git ignores. Onett
 puts that folder's full path in the `ONETT_OUTBOX` environment variable, so the
 `$ONETT_OUTBOX/result.json` that agent prompts name and `<worktree>/.onett-run/result.json` are
-the same file (described in [design.md](design.md)). The protocol below is only for the live
-stream.
+the same file (described in [design.md](design.md)). `ONETT_SCRATCH` names a directory outside
+the worktree for disposable files; onett creates it before the agent starts and deletes it once
+the run has ended. The protocol below is only for the live stream.
 
 ### Output protocol
 

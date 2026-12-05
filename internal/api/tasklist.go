@@ -59,7 +59,11 @@ func (s *server) listTasksPickup(ctx context.Context, f store.TaskFilter) ([]tas
 	}
 
 	// Queue positions count every claimable queued task, not just the filtered ones.
-	queued, err := s.opts.Store.ListTasks(ctx, store.TaskFilter{Statuses: []domain.TaskStatus{domain.TaskQueued}, Limit: scanAll})
+	queueFilter := store.TaskFilter{Statuses: []domain.TaskStatus{domain.TaskQueued}, Limit: scanAll}
+	if f.ProjectID != "" {
+		queueFilter.Project, queueFilter.ProjectID = f.Project, f.ProjectID
+	}
+	queued, err := s.opts.Store.ListTasks(ctx, queueFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -110,11 +114,12 @@ func (s *server) listTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := store.TaskFilter{
-		Project:  q.Get("project"),
-		Statuses: csvQuery[domain.TaskStatus](q, "status"),
-		Kind:     domain.TaskKind(q.Get("kind")),
-		GoalID:   q.Get("goal_id"),
-		Limit:    limit,
+		Project:   q.Get("project"),
+		ProjectID: q.Get("project_id"),
+		Statuses:  csvQuery[domain.TaskStatus](q, "status"),
+		Kind:      domain.TaskKind(q.Get("kind")),
+		GoalID:    q.Get("goal_id"),
+		Limit:     limit,
 	}
 	switch q.Get("sort") {
 	case "", "pickup":

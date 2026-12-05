@@ -940,7 +940,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
   origin: 'builtin',
   disabled: false,
   harness: 'claude',
-  harness_type: 'claude',
+  harness_type: 'claude-code',
   harness_cli_found: true,
   model: 'claude-sonnet-5-5',
   effort: 'high',
@@ -957,6 +957,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
 export const agents: AgentView[] = [
   agent('senior-engineer', {
     title: 'Senior engineer',
+    harness_type: 'claude-code',
     origin: 'edited',
     prompt_updates: true,
     context: ['AGENTS.md', 'docs/design.md', 'tasks/lessons.md'],
@@ -967,7 +968,7 @@ export const agents: AgentView[] = [
       { project: 'onett', description: 'Used for every onett task' },
     ],
   }),
-  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
+  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', prompt_error: 'Prompt file is unavailable.', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
   agent('principal-staff-engineer-for-cross-cutting-changes', {
     title: 'Principal staff engineer for cross-cutting changes',
     origin: 'custom',
@@ -1466,7 +1467,23 @@ export const configDocument = {
       { type: 'ntfy', options: { topic: 'onett-alerts' } },
       { type: 'log' },
     ],
-    projects: { onett: { repo: 'bobbyrc/onett', path: '/Users/bcraig/code/onett', default_branch: 'main' } },
+    projects: {
+      onett: {
+        repo: 'bobbyrc/onett',
+        path: '/Users/bcraig/code/onett',
+        default_branch: 'main',
+        instructions: 'Run the focused tests first. Keep changes small and report the checks you ran.',
+        env: { GOPROXY: 'off', GOFLAGS: '-mod=readonly' },
+        setup: [{ name: 'Install web dependencies', run: 'cd web && npm ci' }],
+        checks: [{ name: 'Go checks', run: 'mise exec -- go test ./...' }],
+        deploy: { type: 'command', options: { deploy: './scripts/stage.sh' }, health_url: 'http://127.0.0.1:8080/health' },
+        observe: [{ name: 'Sentry', type: 'sentry', options: { org: 'bobbyrc', project: 'onett' } }],
+        agents: { sre: { harness: 'claude' } },
+        routing: { incident: 'sre' },
+        loops: { issue_intake: { enabled: true, every: '5m' } },
+      },
+      'home-lab': { repo: 'bobbyrc/home-lab', default_branch: 'main', checks: [{ name: 'Tests', run: 'go test ./...' }] },
+    },
   },
 };
 export const configText = {

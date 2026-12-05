@@ -16,8 +16,12 @@ import (
 // goalsLoop wakes the orchestrator on each active goal of p whose previous step has settled.
 // It never waits for a turn: the turn runs in the background and checks its own outcome.
 func (e *Engine) goalsLoop(ctx context.Context, p *config.Project) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return err
+	}
 	goals, err := e.d.Store.ListGoals(ctx, store.GoalFilter{
-		Project: p.Name, Statuses: []domain.GoalStatus{domain.GoalActive},
+		Project: p.Name, ProjectID: identity.ID, Statuses: []domain.GoalStatus{domain.GoalActive},
 	})
 	if err != nil {
 		return err
@@ -40,6 +44,12 @@ var errConvBusy = errors.New("conversation is busy")
 // goalStep starts a turn for g when it is due: nothing it queued is still in flight, the
 // conversation is free, and something changed since the last turn.
 func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal) error {
+	if g.ProjectID != "" {
+		identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+		if err != nil || identity.ID != g.ProjectID {
+			return nil
+		}
+	}
 	if g.ConversationID == "" {
 		return nil
 	}
@@ -50,9 +60,22 @@ func (e *Engine) goalStep(ctx context.Context, p *config.Project, g domain.Goal)
 	if conv.Busy {
 		return nil
 	}
+	// Unscoped goals keep Factory authority; scoped goals must exactly match their owner.
+	if g.Scoped && conv.ProjectID != g.ProjectID || !g.Scoped && conv.ProjectID != "" {
+		return nil
+	}
 	tasks, err := e.d.Store.ListTasks(ctx, store.TaskFilter{GoalID: g.ID, Limit: 500})
 	if err != nil {
 		return err
+	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
 	}
 	for _, t := range tasks {
 		if !t.Status.Terminal() {
@@ -148,6 +171,15 @@ func (e *Engine) finishGoalTurn(ctx context.Context, goalID string) {
 		e.d.Logger.Error("goal guard: list tasks", "goal", goalID, "err", err)
 		return
 	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
+	}
 	before := make(map[string]time.Time, len(tasks))
 	for _, t := range tasks {
 		if !t.UpdatedAt.After(*g.LastTurnAt) {
@@ -191,6 +223,15 @@ func (e *Engine) goalGuard(ctx context.Context, id string, before map[string]tim
 	if err != nil {
 		e.d.Logger.Error("goal guard: list tasks", "goal", id, "err", err)
 		return
+	}
+	if g.Scoped {
+		local := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == g.ProjectID {
+				local = append(local, task)
+			}
+		}
+		tasks = local
 	}
 	progress := false
 	for _, t := range tasks {
