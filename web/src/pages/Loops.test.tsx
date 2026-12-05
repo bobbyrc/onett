@@ -441,6 +441,20 @@ describe('Loops settings', () => {
     confirm.mockRestore();
   });
 
+  it('clears a pending loop choice when the factory editor is canceled', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    expect(await screen.findByRole('group', { name: 'Unsaved loop changes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    expect(screen.queryByRole('group', { name: 'Unsaved loop changes' })).toBeNull();
+    expect(screen.getByLabelText('Loop')).toHaveValue('issue_intake');
+    expect(screen.getByLabelText('Run every')).toHaveValue('5m');
+  });
+
   it('submits an editor using the version it opened with after a document refetch', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
