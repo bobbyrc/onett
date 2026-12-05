@@ -314,6 +314,48 @@ describe('Loops settings', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/doesn’t retry that reload hook/);
   });
 
+  it('keeps a factory draft on its opening version when refreshing displayed settings', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));
+    const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '15m' } } } };
+    mocks.documentRefetch.mockResolvedValue({ isError: false, data: latest });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '11m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText(/Refreshing page data doesn’t retry that reload hook/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByText(/Loop data refreshed/)).toBeTruthy());
+    mocks.save.mockResolvedValue({ version: 'v4' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].version).toBe('v1');
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
+  it('keeps a project draft on its opening version when refreshing displayed settings', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));
+    const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: true, every: '15m' } } } } } };
+    mocks.documentRefetch.mockResolvedValue({ isError: false, data: latest });
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '11m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(await screen.findByText(/Refreshing page data doesn’t retry that reload hook/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByText(/Loop data refreshed/)).toBeTruthy());
+    mocks.save.mockResolvedValue({ version: 'v4' });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].version).toBe('v1');
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
   it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
     const { ConfigApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));

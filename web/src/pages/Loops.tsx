@@ -195,7 +195,7 @@ export function Loops() {
         setRuntimeStale(true);
         return { rows: runtime.data, failed: true };
       }
-      if (settings.data) setDraftDocument(settings.data);
+      if (settings.data && !projectEdit && !factoryOpen) setDraftDocument(settings.data);
       setError('');
       if (recoveringStaleSettings) {
         setNotice(reloadHookError
