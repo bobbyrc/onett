@@ -8,7 +8,7 @@
 // Run with `npm run test:mobile`. Screenshots of every route land in e2e-results/screenshots.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages } from './fixtures';
+import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages, runs } from './fixtures';
 import { mockBackend } from './mock';
 
 const VIEWPORTS = [
@@ -1002,6 +1002,51 @@ for (const vp of VIEWPORTS) {
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
       await expect(warning).toBeVisible();
       for (const release of heldLogs) await release();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('Run Detail waits for finished logs after a live run ends during reconnect', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      let disconnected = false;
+      let logRequests = 0;
+      await page.route(`**/api/v1/runs/${RUN_ID}`, async (route) => {
+        if (!disconnected) return route.fallback();
+        const finished = { ...runs[0]!, status: 'succeeded', ended_at: '2026-11-05T12:00:00Z', exit_code: 0 };
+        await route.fulfill({ json: finished });
+      });
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        logRequests += 1;
+        if (logRequests < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldLogs.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => { disconnected = true; ws.close(); });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+      await expect.poll(() => page.getByText('Exit code').count()).toBe(1);
+      await expect.poll(() => heldLogs.length).toBeGreaterThanOrEqual(2);
+      await expect(warning).toBeVisible();
+      for (const release of heldLogs.slice(0, -1)) await release();
+      await expect(warning).toBeVisible();
+      await heldLogs.at(-1)!();
       await expect(warning).toHaveCount(0);
     });
 

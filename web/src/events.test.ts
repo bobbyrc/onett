@@ -372,10 +372,12 @@ describe('EventStream over WebSocket', () => {
     stream.routeSettled([{ runId: 'r1', mode: 'finished' }]);
 
     const liveRead = stream.runLogReadStarted('r1', 'live');
-    stream.runLogReadSettled('r1', liveRead, 'live');
     expect(stream.isStale()).toBe(true);
 
     const finishedRead = stream.runLogReadStarted('r1', 'finished');
+    // The visible Run Detail changed modes; the old live request may still be unresolved.
+    stream.runLogReadSettled('r1', liveRead, 'live');
+    expect(stream.isStale()).toBe(true);
     stream.runLogReadSettled('r1', finishedRead, 'finished');
     expect(stream.isStale()).toBe(false);
   });

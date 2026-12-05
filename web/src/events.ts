@@ -190,6 +190,11 @@ export class EventStream {
   runLogReadStarted(runId: string, mode: RunLogMode = 'live'): number | null {
     if (!this.refreshQueries) return null;
     const key = runLogKey({ runId, mode });
+    // A terminal Run Detail switches from the live reader to the cached finished-log query.
+    // The visible reader owns readiness, so a failed live catch-up must not pin recovery once
+    // the finished read has taken its place (or vice versa).
+    const supersededKey = runLogKey({ runId, mode: mode === 'live' ? 'finished' : 'live' });
+    this.refreshPendingRunLogs.delete(supersededKey);
     const existing = this.refreshRunLogReads.get(key);
     if (existing?.generation === this.refreshGeneration) return this.refreshGeneration;
     this.refreshRunLogReads.set(key, { generation: this.refreshGeneration, settled: false });
