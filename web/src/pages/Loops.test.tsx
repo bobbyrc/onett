@@ -335,7 +335,7 @@ describe('Loops settings', () => {
     expect(screen.getByRole('button', { name: 'Load latest settings' })).toBeTruthy();
   });
 
-  it('keeps the factory draft through a failed refresh and replaces it only after a successful retry', async () => {
+  it('keeps the factory draft after loading latest settings and requires reopening to edit that version', async () => {
     const { ConfigApiError } = await import('../api');
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
     let refreshes = 0;
@@ -346,7 +346,7 @@ describe('Loops settings', () => {
       mocks.document = latest;
       return { isError: false, data: latest };
     });
-    renderPage();
+    const view = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
@@ -355,9 +355,53 @@ describe('Loops settings', () => {
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('off'));
+    await waitFor(() => expect(screen.getByText(/Latest settings loaded/)).toBeTruthy());
+    expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('on');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    view.rerender(<MemoryRouter><Loops /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('off');
     expect(screen.getByLabelText('Run every')).toHaveValue('7m');
-    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
+  });
+
+  it('keeps a conflicted draft when latest settings load, and requires reopening before saving', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '15m' } } } };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
+    await waitFor(() => expect(screen.getByText(/Latest settings loaded/)).toBeTruthy());
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a daemon reload-hook failure visible after refreshing runtime and config reads', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel rebuild failed'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t reload the settings/);
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved and settings reloaded.'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Refreshing page data doesn’t retry that reload hook');
+    expect(screen.getByRole('alert')).toHaveTextContent('channel rebuild failed');
+  });
+
+  it('keeps the factory save confirmation after a successful settings refresh', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved factory defaults for Issue Intake.'));
   });
 
   it('prevents replacing a project draft while its conflict refresh is pending', async () => {
@@ -734,11 +778,9 @@ describe('Loops settings', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Use factory interval' })[0]);
     expect(mocks.save).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
-    ]);
+    expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
   it('restores keyboard focus to Edit factory defaults after Cancel', () => {

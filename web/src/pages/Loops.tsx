@@ -92,6 +92,7 @@ export function Loops() {
   const [projectErrors, setProjectErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [reloadHookError, setReloadHookError] = useState('');
   const [reloading, setReloading] = useState(false);
   const [loadingLatest, setLoadingLatest] = useState(false);
   const focusProjectEditAfterClose = useRef<string | null>(null);
@@ -170,26 +171,7 @@ export function Loops() {
       return;
     }
     setDraftDocument(latest.data);
-    setConflict(false);
-    setError('');
-    if (projectEdit) {
-      const [project, loop] = parseProjectEditKey(projectEdit);
-      const enabledValue = projectLoopValue(latest.data, project, loop, 'enabled');
-      const everyValue = projectLoopValue(latest.data, project, loop, 'every');
-      setProjectEnabled(loopEnabledChoice(enabledValue));
-      setProjectEnabledEdited(false);
-      setProjectEvery(typeof everyValue === 'string' ? everyValue : list.find((item) => item.project === project && item.name === loop)?.every ?? '5m');
-      setProjectEveryOverridden(everyValue !== undefined);
-      setProjectEveryEdited(false);
-    } else if (factoryOpen) {
-      const settings = asRecord(asRecord(latest.data.document).loops);
-      const selected = asRecord(settings[factoryLoop]);
-      setFactoryEnabled(loopEnabledChoice(selected.enabled));
-      setFactoryEnabledEdited(false);
-      setFactoryEvery(typeof selected.every === 'string' ? selected.every : builtInLoopDefaults(schema.find((item) => item.key === factoryLoop)).every);
-      setFactoryEveryDefault(typeof selected.every !== 'string');
-      setFactoryEveryEdited(false);
-    }
+    setError('Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.');
     setLoadingLatest(false);
   };
 
@@ -210,7 +192,7 @@ export function Loops() {
       }
       if (settings.data) setDraftDocument(settings.data);
       setError('');
-      setNotice(recoveringStaleSettings ? 'Settings saved and settings reloaded.' : '');
+      setNotice(recoveringStaleSettings ? 'Settings saved and settings reloaded.' : (current) => current);
       setRuntimeStale(false);
       return { rows: runtime.data, failed: false };
     }
@@ -232,6 +214,7 @@ export function Loops() {
     try {
       setConflict(false);
       await save.mutateAsync({ version: base.version, changes });
+      setReloadHookError('');
       done(); setNotice(message);
       const refreshed = await refreshRuntime();
       const effective = project && refreshed.rows?.find((row) => row.name === loop && row.project === project);
@@ -241,7 +224,7 @@ export function Loops() {
     } catch (err) {
       const failure = classifySaveFailure(err);
       if (failure.kind === 'written-not-reloaded') {
-        setError(`Settings saved. Onett couldn’t reload the settings: ${failure.message}`);
+        setReloadHookError(`Settings were applied, but Onett couldn’t reload the settings. Refreshing page data doesn’t retry that reload hook: ${failure.message}`);
         setRuntimeStale(true);
         done();
       } else if (failure.kind === 'rolled-back') {
@@ -294,6 +277,7 @@ export function Loops() {
     {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" data-loop-factory-edit disabled={editorBusy || Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? () => { focusFactoryEditAfterClose.current = true; setFactoryOpen(false); setPendingFactoryLoop(null); setError(''); } : openFactory}>Edit factory defaults</Button></div> : null}
     {isOwner && doc.error && !doc.data ? <div className="loop-load-error" role="alert"><span>Couldn’t load loop settings. Factory defaults are unavailable until settings load.</span><Button variant="secondary" onClick={() => void doc.refetch()}>Try again</Button></div> : null}
     {notice ? <p className="muted small" role="status">{notice}</p> : null}
+    <Problem text={reloadHookError} />
     {!projectEdit && !factoryOpen ? <Problem text={error} /> : null}
     {!projectEdit && !factoryOpen && conflict ? <Button variant="secondary" disabled={loadingLatest} onClick={() => void loadLatest()}>Load latest settings</Button> : null}
     {factoryOpen ? <section className="loop-factory-panel" aria-label="Factory loop defaults">
