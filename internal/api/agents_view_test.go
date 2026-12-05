@@ -105,6 +105,26 @@ func TestAgentsViewFindsCommandConfiguredThroughEnvironment(t *testing.T) {
 	withConfig(t, x, "harnesses:\n  codex:\n    type: codex\n    command: [\"${ONETT_CODEX_PATH}\"]\n")
 
 	views := agentViews(t, x, "/api/v1/agents")
-	assert.True(t, views["senior-engineer"].HarnessCLIFound)
+	require.NotNil(t, views["senior-engineer"].HarnessCLIFound)
+	assert.True(t, *views["senior-engineer"].HarnessCLIFound)
 	assert.NotContains(t, views["senior-engineer"].Harness, command)
+}
+
+func TestAgentsViewResolvesRawHarnessNameAndOmitsRelativeCommandLookup(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "team-codex-wrapper")
+	require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("ONETT_REVIEW_WRAPPER", "team-codex-wrapper")
+	t.Setenv("PATH", dir)
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  team-codex-wrapper:\n    type: exec\n    command: [\"${ONETT_REVIEW_WRAPPER}\"]\nagents:\n  reviewer:\n    harness: team-codex-wrapper\n    prompt_text: review\n")
+	views := agentViews(t, x, "/api/v1/agents")
+	require.NotNil(t, views["code-reviewer"].HarnessCLIFound)
+	assert.True(t, *views["code-reviewer"].HarnessCLIFound)
+	assert.Equal(t, "***", views["code-reviewer"].Harness)
+	assert.Equal(t, "exec", views["code-reviewer"].HarnessType)
+
+	withConfig(t, x, "harnesses:\n  exec:\n    type: exec\n    command: [\"./agent-wrapper\"]\nagents:\n  reviewer:\n    harness: exec\n    prompt_text: review\n")
+	views = agentViews(t, x, "/api/v1/agents")
+	assert.Nil(t, views["code-reviewer"].HarnessCLIFound)
 }

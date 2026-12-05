@@ -507,7 +507,7 @@ export interface AgentView {
   disabled: boolean;
   harness: string;
   harness_type: string;
-  /** False when the harness CLI is not on onett's PATH; absent in older server responses. */
+  /** Command lookup result; absent when unavailable (including worktree-relative commands). */
   harness_cli_found?: boolean;
   model: string;
   /** The role's default effort and permission mode; empty is the harness's own. */

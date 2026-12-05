@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -136,10 +137,9 @@ type AgentView struct {
 	Disabled    bool               `json:"disabled"`
 	Harness     string             `json:"harness"`
 	HarnessType string             `json:"harness_type"`
-	// HarnessCLIFound is false when the harness's CLI (claude, codex, an exec command) is not
-	// on onett's PATH, so a run on this agent would fail to start. It is true for a harness
-	// that runs no external program.
-	HarnessCLIFound bool   `json:"harness_cli_found"`
+	// HarnessCLIFound is present when the command lookup can be determined from the daemon's
+	// PATH. Relative paths depend on the run worktree, which is not known on this page.
+	HarnessCLIFound *bool  `json:"harness_cli_found,omitempty"`
 	Model           string `json:"model"`
 	// Effort and PermissionMode are the role's defaults; empty is the harness's own.
 	Effort         string `json:"effort,omitempty"`
@@ -725,15 +725,16 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	builtins := config.BuiltinAgents()
 	out := make([]AgentView, 0, len(agents))
-	cliFound := make(map[string]bool) // per harness: several agents share one
+	cliFound := make(map[string]*bool) // per harness: several agents share one
 	for _, name := range sortedKeys(agents) {
 		a := agents[name]
-		found, seen := cliFound[a.Harness]
+		rawAgent := rawAgents[name]
+		found, seen := cliFound[rawAgent.Harness]
 		if !seen {
 			// The raw config holds the expanded command used by the runner. The redacted
 			// copy masks environment values, which would make a valid command look missing.
-			found = harnessCLIFound(raw.Harness[a.Harness])
-			cliFound[a.Harness] = found
+			found = harnessCLIFound(raw.Harness[rawAgent.Harness])
+			cliFound[rawAgent.Harness] = found
 		}
 		kinds := kindsByAgent[name]
 		sort.Strings(kinds)
@@ -743,7 +744,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 			Origin:          a.Origin,
 			Disabled:        a.Disabled,
 			Harness:         a.Harness,
-			HarnessType:     cfg.Harness[a.Harness].Type,
+			HarnessType:     raw.Harness[rawAgent.Harness].Type,
 			HarnessCLIFound: found,
 			Model:           a.Model,
 			Effort:          a.Effort,
@@ -778,7 +779,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 
 // harnessCLIFound reports whether the CLI a harness runs is on PATH. It only looks the program
 // up (onett doctor also runs it with --version), so GET /agents stays cheap.
-func harnessCLIFound(h config.Harness) bool {
+func harnessCLIFound(h config.Harness) *bool {
 	var cli string
 	switch h.Type {
 	case "claude-code", "codex", "agy", "exec":
@@ -786,7 +787,7 @@ func harnessCLIFound(h config.Harness) bool {
 		if len(h.Command) > 0 {
 			cli = h.Command[0]
 		} else if h.Type == "exec" {
-			return false
+			return boolPointer(false)
 		} else if h.Type == "claude-code" {
 			cli = "claude"
 		} else if h.Type == "agy" {
@@ -795,11 +796,19 @@ func harnessCLIFound(h config.Harness) bool {
 			cli = "codex"
 		}
 	default:
-		return true
+		if h.Type == "fake" {
+			return boolPointer(true)
+		}
+		return nil
+	}
+	if !filepath.IsAbs(cli) && (strings.ContainsRune(cli, filepath.Separator) || (filepath.Separator != '/' && strings.ContainsRune(cli, '/'))) {
+		return nil
 	}
 	_, err := exec.LookPath(cli)
-	return err == nil
+	return boolPointer(err == nil)
 }
+
+func boolPointer(value bool) *bool { return &value }
 
 func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

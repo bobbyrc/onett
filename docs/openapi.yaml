@@ -4314,7 +4314,7 @@ components:
         One agent role. Anyone who can read it sees `prompt_text` and `builtin_prompt_text` in
         full, since every run is given its instructions verbatim, so prompts must never hold
         secrets.
-      required: [name, origin, disabled, harness, harness_type, harness_cli_found, model, prompt,
+      required: [name, origin, disabled, harness, harness_type, model, prompt,
         prompt_text, prompt_updates, description, args, kinds, uses]
       properties:
         name:
@@ -4337,9 +4337,8 @@ components:
         harness_cli_found:
           type: boolean
           description: >-
-            False when the harness's CLI (`claude`, `codex` or an exec command) is not on onett's
-            PATH, so a run on this agent would fail to start. True for a harness with no
-            external program.
+            Whether the daemon can find the configured command. Omitted when the check cannot
+            be determined, including worktree-relative commands whose run directory is unknown.
         model:
           type: string
         effort:
