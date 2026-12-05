@@ -38,6 +38,7 @@ const ROUTES = [
   `/triggers/${TRIGGER_ID}`,
   '/agents',
   '/config',
+  '/config?section=channels',
   '/users',
 ];
 
@@ -169,6 +170,28 @@ for (const vp of VIEWPORTS) {
         });
       });
     }
+
+    test('deploy release log opens by keyboard and Escape restores focus', async ({ page }) => {
+      await open(page, '/deploys');
+      const trigger = page.getByRole('button', { name: 'View release log' }).first();
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog', { name: 'Release 0123456 log' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    });
+
+    test('deploy destinations follow the release log in keyboard order', async ({ page }) => {
+      await open(page, '/deploys');
+      const failed = page.locator('.table tbody tr').filter({ hasText: 'failed' }).first();
+      const log = failed.getByRole('button', { name: 'View release log' });
+      await log.focus();
+      await page.keyboard.press('Tab');
+      await expect(failed.getByRole('link', { name: 'Open incident task' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(failed.getByRole('link', { name: 'Open merged task' })).toBeFocused();
+    });
 
     // Stacked cards: a title cell with a second line (the task's kind and origin) must sit under
     // the title at full card width, not squeeze into a column beside it.
@@ -611,11 +634,12 @@ for (const vp of VIEWPORTS) {
       await page.goto(`/runs/${RUN_ID}`);
       const log = page.locator('.log');
       await expect(log.getByText('line 120')).toBeVisible();
-      // A reader cannot scroll within the frame of the page's own pin to the end; wait it out.
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await log.evaluate((el) => {
-        el.scrollTop = 0;
-      });
+      // Wait until the initial pin has settled, then scroll as a reader would. Verify the
+      // browser moved the log before checking the follow control.
+      await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(24);
+      await log.hover();
+      await page.mouse.wheel(0, -10000);
+      await expect.poll(() => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(24);
       const pill = page.getByRole('button', { name: /Jump to latest/ });
       await expect(pill).toBeVisible();
       const pb = (await pill.boundingBox())!;

@@ -58,6 +58,10 @@ type Controller interface {
 	CloseTaskConversation(ctx context.Context, taskID, by, reason string) error
 	ReopenTaskConversation(ctx context.Context, taskID string) error
 	DecideApproval(ctx context.Context, id string, approve bool, note string) (domain.Approval, error)
+	DecideCommandApproval(ctx context.Context, id, decision, actor string) (domain.Approval, error)
+	// CommandApprovalVisible exposes pending command approvals only while their exact row has a
+	// live, unexpired process-local reply binding. Terminal command approvals remain visible.
+	CommandApprovalVisible(approval domain.Approval) bool
 
 	Loops(ctx context.Context) []LoopView
 	// ProblemLister lists what is wrong per project for GET /problems.
@@ -95,6 +99,8 @@ type Controller interface {
 	// SendChatWith is SendChat for a message that carries attachments (IDs from the attachment
 	// upload). Text may be empty when there are any. They are stored with the message.
 	SendChatWith(ctx context.Context, conversationID, text string, attachmentIDs []string) (domain.ChatMessage, error)
+	// StartStoredChatMessage starts a turn from an already-persisted first user message.
+	StartStoredChatMessage(ctx context.Context, conversationID, messageID string) error
 	// ConversationSettings returns a conversation's model, effort and permission mode, the role's
 	// defaults, and the choices its harness accepts. An empty id gives the orchestrator's defaults
 	// and choices for a conversation not created yet.

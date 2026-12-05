@@ -274,6 +274,7 @@ export interface Deployment {
   id: string;
   project: string;
   task_id?: string;
+  incident_task_id?: string;
   ref: string;
   provider_id: string;
   url?: string;
@@ -507,8 +508,10 @@ export interface AgentView {
   disabled: boolean;
   harness: string;
   harness_type: string;
-  /** False when the harness CLI is not on onett's PATH. */
-  harness_cli_found: boolean;
+  /** Command lookup result; absent when unavailable (including worktree-relative commands). */
+  harness_cli_found?: boolean;
+  /** Redacted command diagnostic; never contains adapter or command values. */
+  harness_command_check?: 'found' | 'missing' | 'not_required' | 'unavailable';
   model: string;
   /** The role's default effort and permission mode; empty is the harness's own. */
   effort?: string;

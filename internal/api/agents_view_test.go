@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -45,6 +46,13 @@ func TestAgentsViewShowsOriginPromptAndUses(t *testing.T) {
 	assert.Contains(t, reviewer.Uses, config.AgentUse{Kind: "review", Description: config.KindUse("review")})
 }
 
+func TestAgentsViewReportsCommandlessDiagnostic(t *testing.T) {
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  fake:\n    type: fake\nagents:\n  senior-engineer:\n    harness: fake\n    prompt_text: work\n")
+	view := agentViews(t, x, "/api/v1/agents")["senior-engineer"]
+	assert.Equal(t, "not_required", view.HarnessCommandCheck)
+}
+
 func TestAgentsViewEditedPromptShowsBuiltinForCompare(t *testing.T) {
 	x := newHarness(t)
 	withConfig(t, x, "agents:\n  reviewer:\n    harness: claude\n    prompt_text: Mine.\n")
@@ -66,6 +74,21 @@ func TestAgentsViewMissingPromptFileStill200(t *testing.T) {
 	assert.NotEmpty(t, reviewer.PromptError)
 	assert.Empty(t, reviewer.PromptText)
 	assert.Contains(t, agents, "senior-engineer")
+}
+
+func TestAgentsViewMasksExpandedPromptPathOnReadError(t *testing.T) {
+	secretPath := filepath.Join(t.TempDir(), "private-prompt-path.md")
+	t.Setenv("ONETT_PRIVATE_PROMPT_PATH", secretPath)
+	x := newHarness(t)
+	withConfig(t, x, "agents:\n  reviewer:\n    harness: claude\n    prompt: ${ONETT_PRIVATE_PROMPT_PATH}\n")
+
+	rec := x.call(t, http.MethodGet, "/api/v1/agents", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), secretPath)
+	reviewer := agentViews(t, x, "/api/v1/agents")["code-reviewer"]
+	assert.Contains(t, reviewer.Prompt, "***")
+	assert.NotEmpty(t, reviewer.PromptError)
+	assert.Contains(t, reviewer.PromptError, "***")
 }
 
 func TestAgentsViewListsDisabled(t *testing.T) {
@@ -91,4 +114,64 @@ func TestAgentsViewProjectQuery(t *testing.T) {
 
 	rec := x.call(t, http.MethodGet, "/api/v1/agents?project=nope", "")
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestAgentsViewFindsCommandConfiguredThroughEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "codex-wrapper")
+	require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("ONETT_CODEX_PATH", command)
+	t.Setenv("PATH", t.TempDir())
+
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  codex:\n    type: codex\n    command: [\"${ONETT_CODEX_PATH}\"]\n")
+
+	views := agentViews(t, x, "/api/v1/agents")
+	require.NotNil(t, views["senior-engineer"].HarnessCLIFound)
+	assert.True(t, *views["senior-engineer"].HarnessCLIFound)
+	assert.Equal(t, "found", views["senior-engineer"].HarnessCommandCheck)
+	assert.NotContains(t, views["senior-engineer"].Harness, command)
+}
+
+func TestAgentsViewResolvesRawHarnessNameAndOmitsRelativeCommandLookup(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "team-codex-wrapper")
+	require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("ONETT_REVIEW_WRAPPER", "team-codex-wrapper")
+	t.Setenv("PATH", dir)
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  team-codex-wrapper:\n    type: exec\n    command: [\"${ONETT_REVIEW_WRAPPER}\"]\nagents:\n  reviewer:\n    harness: team-codex-wrapper\n    prompt_text: review\n")
+	views := agentViews(t, x, "/api/v1/agents")
+	require.NotNil(t, views["code-reviewer"].HarnessCLIFound)
+	assert.True(t, *views["code-reviewer"].HarnessCLIFound)
+	assert.Equal(t, "***", views["code-reviewer"].Harness)
+	assert.Equal(t, "exec", views["code-reviewer"].HarnessType)
+	assert.Equal(t, "found", views["code-reviewer"].HarnessCommandCheck)
+
+	withConfig(t, x, "harnesses:\n  exec:\n    type: exec\n    command: [\"./agent-wrapper\"]\nagents:\n  reviewer:\n    harness: exec\n    prompt_text: review\n")
+	views = agentViews(t, x, "/api/v1/agents")
+	assert.Nil(t, views["code-reviewer"].HarnessCLIFound)
+	assert.Equal(t, "unavailable", views["code-reviewer"].HarnessCommandCheck)
+}
+
+func TestAgentsViewRedactsEnvironmentExpandedHarnessType(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "agent-wrapper")
+	require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("ONETT_ADAPTER_TYPE", "claude-code")
+	t.Setenv("ONETT_ADAPTER_COMMAND", command)
+	t.Setenv("PATH", t.TempDir())
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  team-wrapper:\n    type: \"${ONETT_ADAPTER_TYPE}\"\n    command: [\"${ONETT_ADAPTER_COMMAND}\"]\nagents:\n  reviewer:\n    harness: team-wrapper\n    prompt_text: review\n")
+
+	rec := x.call(t, http.MethodGet, "/api/v1/agents", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), command)
+	assert.NotContains(t, rec.Body.String(), `"harness_type":"claude-code"`)
+	views := agentViews(t, x, "/api/v1/agents")
+	require.NotNil(t, views["code-reviewer"].HarnessCLIFound)
+	assert.True(t, *views["code-reviewer"].HarnessCLIFound)
+	assert.Equal(t, "***", views["code-reviewer"].HarnessType)
+	assert.Equal(t, "found", views["code-reviewer"].HarnessCommandCheck)
+	assert.NotContains(t, rec.Body.String(), `"harness_type":"claude-code","harness_cli_found":true`)
 }

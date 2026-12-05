@@ -132,10 +132,22 @@ Until someone signs in, the page shows one sheet on the charcoal board. If onett
 accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
 (at least 12 characters) and "Create account". That first account is the owner. The form shows
 only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says to run `onett open` on the machine that runs onett.
+`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
+prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
+Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
+replacement link into the open tab clears that error and says: “Setup link received. Select Create
+account to continue.” The setup code is removed from the address after it is read. The setup code
+and typed password stay only in the open form; neither is saved in browser storage.
 Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.
+
+While the browser checks its session, the page says it is connecting. After five seconds or a
+connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
+retry. Account creation and sign-in show a waiting message after five seconds. If the connection
+drops during account creation, the form stays locked until the browser checks whether setup or a
+signed-in session now exists; if it finds an existing account without a session, it switches to
+sign-in. A dropped sign-in response asks the person to check the connection and try again.
 
 Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
 it. The browser sends it with every request and with the live event stream. Nothing is kept
@@ -269,10 +281,16 @@ as a fallback.
     link to the Projects page, where an owner adds one (anyone else is told an owner can).
   - On a phone a lane stacks: the window as a bar with the lamp at its side, then the rows with
     their actions under the text, then In flight.
-- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
+- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. With a
+  successfully loaded empty project list, the verdict says "No projects yet" and prompts the owner
+  to add a repository; the board says project activity appears after a project is added. The line
+  summary says "Line ready" while the daemon is running and preserves "Line paused" when paused.
+  If the checklist is dismissed, the empty board keeps the **Add a project** action. A viewer is
+  told to ask an owner. A failed project read uses the disconnected state and does not claim there
+  are no projects. The setup heading is visible above the stations. The checklist
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agents ready (at least
-  one enabled agent; `/config?section=agents`), Choose a policy (a project with no policy uses
+  project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
+  no external command; `/config?section=agents`), Choose a policy (a project with no policy uses
   the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
   `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
   `/secrets`; `/config?mode=secrets`). With no project they are a row of five stations between
@@ -679,9 +697,12 @@ On a phone the status is the card's title row and the task comes second, because
 table always takes the first column as the title. With no runs at all the page says
 "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.
 
-**Deploys** (`/deploys`) — table: project, ref (short SHA mono), state (the deploy's notes sit
-under it in muted text), URL, task, started, updated and Log (a View button that opens the
-release's log in a dialog; a dash when there is none). Filter: project.
+**Deploys** (`/deploys`) — table: project, ref (short SHA mono), Outcome (status pill, recorded
+reason and release/task destinations together), URL, started and updated. Failure and rollback
+rows without notes explain that no failure details were recorded; rows without either destination
+say that no linked task or release log was recorded. Release logs open in a wide dialog named
+`Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
+time details. Filter: project.
 
 **Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
 seen, task link.
@@ -780,7 +801,15 @@ table when it refuses a change, such as demoting or removing the last owner.
 
 **Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
 (`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), the description, its **Context** files and **Tools** rules when set, the harness and its type, the model, effort and permission mode (each "harness default" when unset), and **Used for**:
+off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
+("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
+command-based adapters, "No external command required" for the fake adapter, or "Command check
+unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
+the harness command on the daemon host; this lookup does not prove provider or model readiness.
+Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
+the error under "Show details". Role details are collapsed by default; they contain the
+description, **Context** files and **Tools** rules when set, effort and permission mode (each
+"harness default" when unset), **Used for**:
 one line per task kind or route that uses the agent, with the project when one is named. The prompt
 shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
 receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside
@@ -815,7 +844,15 @@ or in two. The active group's settings are on the right. A setting
 with a built-in default shows it as the input's placeholder ("default: 15m") while unset, and once
 it is set a "Reset to default" link removes the key again. A number, text or duration setting is an input; a
 checkbox is "On", with a "Default: on" note while unset when leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text with
-a note that onett reads that environment variable. A map is one card per entry, with Rename and
+a note that onett reads that environment variable. On phones, the group list becomes a **Settings
+group** select. In Projects, each project starts as a closed row with its repository, branch,
+deployer and check count. **Edit** opens Basics first; the other subsections can be opened
+independently. Validation problems open the subsection that contains them. The nine subsections are
+Basics, Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and
+routing for this project, Loop overrides, and Advanced. Loop overrides show only configured
+overrides; adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy
+field and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
+checkout and what Git settings, the origin remote and branch checkout may change. A map is one card per entry, with Rename and
 Remove (Remove asks first), and a form at the end to add one. The projects map is the exception:
 it has no add form. Its place holds a muted line that links to the Add project dialog on the
 Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
@@ -841,10 +878,11 @@ opens that group and scrolls to the `onett` card, which gets an `--info` outline
 Edit settings uses it). **Send test** sends one clearly labelled test notification (a notifier) or message (a chat
 channel) through the saved entry and shows the result beside the button; a failure shows the reason
 without any secret. It is disabled with "Save first" while that entry has unsaved edits, because the
-daemon tests what is saved. The **Setup** tab (`?mode=setup`) is a guided flow for Telegram,
-Discord and ntfy: it explains how to get the bot token and your user ID, takes the token in a
-password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`
-or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
+daemon tests what is saved. In the **Channels & notifiers** group, an **Open Setup** link takes the
+owner to the guided flow for Telegram, Discord and ntfy. The **Setup** tab (`?mode=setup`) is a
+guided flow for Telegram, Discord and ntfy: it explains how to get the bot token and your user ID,
+takes the token in a password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
+`DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
 writes, and has a test button. The token is sent once, the field is emptied at once, and nothing
 shows it again. An existing entry of that type is edited instead of duplicated, and the server's
 validation problems are listed under the Save button. The **YAML** tab edits the raw text of the file, with the same bar
@@ -953,6 +991,44 @@ a run, it pushes each label directory (only plain `*.png` files, at most 48 of 8
 to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>" section of
 `raw.githubusercontent.com` image links to the PR description. This needs a GitHub project
 (`repo: owner/name`); a failure is logged and does not fail the run.
+
+#### Capture and export the baseline
+
+From the repository root, use the run's base ref (`ONETT_BASE_REF`) to extract a disposable
+checkout into a fresh directory under `$ONETT_SCRATCH`, outside the task checkout. This keeps the task branch
+and its edits available for the after shots. Run the steps in the same Bash or Zsh shell.
+
+```sh
+scratch=$(mktemp -d "${ONETT_SCRATCH:?}/shots.XXXXXXXX") &&
+  (set -o pipefail; git archive "${ONETT_BASE_REF:?set the base ref}" | tar -xf - -C "$scratch")
+```
+
+After extraction succeeds, install dependencies from the base's lockfile and capture in the
+foreground. Use `npm run shots:chat` for Chat and `npm run shots` for other pages. If both are
+touched, run both.
+
+```sh
+(cd "$scratch/web" && npm ci && npm run shots)
+```
+
+Once capture succeeds, export the touched pages' PNGs in a separate step. For example, these
+commands export Overview at both widths and in both colour schemes:
+
+```sh
+mkdir -p "$ONETT_OUTBOX/shots/before" &&
+  cp "$scratch/web/e2e-results/shots"/overview-{desktop,phone}-{dark,light}.png \
+    "$ONETT_OUTBOX/shots/before/"
+```
+
+For Chat, select the relevant PNGs from `web/e2e-results/chat-shots/` in the scratch checkout.
+Capture after shots from the task checkout and export them to `$ONETT_OUTBOX/shots/after/`.
+Open the exported images and check them before reporting.
+
+Leave the scratch checkout in place. `$ONETT_SCRATCH` is a directory onett makes for each run
+outside the worktree and deletes once the run has ended. Never delete it yourself: some agent
+CLIs refuse `rm -rf`, and a refused command blocks the task. The usual rule still applies to
+every command: if a tool denies it, stop and report the denial without retrying or working
+around it.
 
 ### Real-app shots: `scripts/shoot-live.mjs`
 

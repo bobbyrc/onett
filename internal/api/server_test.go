@@ -56,7 +56,8 @@ type fakeCtl struct {
 	chatAtts      []string
 	reloadCalls   int
 	// projectPaused maps a project to its runtime pause owner ("owner") when set.
-	projectPaused map[string]string
+	projectPaused   map[string]string
+	hiddenApprovals map[string]bool
 }
 
 func (f *fakeCtl) note(name string) error {
@@ -106,6 +107,14 @@ func (f *fakeCtl) DecideApproval(_ context.Context, id string, approve bool, not
 		status = domain.ApprovalApproved
 	}
 	return domain.Approval{ID: id, Status: status, Note: note}, nil
+}
+
+func (f *fakeCtl) DecideCommandApproval(_ context.Context, id, decision, actor string) (domain.Approval, error) {
+	return domain.Approval{ID: id, Kind: "command", Status: domain.ApprovalApproved, DecidedBy: actor}, nil
+}
+
+func (f *fakeCtl) CommandApprovalVisible(approval domain.Approval) bool {
+	return !f.hiddenApprovals[approval.ID]
 }
 
 func (f *fakeCtl) Loops(context.Context) []LoopView {
@@ -216,6 +225,12 @@ func (f *fakeCtl) SendChat(_ context.Context, convID, text string) (domain.ChatM
 	return domain.ChatMessage{ID: "msg-1", ConversationID: convID, Role: "user", Text: text}, nil
 }
 
+func (f *fakeCtl) StartStoredChatMessage(_ context.Context, conversationID, messageID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.note("StartStoredChatMessage:" + conversationID + ":" + messageID)
+}
+
 // BuiltinPrompt and AgentPrompt stand in for the engine's embedded prompts (the engine imports
 // this package, so the test cannot import it). A built-in reads as "# Role: <name>".
 func (f *fakeCtl) BuiltinPrompt(name string) (string, error) {
@@ -277,6 +292,11 @@ func newHarness(t *testing.T) *harness {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := events.NewBus(st, logger)
 	ctl := &fakeCtl{cfg: testConfig(), errs: map[string]error{}}
+	identities := make([]domain.ProjectIdentity, 0, len(ctl.cfg.Projects))
+	for name, project := range ctl.cfg.Projects {
+		identities = append(identities, domain.ProjectIdentity{Name: name, Repo: project.Repo, Path: project.Path})
+	}
+	require.NoError(t, st.ReconcileProjects(context.Background(), identities))
 	x := &harness{st: st, bus: bus, ctl: ctl}
 	x.h = NewServer(Options{
 		Store:      st,
@@ -895,6 +915,7 @@ func TestProjectViewShapeWithoutObserversOrDeployer(t *testing.T) {
 	require.Len(t, projects, 1)
 	assert.JSONEq(t, `[]`, string(projects[0]["observe"]), "observe is an array even when empty")
 	assert.JSONEq(t, `null`, string(projects[0]["deploy"]), "deploy is null when unset")
+	assert.NotEmpty(t, string(projects[0]["project_id"]), "the UI uses this stable ID when creating project chat")
 	assert.Contains(t, rec.Body.String(), `"observe":[]`)
 	assert.Contains(t, rec.Body.String(), `"deploy":null`)
 }

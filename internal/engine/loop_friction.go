@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -191,6 +192,10 @@ func (e *Engine) frictionLoop(ctx context.Context, p *config.Project) error {
 	if !isGitHubRepo(p) || !loops.FrictionAutoFile() {
 		return nil
 	}
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil || identity.Repo != p.Repo || identity.Path != p.Path {
+		return nil
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		return fmt.Errorf("friction: scm: %w", err)
@@ -199,6 +204,7 @@ func (e *Engine) frictionLoop(ctx context.Context, p *config.Project) error {
 	if err != nil {
 		return fmt.Errorf("friction: list: %w", err)
 	}
+	items = slices.DeleteFunc(items, func(item domain.Friction) bool { return item.ProjectID != identity.ID })
 	day := e.d.Now().Local().Format("2006-01-02")
 	st, err := e.d.Store.GetLoopState(ctx, frictionFiledState, p.Name)
 	if err != nil {

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -19,6 +20,7 @@ var tasks = entity[domain.Task]{
 		return []col{
 			{"id", t.ID},
 			{"project", t.Project},
+			{"project_id", t.ProjectID},
 			{"status", string(t.Status)},
 			{"kind", string(t.Kind)},
 			{"parent_id", t.ParentID},
@@ -49,6 +51,11 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.Attachments = nil
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		t.ProjectID, err = resolveProjectID(ctx, tx, t.Project, t.ProjectID)
+		if err != nil {
+			return err
+		}
 		if err := tasks.insert(ctx, tx, t); err != nil {
 			return err
 		}
@@ -91,11 +98,53 @@ func (s *Store) FindTaskBySourceRef(ctx context.Context, project, sourceRef stri
 	return s.withAttachments(ctx, t)
 }
 
+// FindIncidentTaskIDs resolves incident IDs for deployments in one query without loading details.
+func (s *Store) FindIncidentTaskIDs(ctx context.Context, deployments []domain.Deployment) (map[string]string, error) {
+	out := make(map[string]string)
+	if len(deployments) == 0 {
+		return out, nil
+	}
+	type ref struct {
+		Project   string `json:"project"`
+		SourceRef string `json:"source_ref"`
+	}
+	refs := make([]ref, 0, len(deployments))
+	for _, d := range deployments {
+		refs = append(refs, ref{d.Project, "deploy:" + d.ID})
+	}
+	encoded, err := json.Marshal(refs)
+	if err != nil {
+		return nil, fmt.Errorf("encode task source refs: %w", err)
+	}
+	rows, err := s.db.QueryContext(ctx, `WITH refs AS (SELECT json_extract(value, '$.project') project, json_extract(value, '$.source_ref') source_ref FROM json_each(?))
+		SELECT r.project, r.source_ref, t.id FROM refs r JOIN tasks t ON t.project = r.project AND t.source_ref = r.source_ref
+		WHERE t.id = (SELECT t2.id FROM tasks t2 WHERE t2.project = t.project AND t2.source_ref = t.source_ref
+			ORDER BY t2.created_at DESC, t2.id DESC LIMIT 1)`, string(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var project, sourceRef, id string
+		if err := rows.Scan(&project, &sourceRef, &id); err != nil {
+			return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+		}
+		out[project+"\x00"+sourceRef] = id
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("find task IDs by source refs: %w", err)
+	}
+	return out, nil
+}
+
 // ListTasks returns tasks matching f, newest first.
 func (s *Store) ListTasks(ctx context.Context, f store.TaskFilter) ([]domain.Task, error) {
 	var c cond
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
+	}
+	if f.ProjectID != "" {
+		c.add("project_id = ?", f.ProjectID)
 	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))
@@ -139,6 +188,8 @@ func (s *Store) ClaimNextTask(ctx context.Context, busyProjects []string, held .
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
 		var c cond
 		c.add("status = ?", string(domain.TaskQueued))
+		// Archived project work stays readable but must never start under a replacement project.
+		c.add("(project_id = '' OR EXISTS (SELECT 1 FROM project_identities p WHERE p.id = tasks.project_id AND p.archived = 0))")
 		// A task waiting on other tasks stays queued but is not eligible.
 		c.add("COALESCE(json_array_length(json_extract(data, '$.waiting_on')), 0) = 0")
 		if len(busyProjects) > 0 {
