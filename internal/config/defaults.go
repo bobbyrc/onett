@@ -211,6 +211,9 @@ func applyLimitDefaults(c *Config) {
 	if l.MaxGoalTurns == 0 {
 		l.MaxGoalTurns = 40
 	}
+	if l.MinFreeDisk == 0 {
+		l.MinFreeDisk = 5 << 30
+	}
 }
 
 func applyHarnessDefaults(c *Config) {

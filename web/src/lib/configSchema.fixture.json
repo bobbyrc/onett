@@ -144,6 +144,12 @@
           "type": "bool",
           "help": "Run shim starts each agent behind a small per-run helper process (onett run-shim) that owns the agent and its output, so the agent can outlive a restart of onett, which picks the run up again when it comes back. Default true; read it with RunShimOn.",
           "default": true
+        },
+        {
+          "key": "min_free_disk",
+          "type": "string",
+          "help": "Min free disk holds new runs of a project while the disk under its path or the worktrees has less free space than this, such as \"5GB\" (default 5GB): a full disk fails every run.",
+          "default": "5GB"
         }
       ]
     },
