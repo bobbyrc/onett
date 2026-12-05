@@ -132,11 +132,28 @@ export function AgentEditor({
       return;
     }
     const selected = value.startsWith('harness:') ? value.slice('harness:'.length) : value;
-    if (newHarness && selected === newHarness.previous) {
-      setForm((prev) => ({ ...prev, harness: selected, model: newHarness.previousForm.model, effort: newHarness.previousForm.effort, permissionMode: newHarness.previousForm.permissionMode }));
-    } else {
-      setForm((prev) => switchHarness(prev, selected, typeOf));
-    }
+    setForm((prev) => {
+      if (!newHarness) return switchHarness(prev, selected, typeOf);
+      const selectedType = typeOf(selected);
+      if (selected === newHarness.previous) {
+        return {
+          ...prev,
+          harness: selected,
+          model: newHarness.previousForm.model,
+          effort: newHarness.previousForm.effort,
+          permissionMode: newHarness.previousForm.permissionMode,
+        };
+      }
+      const cachedSettings = selectedType ? newHarness.settingsByType[selectedType] : undefined;
+      const sameTypeAsDraft = selectedType === newHarness.effectiveType;
+      const draftSettings = { model: prev.model, effort: prev.effort, permissionMode: prev.permissionMode };
+      const switched = switchHarness({ ...prev, harness: newHarness.effectiveType ? newHarness.previous : '' }, selected, typeOf);
+      return {
+        ...switched,
+        ...(sameTypeAsDraft ? draftSettings : cachedSettings ?? {}),
+        ...(!cachedSettings && !sameTypeAsDraft ? { model: '', effort: '', permissionMode: '' } : {}),
+      };
+    });
     setNewHarness(null);
   };
 

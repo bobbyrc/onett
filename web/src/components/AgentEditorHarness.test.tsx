@@ -199,6 +199,33 @@ describe('AgentEditor harness choices', () => {
     expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
   });
 
+  it('restores original Codex permissions after exploring another type and reselecting Codex', () => {
+    mount('codex');
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    pick(type, 'codex');
+    pick(type, 'claude-code');
+    pick(control('Harness') as HTMLSelectElement, 'harness:codex');
+    expect(control('Permission mode').value).toBe('read-only');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate.mock.calls[0][0].changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex', permission_mode: 'read-only' }),
+    }));
+  });
+
+  it('clears draft settings when a blank role selects a configured harness of another type', () => {
+    mount('', {}, 'new');
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'codex');
+    act(() => fireEvent.change(control('Permission mode'), { target: { value: 'danger-full-access' } }));
+    pick(control('Harness') as HTMLSelectElement, 'harness:claude');
+    expect(control('Model').value).toBe('');
+    expect(control('Effort').value).toBe('');
+    expect(control('Permission mode').value).toBe('');
+  });
+
   it('shows a refused harness type beside Runs on while preserving the draft', () => {
     mount();
     pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
