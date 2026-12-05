@@ -100,7 +100,10 @@ describe('Loops settings', () => {
   it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
     const { ConfigApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
-    mocks.documentRefetch.mockResolvedValue({ isError: true, data: configDoc });
+    mocks.documentRefetch.mockImplementation(async () => {
+      mocks.documentError = new Error('offline');
+      return { isError: true, data: configDoc };
+    });
     renderPage();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
@@ -110,6 +113,37 @@ describe('Loops settings', () => {
     expect((await screen.findAllByText(/Couldn’t load latest settings/)).length).toBeGreaterThan(0);
     expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('20m');
     expect(screen.getAllByRole('button', { name: 'Load latest settings' }).length).toBeGreaterThan(0);
+  });
+
+  it('keeps the factory draft visible and disables stale save after a conflict refresh fails', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => {
+      mocks.documentError = new Error('offline');
+      return { isError: true, data: configDoc };
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
+    expect(await screen.findByText(/Couldn’t load latest settings/)).toBeTruthy();
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Load latest settings' })).toBeTruthy();
+  });
+
+  it('keeps a rejected factory draft and explains that reload failure rolled settings back', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: listen failed'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Save failed; Onett restored the previous settings.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('the config was saved');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.queryByText(/^Settings saved\./)).toBeNull();
   });
 
   it('clears only the factory interval when the enabled override is Off', async () => {

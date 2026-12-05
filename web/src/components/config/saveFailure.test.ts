@@ -5,7 +5,12 @@ import { classifySaveFailure } from './saveFailure';
 describe('classifySaveFailure', () => {
   it('does not claim a config was saved when reload rollback may have restored the old file', () => {
     const err = new ConfigApiError(500, 'the config was saved, but the daemon could not reload it: listen tcp: address in use', []);
-    expect(classifySaveFailure(err)).toEqual({ kind: 'error', error: err });
+    expect(classifySaveFailure(err)).toEqual({ kind: 'rolled-back', message: err.message });
+  });
+
+  it('classifies the API rollback response separately from a persisted save', () => {
+    const message = 'the config was saved, but the daemon could not reload it: listen failed';
+    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'rolled-back', message });
   });
 
   it('keeps a generic server error as a refused write', () => {
