@@ -166,7 +166,7 @@ type activeRun struct {
 	// the agent instead of killing it, and the next start reattaches. See reattach.go.
 	detach atomic.Bool
 	// reattached marks a run picked up again after a restart; supervise seeds its stall clock
-	// from the stored last_output_at instead of the time of the restart.
+	// from the stored last_activity_at instead of the time of the restart.
 	reattached bool
 
 	// sess is the live harness session, set once Start succeeds; guarded by sessMu.

@@ -1,10 +1,11 @@
 import { Link, useParams } from 'react-router-dom';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { cx, formatCacheHit, formatCost, formatTokens, shortId } from '../lib/format';
+import type { Run } from '../types';
 import { isActiveRun } from '../lib/status';
 import { elapsedMs, formatDuration, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
-import { axisMinutes, axisTicks, runBar } from '../lib/runbar';
+import { axisMinutes, axisTicks, hasOutput, outputState, QUIET_AFTER_MS, runBar } from '../lib/runbar';
 import { agentLabel } from '../lib/agentLabel';
 import { useCan } from '../auth';
 import { useCancelRun, useRun, useStats, useTask } from '../queries';
@@ -20,8 +21,6 @@ import { RetryTaskControl } from '../components/TaskActions';
 import { StatusPill } from '../components/StatusPill';
 import './RunDetail.css';
 
-/** Output silence after which the time bar draws its yellow quiet part (same rule as Overview). */
-const QUIET_AFTER_MS = 5 * 60_000;
 
 /** Task statuses Task detail offers Retry for. */
 const RETRYABLE = ['blocked', 'failed', 'cancelled'];
@@ -110,7 +109,7 @@ export function RunDetail() {
       ) : null}
 
       {start ? (
-        <TimeStrip tone={ending?.tone ?? 'done'} active={active} start={start} end={end} lastOutput={lastOutput} now={now} />
+        <TimeStrip run={r} tone={ending?.tone ?? 'done'} active={active} start={start} end={end} lastOutput={lastOutput} now={now} />
       ) : null}
 
       <dl className="run-facts">
@@ -149,6 +148,7 @@ export function RunDetail() {
  * last output and yellow after a quiet spell. A finished run is one solid bar in its ending's colour.
  */
 function TimeStrip({
+  run,
   tone,
   active,
   start,
@@ -156,6 +156,7 @@ function TimeStrip({
   lastOutput,
   now,
 }: {
+  run: Run;
   tone: 'done' | 'stop' | 'call' | 'off';
   active: boolean;
   start: Date;
@@ -169,8 +170,9 @@ function TimeStrip({
   const bar = active
     ? runBar(start.getTime(), lastOutput?.getTime() ?? null, now, scale, QUIET_AFTER_MS)
     : runBar(start.getTime(), null, stop, scale, Infinity);
-  const quietMs = lastOutput ? now - lastOutput.getTime() : elapsed;
-  const quiet = active && quietMs > QUIET_AFTER_MS;
+  const { quietMs, quiet: isQuiet } = outputState(run, now);
+  const quiet = active && isQuiet;
+  const seenOutput = hasOutput(run);
 
   return (
     <section className={cx('run-time', !active && `run-time--${tone}`)} aria-label="Run time">
@@ -188,7 +190,7 @@ function TimeStrip({
               {quiet ? (
                 <span className="warn-text">quiet for {formatDuration(quietMs)}</span>
               ) : (
-                <>output {lastOutput ? <RelTime value={lastOutput.toISOString()} /> : 'none yet'}</>
+                <>output {seenOutput && lastOutput ? <RelTime value={lastOutput.toISOString()} /> : 'none yet'}</>
               )}
             </>
           ) : null}

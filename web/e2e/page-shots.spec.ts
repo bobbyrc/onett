@@ -83,7 +83,9 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     case 'trigger-firings':
       return variant === 'emptyTriggers' ? [] : d.triggerFirings;
     case 'runs':
-      if (!a) return variant === 'emptyRuns' ? [] : byStatus([...d.runs, ...d.endingRuns]);
+      // The Overview asks for its live runs with limit=50 and must not see the quiet run that only
+      // /runs shows, or its screenshots change.
+      if (!a) return variant === 'emptyRuns' ? [] : byStatus(query.get('limit') === '50' ? d.runs : [...d.runs, ...d.endingRuns]);
       if (b === 'logs') return d.endingLogs[a] ?? (a === d.IDS.chatRun ? d.chatRunLogs : a === d.IDS.goalRun ? d.goalRunLogs : d.runLogs);
       return [...d.runs, ...d.endingRuns].find((r) => r.id === a) ?? d.runs[0];
     case 'problems':
@@ -229,6 +231,8 @@ const SCENES: Scene[] = [
   { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },
   { route: `/tasks/${d.IDS.task}`, variant: 'tasksDown', name: 'task_down' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
+  { route: '/runs', variant: 'default', name: 'runs_all' },
+  { route: '/runs?status=cancelled', variant: 'default', name: 'runs_cancelled' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
   // second tab and the dialog.
   { route: `/triggers/${d.IDS.issueTrigger}`, variant: 'default' },

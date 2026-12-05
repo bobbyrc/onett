@@ -16,3 +16,21 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+@media (max-width: 759px) {
+  .run-duration-cell {
+    flex: 1;
+    width: 100%;
+    align-items: flex-end;
+    min-width: 0;
+    text-align: right;
+  }
+}
+
+/* The reason an ended run stopped: one line, cut with an ellipsis; the full error is the title. */
+.run-task-reason {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
