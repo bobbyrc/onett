@@ -12,11 +12,12 @@ export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: bo
 
 export function validLoopDuration(value: string): boolean {
   if (value.startsWith('+')) value = value.slice(1);
-  const term = /((?:\d+(?:\.\d*)?|\.\d+))(ns|us|µs|ms|s|m|h)/gy;
+  const term = /((?:\d+(?:\.\d*)?|\.\d+))(ns|us|µs|μs|ms|s|m|h)/gy;
   const units: Record<string, bigint> = {
     ns: 1n,
     us: 1_000n,
     µs: 1_000n,
+    μs: 1_000n,
     ms: 1_000_000n,
     s: 1_000_000_000n,
     m: 60_000_000_000n,

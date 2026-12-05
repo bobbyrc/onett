@@ -306,6 +306,25 @@ describe('Loops settings', () => {
     expect(screen.getByRole('region', { name: 'Factory loop defaults' })).toBeTruthy();
   });
 
+  it('keeps slash-containing project names intact when editing and saving', async () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: { ...configDoc.document.projects, 'team/service': { loops: {} } },
+      },
+    };
+    mocks.loopRows = [...mocks.loopRows, row('team/service')];
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for team/service' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every').at(-1)!, { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'team/service', 'loops', 'issue_intake', 'every'], value: '20m' },
+    ]);
+  });
+
   it('preserves interval inheritance when only changing an enabled switch', async () => {
     renderPage();
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);

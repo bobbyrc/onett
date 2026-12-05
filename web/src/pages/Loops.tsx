@@ -18,6 +18,10 @@ import { builtInLoopDefaults, loopChanges, loopSchema, projectLoopValue, validLo
 import { classifySaveFailure } from '../components/config/saveFailure';
 
 const projectLabel = (project: string) => (project === GLOBAL_PROJECT ? 'all projects' : project);
+const projectEditKey = (project: string, loop: string) => JSON.stringify([project, loop]);
+function parseProjectEditKey(key: string): [string, string] {
+  return JSON.parse(key) as [string, string];
+}
 type EnabledChoice = 'default' | 'on' | 'off';
 const asRecord = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
@@ -48,7 +52,7 @@ function LoopName({ name }: { name: string }) {
 function Problem({ text }: { text: string }) {
   if (!text) return null;
   if (text.startsWith('Configure a factory update command before turning Self-update on.')) return <p className="error-line" role="alert">Configure a factory update command before turning Self-update on. <Link to="/config?section=self-update">Self-update settings</Link></p>;
-  if (text.startsWith('Onett couldn’t save Self-update as On.')) return <p className="error-line" role="alert">Onett couldn’t save Self-update as On. Configure an update command in <Link to="/config?section=self-update">Self-update settings</Link>, or choose Use built-in default.</p>;
+  if (text.startsWith('Onett couldn’t save Self-update as On.')) return <p className="error-line" role="alert">Onett couldn’t save Self-update as On. Configure an update command in <Link to="/config?section=self-update">Self-update settings</Link>, or choose a different Enabled setting.</p>;
   return <p className="error-line" role="alert">{text}</p>;
 }
 
@@ -88,7 +92,7 @@ export function Loops() {
   const list = loops.data ?? [];
   useEffect(() => {
     if (!projectEdit || !loops.isSuccess) return;
-    const [project, name] = projectEdit.split('/');
+    const [project, name] = parseProjectEditKey(projectEdit);
     if ((loops.data ?? []).some((loop) => loop.project === project && loop.name === name)) return;
     setProjectEdit(null);
     setConflict(false);
@@ -144,7 +148,7 @@ export function Loops() {
     setConflict(false);
     setError('');
     if (projectEdit) {
-      const [project, loop] = projectEdit.split('/');
+      const [project, loop] = parseProjectEditKey(projectEdit);
       const enabledValue = projectLoopValue(latest.data, project, loop, 'enabled');
       const everyValue = projectLoopValue(latest.data, project, loop, 'every');
       setProjectEnabled(enabledValue === true ? 'on' : enabledValue === false ? 'off' : 'default');
@@ -178,7 +182,7 @@ export function Loops() {
 
   const submit = async (loop: string, project: string | undefined, values: { enabled?: boolean | null; every?: string | null }, done: () => void, message: string, base = doc.data) => {
     if (!base || conflict) return;
-    if (project) setProjectErrors((previous) => ({ ...previous, [`${project}/${loop}`]: '' }));
+    if (project) setProjectErrors((previous) => ({ ...previous, [projectEditKey(project, loop)]: '' }));
     const changes = loopChanges(base, loop, values, project);
     const changedInterval = changes.find((change) => change.op === 'set' && change.path.at(-1) === 'every');
     if (changedInterval && !validLoopDuration(String(changedInterval.value))) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
@@ -212,7 +216,7 @@ export function Loops() {
       const missingUpdateCommand = failure.kind === 'problems'
         ? failure.problems.some((problem) => problem.path.includes('loops.self_update.command') && /required/i.test(problem.message))
         : failure.kind === 'error' && err instanceof Error && /loops\.self_update\.command.*required/i.test(err.message);
-      if (project && loop === 'self_update' && values.enabled === true && missingUpdateCommand) setProjectErrors((previous) => ({ ...previous, [`${project}/${loop}`]: 'Onett couldn’t save Self-update as On. Configure an update command or choose a different Enabled setting.' }));
+      if (project && loop === 'self_update' && values.enabled === true && missingUpdateCommand) setProjectErrors((previous) => ({ ...previous, [projectEditKey(project, loop)]: 'Onett couldn’t save Self-update as On. Configure an update command or choose a different Enabled setting.' }));
     }
   };
 
@@ -223,7 +227,7 @@ export function Loops() {
 
   const projectControls = (loop: LoopView) => {
     if (!isOwner || loop.name === 'triggers' || !doc.data) return null;
-    const editKey = `${loop.project}/${loop.name}`;
+    const editKey = projectEditKey(loop.project, loop.name);
     const active = projectEdit === editKey;
     const otherEditorOpen = Boolean(projectEdit && !active);
     const controlsDisabled = factoryOpen || conflict || otherEditorOpen || save.isPending || reloading || loadingLatest;
