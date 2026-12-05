@@ -14,10 +14,10 @@ import {
   firstTaskTitle,
   guessedFrom,
   initialValues,
-  POLICY_SENTENCE,
   type AddProjectValues,
 } from '../lib/projectForm';
-import { useCreateProject, useCreateTask } from '../queries';
+import { useConfigDocument, useCreateProject, useCreateTask } from '../queries';
+import { mergePolicyChoices, resolveMergePolicy } from '../lib/mergePolicy';
 import type { InspectResult, InspectStep, InspectStepName, InspectStepState } from '../types';
 import { ErrorLine } from './ErrorLine';
 import { Modal } from './Modal';
@@ -47,6 +47,8 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
   const repos = useQuery({ queryKey: keys.githubRepos, queryFn: listGithubRepos, enabled: open });
   const create = useCreateProject();
   const startTask = useCreateTask();
+  const config = useConfigDocument(open);
+  const policies = ((config.data?.document as Record<string, unknown> | undefined)?.policies ?? {}) as Record<string, unknown>;
   const [phase, setPhase] = useState<Phase>('pick');
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState('');
@@ -241,6 +243,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
         <ReadyBody
           name={name}
           values={values}
+          policies={policies}
           onStart={openFirstTask}
           onWriteOwn={writeOwn}
           onDone={close}
@@ -270,8 +273,8 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 addCommand={addCommand}
               />
               <h3 className="ap-heading">Who merges</h3>
-              <p className="ap-policy">{POLICY_SENTENCE[values.policy]}</p>
-              <Advanced result={result} values={values} patch={patch} />
+              <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary} Automatic merges still wait for required review and CI.</p>
+              <Advanced result={result} values={values} policies={policies} patch={patch} />
             </>
           ) : null}
           {problems.length > 0 ? (
@@ -307,10 +310,12 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
 function Advanced({
   result,
   values,
+  policies,
   patch,
 }: {
   result: InspectResult;
   values: AddProjectValues;
+  policies: Record<string, unknown>;
   patch: (change: Partial<AddProjectValues>) => void;
 }) {
   const branchHint = !result.default_branch
@@ -343,36 +348,10 @@ function Advanced({
         </div>
         <div className="field">
           <span className="field-label">Who merges</span>
-          <div className="ap-choice" role="radiogroup" aria-label="Who merges" style={{ marginTop: 0 }}>
-            <label>
-              <input
-                type="radio"
-                name="ap-policy"
-                checked={values.policy === 'supervised'}
-                onChange={() => patch({ policy: 'supervised' })}
-              />
-              <span>
-                Small changes merge on their own{' '}
-                <small>
-                  Low-risk changes merge after review and CI; the rest wait for you. Policy <span className="ap-mono">supervised</span>.
-                </small>
-              </span>
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="ap-policy"
-                checked={values.policy === 'default'}
-                onChange={() => patch({ policy: 'default' })}
-              />
-              <span>
-                Everything merges on its own{' '}
-                <small>
-                  Any change merges once the reviewing agent approves and CI passes. Policy <span className="ap-mono">default</span>.
-                </small>
-              </span>
-            </label>
-          </div>
+          <select className="config-input" aria-label="Who merges" value={values.policy} onChange={(event) => patch({ policy: event.target.value })}>
+            {mergePolicyChoices(policies).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
+          </select>
+          <p className="field-hint">{resolveMergePolicy(values.policy, policies).summary} Automatic merges still wait for required review and CI.{resolveMergePolicy(values.policy, policies).custom ? ' Review this policy’s gates in Policies.' : ''}</p>
         </div>
         <div className="field">
           <label className="field-control">
@@ -791,6 +770,7 @@ function CommandGroup({
 function ReadyBody({
   name,
   values,
+  policies,
   onStart,
   onWriteOwn,
   onDone,
@@ -799,6 +779,7 @@ function ReadyBody({
 }: {
   name: string;
   values: AddProjectValues;
+  policies: Record<string, unknown>;
   onStart: () => void;
   onWriteOwn: () => void;
   onDone: () => void;
@@ -819,7 +800,7 @@ function ReadyBody({
         {setup.length > 0 ? <> · setup {mono(setup)}</> : null}
         {checks.length > 0 ? <> · checks {mono(checks)}</> : null}
         {' · '}
-        {values.policy === 'supervised' ? 'small changes merge on their own' : 'every change merges on its own'}.
+        {resolveMergePolicy(values.policy, policies).summary}
       </p>
       <div className="ap-first">
         <h3>See it work once</h3>

@@ -5,7 +5,7 @@ import type { InspectResult, NewProjectRequest } from '../types';
 /** The same rule as config.ProjectNamePattern in the Go code. */
 export const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
-export type Policy = 'supervised' | 'default';
+export type Policy = string;
 
 export interface AddProjectValues {
   name: string;
@@ -79,9 +79,3 @@ export const firstTaskTitle = (name: string): string => `Explain how ${name} is 
 
 export const FIRST_TASK_BODY =
   'Read the repository and explain how it is built, tested and laid out. List anything an agent would need to know that is not written down. Do not change any files.';
-
-export const POLICY_SENTENCE: Record<Policy, string> = {
-  supervised:
-    'Small, low-risk changes merge on their own once the reviewing agent approves and CI passes. Bigger ones, and any change to dependencies, CI, migrations or auth, wait for you.',
-  default: 'Every change merges on its own once the reviewing agent approves and CI passes, whatever its risk.',
-};

@@ -301,7 +301,7 @@ for (const vp of VIEWPORTS) {
           }
           if (scene.name === 'config_project_entry' || scene.route === '/config') {
             await expect(page.locator('.project-entry')).toHaveCount(2);
-            await expect(page.getByText('bobbyrc/onett · main · Run a command · 1 check')).toBeVisible();
+            await expect(page.getByText('bobbyrc/onett · main · Everything merges on its own · Run a command · 1 check')).toBeVisible();
             if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
           }
           if (scene.name === 'projects_add_repository_picker') {

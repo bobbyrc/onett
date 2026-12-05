@@ -63,7 +63,7 @@ for (const viewport of [
       await page.goto('/config?section=projects');
       await page.locator('.project-entry').first().waitFor();
       await expect(page.locator('.project-entry')).toHaveCount(2);
-      await expect(page.locator('.project-entry').first()).toContainText('bobbyrc/onett · main · Run a command · 1 check');
+      await expect(page.locator('.project-entry').first()).toContainText('bobbyrc/onett · main · Everything merges on its own · Run a command · 1 check');
       await expect(page.locator('.project-entry').first().getByRole('button', { name: 'Edit' })).toBeVisible();
       if (viewport.name === 'phone') {
         await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
