@@ -46,6 +46,7 @@ export function Overview() {
   // Nothing to show and onett is not answering: say so, and nothing else.
   const unreachable =
     (projects.isError && !projects.data) ||
+    (count === 0 && projects.isError && isUnreachable(projects.error)) ||
     (problems.isError && !problems.data && isUnreachable(problems.error)) ||
     (approvals.isError && !approvals.data && isUnreachable(approvals.error));
   // Data is on screen but the latest refetch failed: say how old it is.
@@ -55,7 +56,7 @@ export function Overview() {
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
     // A populated board cannot say nothing needs attention until its first approvals read settles.
-    projects: count === 0 ? (projects.isSuccess ? 0 : undefined) : count && approvals.isPending ? undefined : count,
+    projects: count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,

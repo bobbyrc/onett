@@ -47,7 +47,12 @@ describe('Overview when onett does not answer', () => {
     const at = Date.now() - 5 * 60_000;
     const since = shortTime(new Date(at), Date.now());
     show((client) => {
-      client.setQueryData(keys.projectsAll, [], { updatedAt: at });
+      const project: ProjectView = {
+        name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default',
+        deploy: null, observe: [], paused: false, paused_by: '',
+        counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 },
+      };
+      client.setQueryData(keys.projectsAll, [project], { updatedAt: at });
       client.setQueryData(keys.problemsAll, [], { updatedAt: at });
       client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
     });
@@ -57,24 +62,35 @@ describe('Overview when onett does not answer', () => {
   });
 
   it('does not claim setup is empty when a cached empty project list fails to refresh', async () => {
-    down();
-    const at = Date.now() - 5 * 60_000;
-    show((client) => {
-      client.setQueryData(keys.projectsAll, [], { updatedAt: at });
-      client.setQueryData(keys.problemsAll, [], { updatedAt: at });
-      client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    let projectReads = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/projects') && projectReads++ > 0) return Promise.resolve(new Response('unavailable', { status: 500 }));
+      const body = path.includes('/projects') ? [] : path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     });
+    const at = Date.now() - 5 * 60_000;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.projectsAll, [], { updatedAt: at });
+    client.setQueryData(keys.problemsAll, [], { updatedAt: at });
+    client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    render(<QueryClientProvider client={client}><MemoryRouter><Overview /></MemoryRouter></QueryClientProvider>);
+    void client.refetchQueries({ queryKey: keys.projectsAll });
 
     expect(screen.getByText('Finish setting up onett')).toBeTruthy();
     expect(screen.getByText('Project activity appears here after you add a project.')).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Not updated since/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Cannot reach onett')).toBeTruthy());
+    expect(screen.queryByText('Loading…')).toBeNull();
     expect(screen.queryByText('No projects yet')).toBeNull();
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
-    expect(screen.getAllByText(/Failed to fetch/).length).toBeGreaterThan(0);
   });
 
   it('waits for pending approvals before saying nothing needs attention', async () => {
+    let resolveProblems!: (response: Response) => void;
+    const problemsResponse = new Promise<Response>((resolve) => {
+      resolveProblems = resolve;
+    });
     let resolveApprovals!: (response: Response) => void;
     const approvalsResponse = new Promise<Response>((resolve) => {
       resolveApprovals = resolve;
@@ -91,6 +107,7 @@ describe('Overview when onett does not answer', () => {
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
       const path = String(input);
       if (path.includes('/approvals?')) return approvalsResponse;
+      if (path.includes('/problems')) return problemsResponse;
       const body = path.includes('/projects')
         ? [project]
         : path.includes('/control')
@@ -105,6 +122,9 @@ describe('Overview when onett does not answer', () => {
     expect(await screen.findByText('Loading…')).toBeTruthy();
     expect(screen.queryByText('Nothing needs you')).toBeNull();
     resolveApprovals(new Response(JSON.stringify([approval]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    await waitFor(() => expect(screen.queryByText('Nothing needs you')).toBeNull());
+    expect(screen.queryByText('1 thing needs you')).toBeNull();
+    resolveProblems(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     expect(await screen.findByText('1 thing needs you')).toBeTruthy();
     expect(screen.getByText(/Merge approval on alpha, asked/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy();
