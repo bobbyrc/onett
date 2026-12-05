@@ -451,6 +451,7 @@ describe('Loops settings', () => {
       if (refreshes === 1) return { isError: true, data: configDoc };
       const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '7m' } } } };
       mocks.document = latest;
+      mocks.refreshedRows = [row('onett', false, '7m'), row('home', false, '12m')];
       return { isError: false, data: latest };
     });
     const view = renderPage();
@@ -478,7 +479,7 @@ describe('Loops settings', () => {
     mocks.document = { ...configDoc, version: 'v2' };
     const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '15m' } } } };
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
-    mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; return { isError: false, data: latest }; });
+    mocks.documentRefetch.mockImplementation(async () => { mocks.document = latest; mocks.refreshedRows = [row('onett', false, '15m'), row('home', false, '12m')]; return { isError: false, data: latest }; });
     const view = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
@@ -514,6 +515,7 @@ describe('Loops settings', () => {
     mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
     mocks.documentRefetch.mockImplementation(async () => {
       mocks.document = latest;
+      mocks.refreshedRows = [row('onett', true, '5m'), row('home', false, '15m')];
       return { isError: false, data: latest };
     });
     renderPage();
@@ -558,6 +560,39 @@ describe('Loops settings', () => {
     expect(inheritedCheckbox).not.toBeChecked();
     expect(inheritedCheckbox).toBeEnabled();
     fireEvent.click(inheritedCheckbox);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true },
+    ]);
+  });
+
+  it('keeps edits locked when the refreshed config is newer than the runtime rows', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = {
+      ...configDoc,
+      version: 'v2',
+      document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } },
+    };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => ({ isError: false, data: latest }));
+    mocks.refreshedRows = [row('onett', true), row('home', false, '12m')];
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
+    expect(await screen.findByText(/loop status is still catching up/)).toBeTruthy();
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeChecked();
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByText(/still catching up with config/)).toBeTruthy());
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+    mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeEnabled();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].changes).toEqual([
       { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true },

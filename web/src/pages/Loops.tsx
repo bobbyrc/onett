@@ -32,6 +32,23 @@ function factoryInterval(document: ConfigDocument, name: string): string {
   return typeof interval === 'string' ? interval : builtInLoopDefaults(loopSchema(document).find((node) => node.key === name)).every;
 }
 
+function runtimeMatchesDocument(rows: LoopView[], document: ConfigDocument): boolean {
+  const config = asRecord(document.document);
+  const globalLoops = asRecord(config.loops);
+  const projects = asRecord(config.projects);
+  return rows.every((row) => {
+    const project = asRecord(projects[row.project]);
+    const projectLoop = asRecord(asRecord(project.loops)[row.name]);
+    const factoryLoop = asRecord(globalLoops[row.name]);
+    const enabledValue = projectLoop.enabled ?? factoryLoop.enabled;
+    const everyValue = projectLoop.every ?? factoryLoop.every;
+    const enabledChoice = loopEnabledChoice(enabledValue);
+    if ((enabledChoice === 'on' && !row.enabled) || (enabledChoice === 'off' && row.enabled)) return false;
+    if (typeof everyValue === 'string' && everyValue !== row.every) return false;
+    return true;
+  });
+}
+
 function Status({ loop }: { loop: LoopView }) {
   const health = loopHealth(loop);
   return <span className="loop-status"><span className={`loop-lamp loop-lamp-${health}`} aria-hidden="true" /><span className={health === 'danger' ? 'danger-text' : health === 'muted' ? 'muted' : undefined}>{loopStatusWord(loop)}</span></span>;
@@ -90,6 +107,7 @@ export function Loops() {
   const [conflict, setConflict] = useState(false);
   const [latestConflictRefresh, setLatestConflictRefresh] = useState(false);
   const [runtimeStale, setRuntimeStale] = useState(false);
+  const [runtimeConflictStale, setRuntimeConflictStale] = useState(false);
   const [projectErrors, setProjectErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -168,22 +186,31 @@ export function Loops() {
       return;
     }
     if (latest.isError || !latest.data || (latestLoops && latestLoops.isError)) {
-      if (latest.data && latestLoops?.isError) setRuntimeStale(true);
+      if (latest.data && latestLoops?.isError) {
+        setRuntimeStale(true);
+        setRuntimeConflictStale(true);
+      }
       setError(latestLoops?.isError
         ? 'Couldn’t refresh the loop status. Your controls are still locked. Try loading latest settings again.'
         : 'Couldn’t load latest settings. Your draft is still here. Try again.');
       setLoadingLatest(false);
       return;
     }
-    setRuntimeStale(false);
+    const runtimeMatches = Boolean(latestLoops?.data && runtimeMatchesDocument(latestLoops.data, latest.data));
+    setRuntimeStale(!runtimeMatches);
+    setRuntimeConflictStale(!runtimeMatches);
     if (!projectEdit && !factoryOpen) {
       setDraftDocument(latest.data);
       setConflict(false);
       setLatestConflictRefresh(false);
-      setError('Latest settings loaded. You can make a new edit; the rejected change was not replayed.');
+      setError(runtimeMatches
+        ? 'Latest settings loaded. You can make a new edit; the rejected change was not replayed.'
+        : 'Latest config loaded, but loop status is still catching up. Controls remain locked; refresh settings again.');
     } else {
       setLatestConflictRefresh(true);
-      setError('Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.');
+      setError(runtimeMatches
+        ? 'Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.'
+        : 'Latest config loaded, but loop status is still catching up. Your draft is still here and controls remain locked; refresh settings again.');
     }
     setLoadingLatest(false);
   };
@@ -212,12 +239,19 @@ export function Loops() {
 
   const refreshRuntime = async (): Promise<{ rows?: LoopView[]; failed: boolean }> => {
     const recoveringStaleSettings = runtimeStale;
+    const recoveringConflictStale = runtimeConflictStale;
     setReloading(true);
     try {
       const [runtime, settings] = await Promise.all([loops.refetch(), doc.refetch()]);
       if (runtime.isError || settings.isError) {
         setNotice('Settings saved. Onett couldn’t reload the settings.');
         setRuntimeStale(true);
+        return { rows: runtime.data, failed: true };
+      }
+      if (recoveringConflictStale && runtime.data && settings.data && !runtimeMatchesDocument(runtime.data, settings.data)) {
+        setNotice('Loop status is still catching up with config. Controls remain locked.');
+        setRuntimeStale(true);
+        setRuntimeConflictStale(true);
         return { rows: runtime.data, failed: true };
       }
       if (settings.data && !projectEdit && !factoryOpen) setDraftDocument(settings.data);
@@ -228,6 +262,7 @@ export function Loops() {
           : 'Loop data refreshed.');
       }
       setRuntimeStale(false);
+      setRuntimeConflictStale(false);
       return { rows: runtime.data, failed: false };
     }
     catch { setNotice('Settings saved. Onett couldn’t reload the settings.'); setRuntimeStale(true); return { failed: true }; }
@@ -293,7 +328,7 @@ export function Loops() {
     const editKey = projectEditKey(loop.project, loop.name);
     const active = projectEdit === editKey;
     const otherEditorOpen = Boolean(projectEdit && !active);
-    const controlsDisabled = factoryOpen || conflict || otherEditorOpen || save.isPending || reloading || loadingLatest;
+    const controlsDisabled = factoryOpen || conflict || runtimeConflictStale || otherEditorOpen || save.isPending || reloading || loadingLatest;
     const overrideEnabled = projectLoopValue(doc.data, loop.project, loop.name, 'enabled');
     const enabledChoice = loopEnabledChoice(overrideEnabled);
     const overrideEvery = projectLoopValue(doc.data, loop.project, loop.name, 'every');
@@ -308,7 +343,7 @@ export function Loops() {
   return <>
     <PageHeader title="Loops" />
     <ErrorLine error={loops.error} />
-    {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" data-loop-factory-edit disabled={editorBusy || conflict || Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? closeFactoryEditor : openFactory}>Edit factory defaults</Button></div> : null}
+    {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" data-loop-factory-edit disabled={editorBusy || conflict || runtimeConflictStale || Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? closeFactoryEditor : openFactory}>Edit factory defaults</Button></div> : null}
     {isOwner && doc.error && !doc.data ? <div className="loop-load-error" role="alert"><span>Couldn’t load loop settings. Factory defaults are unavailable until settings load.</span><Button variant="secondary" onClick={() => void doc.refetch()}>Try again</Button></div> : null}
     {notice ? <p className="muted small" role="status">{notice}</p> : null}
     <Problem text={reloadHookError} />
