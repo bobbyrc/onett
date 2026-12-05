@@ -11,7 +11,7 @@ export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: bo
 }
 
 export function validLoopDuration(value: string): boolean {
-  const term = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/gy;
+  const term = /((?:\d+(?:\.\d*)?|\.\d+))(ns|us|µs|ms|s|m|h)/gy;
   const units: Record<string, bigint> = {
     ns: 1n,
     us: 1_000n,

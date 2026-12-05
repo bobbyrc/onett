@@ -179,11 +179,12 @@ export function Loops() {
   const submit = async (loop: string, project: string | undefined, values: { enabled?: boolean | null; every?: string | null }, done: () => void, message: string, base = doc.data) => {
     if (!base || conflict) return;
     if (project) setProjectErrors((previous) => ({ ...previous, [`${project}/${loop}`]: '' }));
-    if (values.every !== undefined && values.every !== null && !validLoopDuration(values.every)) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
+    const changes = loopChanges(base, loop, values, project);
+    const changedInterval = changes.find((change) => change.op === 'set' && change.path.at(-1) === 'every');
+    if (changedInterval && !validLoopDuration(String(changedInterval.value))) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
     const baseLoops = asRecord(asRecord(base.document).loops);
     const factoryCommand = asRecord(baseLoops.self_update).command;
     if (!project && loop === 'self_update' && values.enabled === true && !(typeof factoryCommand === 'string' && factoryCommand.trim())) { setError('Configure a factory update command before turning Self-update on.'); return; }
-    const changes = loopChanges(base, loop, values, project);
     if (!changes.length) { done(); return; }
     setError(''); setNotice('');
     try {

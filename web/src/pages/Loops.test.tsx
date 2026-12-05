@@ -66,6 +66,17 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('does not validate an unchanged legacy interval when saving only Enabled', async () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { ...configDoc.document.loops.issue_intake, every: '.5h' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'enabled'], value: false }]);
+    expect(screen.queryByText('Enter a duration greater than zero, such as 30s, 5m or 1h.')).toBeNull();
+  });
+
   it('shows a generic server write failure as unsaved and keeps the draft', async () => {
     mocks.save.mockRejectedValue(new Error('write config: disk full'));
     renderPage();
