@@ -121,9 +121,12 @@ func TestInstallWritesPlistAndBootstraps(t *testing.T) {
 	assert.Contains(t, string(body), "<string>"+xmlEscape(absCfg)+"</string>")
 	assert.Contains(t, string(body), "<key>KeepAlive</key>")
 	assert.Contains(t, string(body), "<string>"+xmlEscape(os.Getenv("PATH"))+"</string>")
-	assert.Contains(t, string(body), "<string>"+xmlEscape(filepath.Join(dataDir, "onett.log"))+"</string>")
-	assert.Contains(t, string(body), "a&amp;b", "data dir with & must be escaped in the plist")
-	assert.DirExists(t, dataDir, "launchd opens the log file, so the data dir must exist")
+	// The log is outside the data dir: launchd opens it itself and may not reach an external volume.
+	logPath := filepath.Join(os.Getenv("HOME"), "Library", "Logs", "onett", "onett.log")
+	assert.Contains(t, string(body), "<string>"+xmlEscape(logPath)+"</string>")
+	assert.NotContains(t, string(body), xmlEscape(filepath.Join(dataDir, "onett.log")))
+	assert.DirExists(t, filepath.Dir(logPath), "launchd opens the log file, so its directory must exist")
+	assert.DirExists(t, dataDir)
 
 	assert.Equal(t, []runCall{{name: "launchctl", args: []string{"bootstrap", "gui/501", plist}}}, *calls)
 	assert.Contains(t, out, "installed io.onett.serve")
@@ -279,7 +282,7 @@ func TestStatusStates(t *testing.T) {
 	code, out, _ = runCLI("service", "status", "--config", cfg)
 	require.Equal(t, 0, code)
 	assert.Contains(t, out, "installed, not running\n")
-	assert.Contains(t, out, "log: "+filepath.Join(dataDir, "onett.log")+"\n")
+	assert.Contains(t, out, "log: "+filepath.Join(os.Getenv("HOME"), "Library", "Logs", "onett", "onett.log")+"\n")
 }
 
 func TestServiceRefusesNonDarwin(t *testing.T) {
