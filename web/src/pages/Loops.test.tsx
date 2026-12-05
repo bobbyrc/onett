@@ -118,7 +118,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: false },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: 0 } },
     ]);
   });
 
@@ -163,7 +163,7 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: 'off', every: '10m' } }]);
   });
 
   it('shows a null project Enabled value as inherited', () => {
@@ -176,6 +176,29 @@ describe('Loops settings', () => {
     };
     renderPage();
     expect(screen.getAllByText('Enabled inherited · interval override')).toHaveLength(2);
+  });
+
+  it('clears an Enabled override supplied through a YAML merge without losing sibling settings', async () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: {
+          ...configDoc.document.projects,
+          home: { loops: { issue_intake: { '<<': { enabled: false, every: '30m', label: 'shared' }, enabled: true } } },
+        },
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')!, { target: { value: 'default' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{
+      op: 'set',
+      path: ['projects', 'home', 'loops', 'issue_intake'],
+      value: { every: '30m', label: 'shared' },
+    }]);
   });
 
   it('preserves YAML n factory and project overrides when only changing their intervals', async () => {
@@ -202,7 +225,7 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: 'n', every: '10m' } }]);
   });
 
   it('preserves environment-backed Enabled values when only changing factory or project schedules', async () => {
@@ -227,7 +250,7 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '10m' } }]);
   });
 
   it('returns keyboard focus to the project edit button on Cancel', () => {
@@ -417,7 +440,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].version).toBe('v1');
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: '10m', label: 'preserve-me' } }]);
   });
 
   it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
@@ -548,7 +571,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].version).toBe('v3');
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '12m' }]);
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: '12m' } }]);
   });
 
   it('refreshes runtime rows with config before unlocking a conflicted project editor', async () => {
@@ -811,7 +834,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'team/service', 'loops', 'issue_intake', 'every'], value: '20m' },
+      { op: 'set', path: ['projects', 'team/service', 'loops', 'issue_intake'], value: { every: '20m' } },
     ]);
   });
 
@@ -820,7 +843,7 @@ describe('Loops settings', () => {
     saveProjectEnabled('onett', 'off');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: false },
+      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake'], value: { enabled: false } },
     ]);
   });
 
@@ -829,7 +852,7 @@ describe('Loops settings', () => {
     saveProjectEnabled('home', 'on');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: true },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: true, every: '12m', label: 'preserve-me' } },
     ]);
   });
 
@@ -875,8 +898,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { label: 'preserve-me' } },
     ]);
   });
 
@@ -958,7 +980,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, label: 'preserve-me' } },
     ]);
   });
 
@@ -983,7 +1005,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false } },
     ]);
   });
 

@@ -55,17 +55,69 @@ describe('loopConfig', () => {
     };
     expect(loopEnabledChoice(projectLoopValue(projectReference, 'custom', 'issue_intake', 'enabled'))).toBe('reference');
     expect(loopChanges(projectReference, 'issue_intake', { enabled: null }, 'custom')).toEqual([
-      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '12m' } },
     ]);
     expect(loopEnabledChoice(undefined)).toBe('default');
   });
 
   it('writes only one project and reset preserves unrelated loop settings', () => {
     expect(loopChanges(document, 'issue_intake', { enabled: null, every: null }, 'custom')).toEqual([
-      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
-      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'every'] },
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { label: 'special' } },
     ]);
     expect(projectLoopValue(document, 'custom', 'issue_intake', 'label')).toBe('special');
+  });
+
+  it('resolves project loop values supplied by YAML merge keys', () => {
+    const merged: ConfigDocument = {
+      ...document,
+      document: {
+        projects: {
+          custom: {
+            loops: {
+              issue_intake: {
+                '<<': { enabled: false, every: '30m' },
+                enabled: true,
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(projectLoopValue(merged, 'custom', 'issue_intake', 'enabled')).toBe(true);
+    expect(projectLoopValue(merged, 'custom', 'issue_intake', 'every')).toBe('30m');
+    expect(loopChanges(merged, 'issue_intake', { enabled: null }, 'custom')).toEqual([
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '30m' } },
+    ]);
+
+    const inheritedByMerge: ConfigDocument = {
+      ...merged,
+      document: {
+        projects: {
+          custom: { loops: { issue_intake: { '<<': { enabled: false, every: '30m', label: 'shared' } } } },
+        },
+      },
+    };
+    expect(projectLoopValue(inheritedByMerge, 'custom', 'issue_intake', 'enabled')).toBe(false);
+    expect(loopChanges(inheritedByMerge, 'issue_intake', { enabled: null }, 'custom')).toEqual([
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '30m', label: 'shared' } },
+    ]);
+
+    const mergeSequence = {
+      ...inheritedByMerge,
+      document: {
+        projects: {
+          custom: {
+            loops: {
+              issue_intake: {
+                '<<': [{ enabled: false, every: '5m' }, { enabled: true, every: '15m' }],
+              },
+            },
+          },
+        },
+      },
+    };
+    expect(projectLoopValue(mergeSequence, 'custom', 'issue_intake', 'enabled')).toBe(false);
+    expect(projectLoopValue(mergeSequence, 'custom', 'issue_intake', 'every')).toBe('5m');
   });
 
   it('accepts Go duration forms and rejects prose and zero', () => {

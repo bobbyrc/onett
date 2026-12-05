@@ -64,6 +64,29 @@ export function loopChanges(
   project?: string,
 ): ConfigChange[] {
   const prefix = project ? ['projects', project, 'loops', loop] : ['loops', loop];
+  if (project) {
+    // DocumentTree expands aliases without retaining their source. Replace the loop mapping so
+    // edits to a project loop backed by an alias or merge key never target a non-mapping parent.
+    const original = getAt(document.document, prefix);
+    const updated = materializeMapping(isMapping(original) ? original : {});
+    let changed = false;
+    for (const [key, value] of Object.entries(values) as Array<[string, boolean | string | null]>) {
+      const current = projectLoopValue(document, project, loop, key);
+      if (value === null) {
+        if (current !== undefined && current !== null) {
+          delete updated[key];
+          changed = true;
+        }
+      } else if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
+        continue;
+      } else if (current !== value) {
+        updated[key] = value;
+        changed = true;
+      }
+    }
+    return changed ? [{ op: 'set', path: prefix, value: updated }] : [];
+  }
+
   const changes: ConfigChange[] = [];
   for (const [key, value] of Object.entries(values) as Array<[string, boolean | string | null]>) {
     const path = [...prefix, key];
@@ -80,5 +103,26 @@ export function loopChanges(
 }
 
 export function projectLoopValue(document: ConfigDocument, project: string, loop: string, key: string): unknown {
-  return getAt(document.document, ['projects', project, 'loops', loop, key]);
+  const value = getAt(document.document, ['projects', project, 'loops', loop]);
+  if (!isMapping(value)) return undefined;
+  if (Object.prototype.hasOwnProperty.call(value, key)) return value[key];
+  return materializeMapping(value)[key];
+}
+
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function materializeMapping(value: Record<string, unknown>): Record<string, unknown> {
+  const merged = value['<<'];
+  const sources = Array.isArray(merged) ? merged : [merged];
+  const result: Record<string, unknown> = {};
+  // YAML sequences of merge sources give earlier mappings precedence.
+  for (const source of sources.slice().reverse()) {
+    if (isMapping(source)) Object.assign(result, source);
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (key !== '<<') result[key] = item;
+  }
+  return result;
 }

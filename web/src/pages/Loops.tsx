@@ -259,8 +259,10 @@ export function Loops() {
     if (!base || conflict) return;
     if (project) setProjectErrors((previous) => ({ ...previous, [projectEditKey(project, loop)]: '' }));
     const changes = loopChanges(base, loop, values, project);
-    const changedInterval = changes.find((change) => change.op === 'set' && change.path.at(-1) === 'every');
-    if (changedInterval && !validLoopDuration(String(changedInterval.value))) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
+    const factorySettings = asRecord(asRecord(asRecord(base.document).loops)[loop]);
+    const savedEvery = project ? projectLoopValue(base, project, loop, 'every') : factorySettings.every;
+    const changedInterval = typeof values.every === 'string' && values.every !== savedEvery;
+    if (changedInterval && !validLoopDuration(values.every!)) { setError('Enter a duration greater than zero, such as 30s, 5m or 1h.'); return; }
     const baseLoops = asRecord(asRecord(base.document).loops);
     const factoryCommand = asRecord(baseLoops.self_update).command;
     if (!project && loop === 'self_update' && values.enabled === true && !(typeof factoryCommand === 'string' && factoryCommand.trim())) { setError('Configure a factory update command before turning Self-update on.'); return; }
