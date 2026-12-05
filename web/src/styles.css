@@ -2498,6 +2498,10 @@ a.board-window:hover .board-name {
   border-top: 1px solid var(--rule);
 }
 
+.config-nav-select-label {
+  display: none;
+}
+
 .config-nav-item {
   display: flex;
   align-items: center;
@@ -2635,6 +2639,93 @@ a.board-window:hover .board-name {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
+}
+
+.project-entry-head {
+  align-items: flex-start;
+}
+
+.project-entry-title {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.project-entry-summary {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.project-sections {
+  margin-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.project-subsection {
+  border-bottom: 1px solid var(--rule);
+}
+
+.project-subsection-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.project-subsection-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-subsection-toggle > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-subsection-toggle:hover {
+  color: var(--accent);
+}
+
+.project-subsection-content {
+  padding: 2px 2px 14px;
+}
+
+.project-subsection-content > .config-field:first-child,
+.project-subsection-content > .config-section:first-child {
+  margin-top: 0;
+}
+
+.config-textarea {
+  min-height: 96px;
+  resize: vertical;
+  font: inherit;
+}
+
+.project-loop-add {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.project-loop-add label {
+  flex: 1 1 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.project-loop-add select {
+  flex: 1 1 180px;
+  max-width: 320px;
 }
 
 .config-entry-name {
@@ -2805,40 +2896,46 @@ a.board-window:hover .board-name {
   color: var(--board);
 }
 
-/* Under 760px the section list becomes a row of chips that scrolls sideways. */
+/* Under 760px, use a compact group picker instead of wrapping the full navigation. */
 @media (max-width: 760px) {
   .config-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
+  .config-nav-select-label {
+    display: grid;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
   .config-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px;
-    border-top: 0;
-    padding-bottom: 4px;
-  }
-
-  .config-nav-item {
-    flex: none;
-    white-space: nowrap;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    padding: 6px 12px;
-  }
-
-  .config-nav-item.active {
-    border-color: var(--text);
-  }
-
-  .config-nav-item > span:first-child {
-    flex: none;
+    display: none;
   }
 
   .config-indent {
     padding-left: 12px;
+  }
+
+  .project-entry-head {
+    gap: 6px 12px;
+  }
+
+  .project-entry-focus {
+    scroll-margin-top: calc(var(--topbar-h) + 12px);
+  }
+
+  .project-entry-title {
+    flex-basis: 100%;
+  }
+
+  .project-entry .row-actions {
+    margin-left: auto;
+  }
+
+  .project-subsection-toggle {
+    align-items: flex-start;
   }
 }
 

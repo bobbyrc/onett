@@ -810,7 +810,15 @@ or in two. The active group's settings are on the right. A setting
 with a built-in default shows it as the input's placeholder ("default: 15m") while unset, and once
 it is set a "Reset to default" link removes the key again. A number, text or duration setting is an input; a
 checkbox is "On", with a "Default: on" note while unset when leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text with
-a note that onett reads that environment variable. A map is one card per entry, with Rename and
+a note that onett reads that environment variable. On phones, the group list becomes a **Settings
+group** select. In Projects, each project starts as a closed row with its repository, branch,
+deployer and check count. **Edit** opens Basics first; the other subsections can be opened
+independently. Validation problems open the subsection that contains them. The nine subsections are
+Basics, Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and
+routing for this project, Loop overrides, and Advanced. Loop overrides show only configured
+overrides; adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy
+field and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
+checkout and what Git settings, the origin remote and branch checkout may change. A map is one card per entry, with Rename and
 Remove (Remove asks first), and a form at the end to add one. The projects map is the exception:
 it has no add form. Its place holds a muted line that links to the Add project dialog on the
 Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,

@@ -190,6 +190,8 @@ const SCENES: Scene[] = [
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
   { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
   { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
@@ -275,7 +277,10 @@ for (const vp of VIEWPORTS) {
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).first().click();
-            if (scene.name === 'users_add') {
+            if (scene.name === 'config_project_advanced') {
+              await expect(page.getByText(/Leave blank to let onett keep its own copy/)).toBeVisible();
+              await expect(page.getByText(/detached HEAD/)).toBeVisible();
+            } else if (scene.name === 'users_add') {
               await page.locator('form.users-add').waitFor();
               const role = page.locator('form.users-add select');
               await expect(role).toHaveValue('operator');
@@ -293,6 +298,11 @@ for (const vp of VIEWPORTS) {
               await expect(page.getByText('At least 12 characters.')).toBeVisible();
             }
             else await page.getByRole('dialog').waitFor();
+          }
+          if (scene.name === 'config_project_entry' || scene.route === '/config') {
+            await expect(page.locator('.project-entry')).toHaveCount(2);
+            await expect(page.getByText('bobbyrc/onett · main · Run a command · 1 check')).toBeVisible();
+            if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();

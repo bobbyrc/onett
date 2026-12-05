@@ -119,6 +119,7 @@ test('Config → Agents & routing: add a fake harness and an agent that uses it'
 
 test('Config → project policy: change it and see it reload live', async () => {
   await page.goto(`${daemon.url}/config?section=projects`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
   await page.getByRole('textbox', { name: 'Policy' }).fill('default');
   await saveVisualEditor();
   await page.screenshot({ path: `${SCREENSHOTS}/policy-saved.png` });
