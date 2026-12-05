@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import { checkAuthState, setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
@@ -28,6 +28,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
   const [uncertainCreate, setUncertainCreate] = useState(false);
+  const [checkingCreate, setCheckingCreate] = useState(false);
+  const checkID = useRef(0);
   const creating = mode === 'setup';
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
   // `onett open` puts the setup code after # in the address. It is read once, then removed
@@ -48,27 +50,32 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const needsLink = creating && !code;
 
   useEffect(() => {
-    if (!busy) return;
+    if (!busy && !checkingCreate) return;
     const timer = setTimeout(() => setSlow(true), 5_000);
     return () => clearTimeout(timer);
-  }, [busy]);
+  }, [busy, checkingCreate]);
 
   const checkCreate = async () => {
+    if (checkingCreate && !slow) return;
+    const id = ++checkID.current;
     setSlow(false);
-    setBusy(true);
+    setCheckingCreate(true);
     try {
       const current = await checkAuthState();
+      if (id !== checkID.current) return;
       setUncertainCreate(false);
-      setBusy(false);
+      setError(null);
+      setCheckingCreate(false);
       if (current.status === 'signed-out') {
         setMode('signin');
         setPassword('');
         setConfirm('');
       }
     } catch {
-      setSlow(false);
-      setBusy(false);
+      if (id !== checkID.current) return;
       setError('Couldn’t check the connection. Try again.');
+    } finally {
+      if (id === checkID.current) setCheckingCreate(false);
     }
   };
 
@@ -89,7 +96,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
     } catch (err) {
       setBusy(false);
       setSlow(false);
-      if (creating && !(err instanceof ApiError)) {
+      if (creating && (!(err instanceof ApiError) || err.status >= 500)) {
         setUncertainCreate(true);
         setError('Couldn’t confirm that the account was created.');
       } else if (!creating && !(err instanceof ApiError)) {
@@ -114,7 +121,9 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   return (
     <div className="connect">
-      <form className="card connect-card auth-card" onSubmit={(event) => void submit(event)} aria-busy={busy}>
+      <div className="card connect-card auth-card">
+        {slow && busy ? <p className="muted" role="status" aria-live="polite">Still waiting for onett. Check your connection.</p> : null}
+        <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
         <span className="auth-wordmark">
           <BrandMark />
           onett
@@ -136,8 +145,6 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             ) : null}
             {!creating && expired ? <p className="muted">Your session ended. Sign in again.</p> : null}
             {notice ? <p className="muted">{notice}</p> : null}
-            {slow ? <p className="muted" role="status">Still waiting for onett. Check your connection.</p> : null}
-
             <Field
               label="Username"
               hint={creating ? 'Lowercase letters, digits, dots, dashes and underscores.' : undefined}
@@ -180,8 +187,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                 {error}
               </p>
             ) : null}
-            {uncertainCreate ? (
-              <Button type="button" variant="secondary" disabled={busy} onClick={() => void checkCreate()}>
+            {uncertainCreate || (checkingCreate && slow) ? (
+              <Button type="button" variant="secondary" disabled={checkingCreate && !slow} onClick={() => void checkCreate()}>
                 Check connection
               </Button>
             ) : null}
@@ -190,7 +197,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             </Button>
           </>
         )}
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

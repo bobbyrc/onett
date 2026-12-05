@@ -119,6 +119,44 @@ describe('SignIn setup code', () => {
     expect(auth.setUp).toHaveBeenCalledTimes(1);
   });
 
+  it('treats a server error after create as uncertain and clears the alert after checking', async () => {
+    window.location.hash = '#setup=0a1b2c';
+    auth.setUp.mockRejectedValue(new (await import('../api')).ApiError(502, 'Bad Gateway'));
+    auth.checkAuthState.mockResolvedValue({ status: 'setup' });
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('button', { name: 'Check connection' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeEnabled();
+    expect(auth.setUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a stalled auth check be retried without unlocking create', async () => {
+    window.location.hash = '#setup=0a1b2c';
+    vi.useFakeTimers();
+    auth.setUp.mockRejectedValue(new TypeError('connection lost'));
+    auth.checkAuthState.mockReturnValue(new Promise(() => {}));
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+    expect(auth.setUp).toHaveBeenCalledTimes(1);
+  });
+
   it('switches to sign-in when auth check finds an existing account without a session', async () => {
     window.location.hash = '#setup=0a1b2c';
     auth.setUp.mockRejectedValue(new TypeError('connection lost'));

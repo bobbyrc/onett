@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import * as api from './api';
 import { can, type Action } from './lib/roles';
-import type { User } from './types';
+import type { AuthStateResponse, User } from './types';
 
 /** Dispatched on window by api.ts when a normal call comes back 401: the session has ended. */
 export const UNAUTHORIZED_EVENT = 'onett:unauthorized';
@@ -107,12 +107,22 @@ export async function loadAuthState(automatic = false): Promise<void> {
 
 /** Reads the current session after a submission whose response may have been lost. */
 export async function checkAuthState(): Promise<AuthState> {
-  ++readID;
+  const id = ++readID;
   if (retryTimer !== null) clearTimeout(retryTimer);
   if (slowTimer !== null) clearTimeout(slowTimer);
   retryTimer = null;
   slowTimer = null;
-  const res = await api.getAuthState();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let res: AuthStateResponse;
+  try {
+    res = await Promise.race([
+      api.getAuthState(),
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Auth check timed out')), SLOW_MS); }),
+    ]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
+  if (id !== readID) return state;
   dispatch({ type: 'loaded', setupRequired: res.setup_required, user: res.user });
   return state;
 }

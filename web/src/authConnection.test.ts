@@ -65,4 +65,19 @@ describe('auth connection recovery', () => {
     expect(api.getAuthState).toHaveBeenCalledTimes(2);
     expect(auth.getAuthState()).toEqual({ status: 'setup' });
   });
+
+  it('gives an auth state check a deadline and allows a newer check to succeed', async () => {
+    api.getAuthState.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({
+      setup_required: true,
+      user: null,
+    });
+    const auth = await import('./auth');
+
+    const stalled = auth.checkAuthState();
+    const timedOut = expect(stalled).rejects.toThrow('Auth check timed out');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await timedOut;
+    await expect(auth.checkAuthState()).resolves.toEqual({ status: 'setup' });
+    expect(auth.getAuthState()).toEqual({ status: 'setup' });
+  });
 });
