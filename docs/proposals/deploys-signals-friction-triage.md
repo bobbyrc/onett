@@ -13,7 +13,9 @@ signal or a frequently reported problem can warrant investigation without waitin
 ## Walkthrough and evidence
 
 The audit uses the built UI from `8360aba` with the repository's mocked screenshot backend.
-All cited files are in `shots/before/`. Every screenshot uses synthetic data. Files starting
+The PR's before gallery includes every filename cited below and the four desktop and phone
+theme variants of each standard list. The selection in `shots/before/` fits the publisher's
+48-image limit. Every screenshot uses synthetic data. Files starting
 with `fixture_` use extra cases added in the disposable capture workspace. The displayed
 account name and example destinations were substituted in the fixtures before capture. The audit checked
 the routes in `web/src/App.tsx`, the pages and query code, and the behaviour documented in
@@ -48,6 +50,17 @@ remain unverified.
    `fixture_signals_empty-desktop-light.png`, `fixture_signals_unreachable-phone-light.png`,
    `fixture_friction_pending-desktop-light.png`, `fixture_friction_empty-desktop-light.png`,
    `fixture_friction_unreachable-phone-light.png` and `fixture_friction_denied-phone-light.png`.
+
+To reproduce the extra scenes, extend `web/e2e/page-shots.spec.ts` in a disposable
+checkout and run `npm run shots` against its mocked backend. For the named page's list
+request, leave pending requests unanswered, return an empty array for empty results, abort
+with a connection refusal for unreachable, or return HTTP 403 with `{"error":"forbidden"}`
+for denied. Leave the other responses on the standard fixtures. For the capped Deploys
+scene, return 200 copies of the standard successful release with unique IDs and descending
+start times. For the rollback and unlinked signal scenes, scroll the standard fixture to
+“Previous release restored.” and the slow-query signal respectively. For Friction All,
+use `?issue=all` with the standard fixture. For the no-match scene use `?issue=closed`
+and exclude closed reports from the returned batch so the batch still has two reports.
 
 ## Ranked improvements
 
@@ -114,8 +127,14 @@ and occurrence count prominent.
 
 **Behaviour and exact copy.** Label the picker “Issue status”. Show “Open or unconfirmed”,
 “All reports” and “Closed”, keeping the current URL values and membership. Under the default
-picker show “Includes open issues and reports without a confirmed issue status.” For a safe
-link show “View issue #N” when the issue number is recorded and “View issue” otherwise. Show
+picker show “Includes open issues and reports without a confirmed issue status.” For a safe,
+parseable HTTP(S) destination, show “View issue #N” only when the linked URL is on
+`github.com` and its path matches `/<owner>/<repo>/issues/<positive decimal number>` with
+an optional trailing slash. Read the number from that path and keep the same validated URL
+as the link target, including any query or fragment. Use “View issue” for other safe,
+parseable destinations, including other tracker hosts and unrecognised paths. The stored
+`issue` number is a reporter hint. The filing loop records the destination URL and issue state,
+so the hint can disagree with the linked issue. Show
 “Open”, “Closed” or “Issue status unknown” with the link. For a missing or unsafe URL show
 “No issue link recorded”. Give repeated links accessible names that start with their visible
 label and end with the report title. Leave the state filter based on the recorded state. When reports
@@ -124,7 +143,7 @@ and “Show all reports”. This changes only the issue filter. An empty batch u
 The external issue tracker controls access to its own records.
 
 **Likely files and dependencies.** `web/src/pages/Friction.tsx`, page tests and `docs/ui.md`.
-Use the existing issue state, number and URL. Depends on item 1 for the successful-empty copy.
+Use the existing issue state and destination URL. Depends on item 1 for the successful-empty copy.
 
 ### 4. Say when Deploys shows only recent history
 
@@ -154,11 +173,13 @@ for the proposal. Real-world prevalence and actual permissions remain open.
 
 ## Audit verification
 
-The targeted `npm run shots` suite passed 92 scenarios across 23 scenes, each at desktop
-and phone width in both themes. Each capture checked document width against its viewport.
+The review revision reran the targeted `npm run shots` suite and passed 92 scenarios across
+23 scenes, each at desktop and phone width in both themes. Each capture checked document width
+against its viewport. The selected gallery has 31 PNGs and covers all 25 distinct citations.
 The rollback scene opened the log with Enter and returned focus on Escape. The Friction
 no-match fixture confirmed two reports under All and an empty Closed view for the same batch.
-Go vet, web lint, typecheck, all 1,258 web unit tests and the production web build passed.
+Go vet and the production web build passed on the review revision. The initial audit also
+passed web lint, typecheck and all 1,258 web unit tests.
 The repository change is documentation only. After captures and the updated behaviour tests
 are implementation acceptance checks.
 
@@ -174,8 +195,12 @@ are implementation acceptance checks.
   source URL. Assert text level, count, link names and targets, and presence or absence of the
   metadata. Compare before and after Signals captures and check the phone shows both
   destinations with the signal before timestamps.
-- **Friction.** Test open, closed, unknown, unlinked and unsafe-link rows. Assert the labels,
-  membership, URL values after reload, and that “Show all reports” preserves the project.
+- **Friction.** Test open, closed, unknown, unlinked and unsafe-link rows. A GitHub URL ending
+  in `/issues/301` shows “View issue #301” with a missing hint or a conflicting hint of 288.
+  A supported URL with a trailing slash, query or fragment keeps that destination and uses
+  its path number. A safe custom tracker URL or a GitHub pull request URL shows “View issue”
+  even with a number hint. A malformed or unsafe URL shows “No issue link recorded”.
+  Assert filter membership, URL values after reload, and that “Show all reports” preserves the project.
   Check both successful empty conditions. Pair the default, All and no-match before shots
   with equivalent after shots, including the filter reset at phone width.
 - **Deploys.** Test 199 and 200 records, switching to a smaller project batch, a recoverable
