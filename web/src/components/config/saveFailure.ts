@@ -15,7 +15,7 @@ export type SaveFailure =
 export function classifySaveFailure(err: unknown): SaveFailure {
   if (err instanceof ConfigApiError && err.status === 409) return { kind: 'conflict' };
   if (err instanceof ConfigApiError && err.status === 422) return { kind: 'problems', problems: err.problems };
-  if (err instanceof ApiError && err.status === 500 && /^(the config was saved, but|the config was applied, but)/i.test(err.message)) {
+  if (err instanceof ApiError && err.status === 500 && /^the config was applied, but/i.test(err.message)) {
     return { kind: 'written-not-reloaded', message: err.message };
   }
   return { kind: 'error', error: err };

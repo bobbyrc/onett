@@ -3,10 +3,9 @@ import { ApiError, ConfigApiError } from '../../api';
 import { classifySaveFailure } from './saveFailure';
 
 describe('classifySaveFailure', () => {
-  it('treats a reload failure as written but not reloaded', () => {
-    const message = 'the config was saved, but the daemon could not reload it: listen tcp: address in use';
-    const err = new ConfigApiError(500, message, []);
-    expect(classifySaveFailure(err)).toEqual({ kind: 'written-not-reloaded', message });
+  it('does not claim a config was saved when reload rollback may have restored the old file', () => {
+    const err = new ConfigApiError(500, 'the config was saved, but the daemon could not reload it: listen tcp: address in use', []);
+    expect(classifySaveFailure(err)).toEqual({ kind: 'error', error: err });
   });
 
   it('keeps a generic server error as a refused write', () => {

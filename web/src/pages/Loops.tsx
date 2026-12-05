@@ -115,8 +115,17 @@ export function Loops() {
   };
 
   const loadLatest = async () => {
-    const latest = await doc.refetch();
-    if (!latest.data) return;
+    let latest;
+    try {
+      latest = await doc.refetch();
+    } catch {
+      setError('Couldn’t load latest settings. Your draft is still here. Try again.');
+      return;
+    }
+    if (latest.isError || !latest.data) {
+      setError('Couldn’t load latest settings. Your draft is still here. Try again.');
+      return;
+    }
     setDraftDocument(latest.data);
     setConflict(false);
     setError('');

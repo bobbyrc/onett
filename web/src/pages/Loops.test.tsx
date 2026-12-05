@@ -91,10 +91,25 @@ describe('Loops settings', () => {
     mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
     renderPage();
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
-    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
     await waitFor(() => expect(mocks.documentRefetch).toHaveBeenCalled());
     expect(screen.queryByText('Settings changed while you were editing.')).toBeNull();
+  });
+
+  it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockResolvedValue({ isError: true, data: configDoc });
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    expect((await screen.findAllByText(/Couldn’t load latest settings/)).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('Run every')[0]).toHaveValue('20m');
+    expect(screen.getAllByRole('button', { name: 'Load latest settings' }).length).toBeGreaterThan(0);
   });
 
   it('clears only the factory interval when the enabled override is Off', async () => {
