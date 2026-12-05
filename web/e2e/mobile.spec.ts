@@ -638,6 +638,9 @@ for (const vp of VIEWPORTS) {
         });
       });
       await page.goto(`/chat/${CONV_ID}`);
+      const announcer = page.locator('main.main [role="status"].sr-only');
+      await expect(announcer).toBeAttached();
+      await announcer.evaluate((el) => el.setAttribute('data-announcer-probe', 'same-node'));
       const draft = page.getByLabel('Message the orchestrator');
       await expect(draft).toBeVisible();
       await draft.fill('keep this draft');
@@ -646,6 +649,7 @@ for (const vp of VIEWPORTS) {
       const warning = page.locator('.connection-warning');
       await expect(warning).toContainText('Reconnecting…');
       await expect(warning).toContainText('Updates may be out of date.');
+      await expect(announcer).toHaveText('Connection interrupted. Updates may be out of date.');
       await expect(page.getByText("You're offline. Your draft is still here.")).toBeVisible();
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
@@ -653,6 +657,8 @@ for (const vp of VIEWPORTS) {
 
       await page.context().setOffline(false);
       await expect(warning).toHaveCount(0);
+      await expect(announcer).toHaveText('Connection restored.');
+      await expect(announcer).toHaveAttribute('data-announcer-probe', 'same-node');
       await expect(draft).toHaveValue('keep this draft');
       await expect(page).toHaveURL(`/chat/${CONV_ID}`);
       await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
@@ -682,6 +688,8 @@ for (const vp of VIEWPORTS) {
       });
       await page.goto(`/chat/${CONV_ID}`);
       await expect.poll(() => sockets.length).toBe(1);
+      const announcer = page.locator('main.main [role="status"].sr-only');
+      await announcer.evaluate((el) => el.setAttribute('data-announcer-probe', 'same-node'));
       sockets[0]!.drop();
       const warning = page.locator('.connection-warning');
       await expect(warning).toContainText('Updates may be out of date.');
@@ -695,6 +703,8 @@ for (const vp of VIEWPORTS) {
       await expect(warning).toBeVisible();
       await held[1]!.release();
       await expect(warning).toHaveCount(0);
+      await expect(announcer).toHaveText('Connection restored.');
+      await expect(announcer).toHaveAttribute('data-announcer-probe', 'same-node');
     });
 
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {

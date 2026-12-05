@@ -151,20 +151,21 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
     const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
-    const cacheListeners = new Set<() => void>();
+    const cacheListeners = new Set<(event: unknown) => void>();
     const queryCache = {
       getAll: () => [activeQuery],
-      subscribe: (listener: () => void) => { cacheListeners.add(listener); return () => cacheListeners.delete(listener); },
+      subscribe: (listener: (event: never) => void) => { cacheListeners.add(listener as (event: unknown) => void); return () => cacheListeners.delete(listener as (event: unknown) => void); },
     };
     const invalidateQueries = vi.fn().mockImplementation(() => {
       activeQuery.state.isInvalidated = true;
       return Promise.resolve();
     });
-    const client = { invalidateQueries, getQueryCache: () => queryCache } as unknown as QueryClient;
+    const cancelQueries = vi.fn();
+    const client = { invalidateQueries, cancelQueries, getQueryCache: () => queryCache } as unknown as QueryClient;
     const stream = new EventStream();
     started = stream;
     stream.start(client);
-    return { stream, client, invalidateQueries, activeQuery, cacheListeners };
+    return { stream, client, invalidateQueries, cancelQueries, activeQuery, cacheListeners };
   }
 
   // Waits out a failed connect: getStats fails here (no server), then the backoff timer runs.
@@ -225,12 +226,30 @@ describe('EventStream over WebSocket', () => {
     socket().open();
     expect(stream.getStatus()).toBe('live');
     expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
     activeQuery.state.isInvalidated = false;
     activeQuery.state.dataUpdatedAt = 2;
-    for (const listener of cacheListeners) listener();
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
     finishRefresh();
     await Promise.resolve();
     expect(stream.isStale()).toBe(false);
+  });
+
+  it('cancels only refresh fetches started for the superseded reconnect', async () => {
+    const { stream, cancelQueries, activeQuery, cacheListeners } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    socket().drop();
+    expect(cancelQueries).toHaveBeenCalledTimes(1);
+    const { predicate } = cancelQueries.mock.calls[0]![0] as { predicate: (query: { queryHash: string }) => boolean };
+    expect(predicate(activeQuery)).toBe(true);
+    expect(predicate({ queryHash: 'unrelated-first-load' })).toBe(false);
+    expect(stream.isStale()).toBe(true);
   });
 
   it('keeps stale status when the reconnect refresh fails', async () => {
@@ -246,11 +265,16 @@ describe('EventStream over WebSocket', () => {
     activeQuery.state.isInvalidated = true;
     activeQuery.state.status = 'error';
     expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
     activeQuery.state.status = 'success';
     activeQuery.state.isInvalidated = false;
     activeQuery.state.dataUpdatedAt = 2;
-    // A later successful active-view refetch clears the warning even though the reconnect batch failed.
-    for (const listener of cacheListeners) listener();
+    // A manual cache write cannot stand in for the reconnect GET while it is still pending.
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: true } });
+    expect(stream.isStale()).toBe(true);
+    // A later successful active-view fetch clears the warning even though the reconnect batch failed.
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
     expect(stream.isStale()).toBe(false);
   });
 

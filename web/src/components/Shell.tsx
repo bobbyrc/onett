@@ -62,14 +62,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const liveStatus = useLiveStatus();
   const stale = useStaleStatus();
   const connected = liveStatus === 'live' && !stale;
-  const previousConnected = useRef(connected);
-  const [connectionAnnouncement, setConnectionAnnouncement] = useState(
-    connected ? '' : 'Connection interrupted. Updates may be out of date.',
-  );
+  const previousConnected = useRef<boolean | null>(null);
+  const [connectionAnnouncement, setConnectionAnnouncement] = useState('');
   const close = () => setMenuOpen(false);
 
   useEffect(() => {
-    if (previousConnected.current !== connected) {
+    if (previousConnected.current === null) {
+      if (!connected) setConnectionAnnouncement('Connection interrupted. Updates may be out of date.');
+      previousConnected.current = connected;
+    } else if (previousConnected.current !== connected) {
       setConnectionAnnouncement(connected ? 'Connection restored.' : 'Connection interrupted. Updates may be out of date.');
       previousConnected.current = connected;
     }

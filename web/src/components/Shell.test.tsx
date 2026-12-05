@@ -34,19 +34,23 @@ describe('Shell connection announcements', () => {
   it('announces the initial outage and each loss and recovery transition once', () => {
     const { rerender } = view();
     const status = screen.getByRole('status');
+    const region = status;
     expect(status).toHaveTextContent('Connection interrupted. Updates may be out of date.');
 
     connection.status = 'live';
     rerender(<MemoryRouter><Shell><p>Current view</p></Shell></MemoryRouter>);
+    expect(screen.getByRole('status')).toBe(region);
     expect(status).toHaveTextContent('Connection restored.');
     rerender(<MemoryRouter><Shell><p>Current view</p></Shell></MemoryRouter>);
     expect(status).toHaveTextContent('Connection restored.');
 
     connection.status = 'reconnecting';
     rerender(<MemoryRouter><Shell><p>Current view</p></Shell></MemoryRouter>);
+    expect(screen.getByRole('status')).toBe(region);
     expect(status).toHaveTextContent('Connection interrupted. Updates may be out of date.');
     connection.status = 'live';
     rerender(<MemoryRouter><Shell><p>Current view</p></Shell></MemoryRouter>);
+    expect(screen.getByRole('status')).toBe(region);
     expect(status).toHaveTextContent('Connection restored.');
   });
 });

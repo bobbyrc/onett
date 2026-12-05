@@ -56,7 +56,9 @@ export class EventStream {
   private status: LiveStatus = 'reconnecting';
   private stale = false;
   private refreshGeneration = 0;
-  private refreshQueryTimes: Map<string, number> | null = null;
+  private refreshQueries: Set<string> | null = null;
+  private refreshFetches = new Set<string>();
+  private refreshSucceeded = new Set<string>();
   private unsubscribeQueryCache: (() => void) | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<() => void>();
@@ -71,7 +73,15 @@ export class EventStream {
     if (this.running) return;
     this.queryClient = queryClient;
     this.unsubscribeQueryCache?.();
-    this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe(() => this.finishRefreshIfReady());
+    this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'fetch' && this.refreshQueries && event.query.state.isInvalidated) {
+        this.refreshFetches.add(event.query.queryHash);
+        this.refreshSucceeded.delete(event.query.queryHash);
+      } else if (event.type === 'updated' && event.action.type === 'success' && !event.action.manual) {
+        if (this.refreshFetches.delete(event.query.queryHash)) this.refreshSucceeded.add(event.query.queryHash);
+      }
+      this.finishRefreshIfReady();
+    });
     this.running = true;
     window.addEventListener('online', this.retryNow);
     document.addEventListener('visibilitychange', this.retryNow);
@@ -82,7 +92,9 @@ export class EventStream {
     this.running = false;
     this.unsubscribeQueryCache?.();
     this.unsubscribeQueryCache = null;
-    this.refreshQueryTimes = null;
+    this.refreshQueries = null;
+    this.refreshFetches.clear();
+    this.refreshSucceeded.clear();
     window.removeEventListener('online', this.retryNow);
     document.removeEventListener('visibilitychange', this.retryNow);
     if (this.timer !== null) {
@@ -168,23 +180,25 @@ export class EventStream {
   }
 
   private finishRefreshIfReady(): void {
-    if (!this.refreshQueryTimes || !this.queryClient) return;
+    if (!this.refreshQueries || !this.queryClient) return;
     const queries = this.queryClient.getQueryCache().getAll();
     const active = queries.filter((query) => query.isActive());
     for (const query of active) {
-      if (!this.refreshQueryTimes.has(query.queryHash)) {
-        this.refreshQueryTimes.set(query.queryHash, query.state.dataUpdatedAt);
+      this.refreshQueries.add(query.queryHash);
+    }
+    for (const hash of this.refreshQueries) {
+      if (!active.some((query) => query.queryHash === hash)) {
+        this.refreshQueries.delete(hash);
+        this.refreshSucceeded.delete(hash);
+        this.refreshFetches.delete(hash);
       }
     }
-    for (const hash of this.refreshQueryTimes.keys()) {
-      if (!active.some((query) => query.queryHash === hash)) this.refreshQueryTimes.delete(hash);
-    }
-    const ready = active.length > 0 && active.every((query) => {
-      const before = this.refreshQueryTimes?.get(query.queryHash) ?? query.state.dataUpdatedAt;
-      return query.state.status === 'success' && !query.state.isInvalidated && query.state.dataUpdatedAt > before;
-    });
+    const ready = active.length > 0 && active.every((query) => this.refreshSucceeded.has(query.queryHash)
+      && query.state.status === 'success' && !query.state.isInvalidated);
     if (!ready) return;
-    this.refreshQueryTimes = null;
+    this.refreshQueries = null;
+    this.refreshFetches.clear();
+    this.refreshSucceeded.clear();
     this.setStale(false);
   }
 
@@ -257,10 +271,12 @@ export class EventStream {
       if (reconnected) {
         const generation = this.refreshGeneration;
         const client = this.queryClient;
-        this.refreshQueryTimes = new Map(client?.getQueryCache().getAll()
-          .filter((query) => query.isActive())
-          .map((query) => [query.queryHash, query.state.dataUpdatedAt]) ?? []);
-        void client?.invalidateQueries(undefined, { throwOnError: true }).then(() => {
+        this.refreshQueries = new Set(client?.getQueryCache().getAll()
+          .filter((query) => query.isActive()).map((query) => query.queryHash) ?? []);
+        this.refreshFetches.clear();
+        this.refreshSucceeded.clear();
+        const refresh = client?.invalidateQueries(undefined, { throwOnError: true });
+        void refresh?.then(() => {
           if (this.open && generation === this.refreshGeneration) this.finishRefreshIfReady();
         }).catch(() => {
           // Keep the warning until the active view's queries succeed.
@@ -277,11 +293,14 @@ export class EventStream {
       for (const entry of this.watches.values()) entry.acked = false;
       if (this.everConnected) {
         this.refreshGeneration += 1;
-        this.refreshQueryTimes = null;
+        const superseded = new Set(this.refreshFetches);
+        this.refreshQueries = null;
+        this.refreshFetches.clear();
+        this.refreshSucceeded.clear();
         this.setStale(true);
         // A request from this connection must not update the cache and satisfy a later
-        // connection's refresh. QueryClient cancellation also ignores late results.
-        void this.queryClient?.cancelQueries?.();
+        // connection's refresh. Leave unrelated first loads alone.
+        if (superseded.size > 0) void this.queryClient?.cancelQueries?.({ predicate: (query) => superseded.has(query.queryHash) });
       }
       this.refreshStatus();
       if (this.running) void this.recover();
