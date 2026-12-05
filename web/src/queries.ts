@@ -3,9 +3,10 @@ import { useMemo } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as api from './api';
 import { ApiError } from './api';
-import type { ConfigChange, ConversationSettings, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
+import type { ConfigChange, ConversationSettings, Deployment, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
 import { keys } from './keys';
 import { normaliseProject } from './lib/projects';
+import { getAuthSessionGeneration } from './auth';
 
 export const LIST_REFRESH_MS = 30_000;
 /** The most deployments one list asks for; a full list may be missing older ones. */
@@ -148,12 +149,83 @@ export function useApprovals(status: 'pending' | 'all') {
   });
 }
 
-export function useDeployments(project: string) {
+export function useDeployments(project: string, account = '') {
   return useQuery({
-    queryKey: keys.deploymentList({ project }),
+    queryKey: keys.deploymentList({ project, ...(account ? { account } : {}) }),
     queryFn: () => api.listDeployments({ project, limit: DEPLOYMENT_LIMIT }),
     refetchInterval: LIST_REFRESH_MS,
   });
+}
+
+/** Rows or an access-related marker cached for a project filter on the Deploys page. */
+export type DeploymentsPageResult = { kind: 'rows'; rows: Deployment[] } | { kind: 'denied' } | { kind: 'superseded' };
+type DeploymentsDenial = { epoch: number; denied: boolean };
+
+export function useDeploymentsPage(project: string, account = '') {
+  const qc = useQueryClient();
+  const session = getAuthSessionGeneration();
+  const denialKey = ['deployments', 'denial', account, session] as const;
+  // The app clears the query client when the session ends. Keep this account-level marker for
+  // that whole session so query garbage collection cannot make a prior 403 disappear.
+  qc.setQueryDefaults(['deployments', 'denial'], { gcTime: Infinity });
+  // Observe the account marker separately from each filter's discarded result. A filter may
+  // remain marked denied after another filter has already restored access for this session.
+  const denial = useQuery<DeploymentsDenial>({
+    queryKey: denialKey,
+    queryFn: async () => ({ epoch: 0, denied: false }),
+    enabled: false,
+    initialData: { epoch: 0, denied: false },
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  const listKey = keys.deploymentPageList({ project, ...(account ? { account } : {}), session });
+  const deployments = useQuery<DeploymentsPageResult>({
+    queryKey: listKey,
+    queryFn: async () => {
+      const denial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
+      try {
+        const rows = await api.listDeployments({ project, limit: DEPLOYMENT_LIMIT });
+        // A request that began before a denial cannot restore data after it, even if it finishes
+        // later. The endpoint authorizes before applying its project filter, so denial is scoped
+        // to the account and clears every filter's cached result.
+        const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? { epoch: 0, denied: false };
+        if (currentDenial.epoch !== denial.epoch) {
+          // This result was started before access changed. Keep it discarded, but make
+          // the filter visibly recoverable once another current-generation request succeeds.
+          return { kind: 'superseded' };
+        }
+        if (currentDenial.denied) qc.setQueryData<DeploymentsDenial>(denialKey, { ...currentDenial, denied: false });
+        return { kind: 'rows', rows };
+      } catch (error) {
+        // A denial applies to every project filter for this account. Keep it authoritative
+        // across filter changes and offline polling until a request succeeds.
+        const currentDenial = qc.getQueryData<DeploymentsDenial>(denialKey) ?? denial;
+        if (error instanceof ApiError && error.status === 403) {
+          // Every 403 supersedes requests already in flight, even when access was denied
+          // earlier. A late success may only restore rows after the most recent denial.
+          qc.setQueryData<DeploymentsDenial>(denialKey, { epoch: currentDenial.epoch + 1, denied: true });
+          qc.setQueriesData<DeploymentsPageResult>({
+            queryKey: ['deployments', 'page'],
+            predicate: (query) => {
+              const filters = query.queryKey[2] as { account?: string; project?: string; session?: number } | undefined;
+              return (filters?.account ?? '') === account && filters?.session === session;
+            },
+          }, { kind: 'denied' });
+          return { kind: 'denied' };
+        }
+        // Keep this filter's recoverable failure in React Query. The account-level denial
+        // remains the visible state until a current request succeeds, after which this error
+        // can be shown with its retry action instead of leaving a blank denied marker.
+        throw error;
+      }
+    },
+    initialData: () => {
+      const denial = qc.getQueryData<DeploymentsDenial>(denialKey);
+      return denial?.denied ? { kind: 'denied' } : undefined;
+    },
+    refetchInterval: LIST_REFRESH_MS,
+  });
+  return { ...deployments, sessionDenied: denial.data.denied };
 }
 
 export function useSignals(project: string) {
