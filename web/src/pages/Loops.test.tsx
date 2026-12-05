@@ -301,6 +301,33 @@ describe('Loops settings', () => {
     expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled();
   });
 
+  it('keeps inline controls locked until both latest config and runtime rows load', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } } };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => ({ isError: false, data: latest }));
+    renderPage();
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);
+    expect(await screen.findByText('Settings changed while you were editing.')).toBeTruthy();
+
+    mocks.loopRefetchError = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    expect(await screen.findByText(/Couldn’t refresh the loop status/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load latest settings' })).toBeEnabled();
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeDisabled();
+
+    mocks.loopRefetchError = false;
+    mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Load latest settings' })).toBeNull());
+    const refreshedCheckbox = screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0];
+    expect(refreshedCheckbox).toBeEnabled();
+    expect(refreshedCheckbox).not.toBeChecked();
+    fireEvent.click(refreshedCheckbox);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true }]);
+  });
+
   it('keeps reload-hook failure visible when loop data refresh succeeds', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));

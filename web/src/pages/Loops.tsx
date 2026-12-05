@@ -159,15 +159,22 @@ export function Loops() {
   const loadLatest = async () => {
     setLoadingLatest(true);
     let latest;
+    let latestLoops;
     try {
-      latest = await doc.refetch();
+      if (!projectEdit && !factoryOpen) {
+        [latest, latestLoops] = await Promise.all([doc.refetch(), loops.refetch()]);
+      } else {
+        latest = await doc.refetch();
+      }
     } catch {
       setError('Couldn’t load latest settings. Your draft is still here. Try again.');
       setLoadingLatest(false);
       return;
     }
-    if (latest.isError || !latest.data) {
-      setError('Couldn’t load latest settings. Your draft is still here. Try again.');
+    if (latest.isError || !latest.data || (latestLoops && latestLoops.isError)) {
+      setError(latestLoops?.isError
+        ? 'Couldn’t refresh the loop status. Your controls are still locked. Try loading latest settings again.'
+        : 'Couldn’t load latest settings. Your draft is still here. Try again.');
       setLoadingLatest(false);
       return;
     }
