@@ -14,7 +14,7 @@ import { classifySaveFailure } from './config/saveFailure';
 
 const NO_CHOICES: HarnessChoices = { models: [], efforts: [], permission_modes: [] };
 type HarnessSettings = Pick<AgentForm, 'model' | 'effort' | 'permissionMode'>;
-type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; settingsByType: Record<string, HarnessSettings> };
+type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; settingsByType: Record<string, HarnessSettings>; optionsByType: Record<string, { fullAccess: boolean; appServer: boolean }> };
 
 /**
  * A setting in the harness's words: a dropdown of the harness's choices, or a text field when the
@@ -119,7 +119,15 @@ export function AgentEditor({
   const selectHarness = (value: string) => {
     if (value === 'action:new-harness') {
       const effectiveType = typeOf(form.harness) ?? '';
-      setNewHarness({ type: '', name: '', nameEdited: false, fullAccess: false, appServer: false, command: '', previous: form.harness, previousForm: form, effectiveType, settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {} });
+      const configured = harnesses[form.harness];
+      const configuredOptions = configured?.type === 'codex'
+        ? { fullAccess: configured.codex?.full_access ?? false, appServer: configured.codex?.app_server ?? false }
+        : configured?.type === 'claude-code'
+          ? { fullAccess: configured.claude?.full_access ?? false, appServer: false }
+          : configured?.type === 'agy'
+            ? { fullAccess: configured.agy?.full_access ?? false, appServer: false }
+            : { fullAccess: false, appServer: false };
+      setNewHarness({ type: '', name: '', nameEdited: false, ...configuredOptions, command: '', previous: form.harness, previousForm: form, effectiveType, settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {}, optionsByType: effectiveType ? { [effectiveType]: configuredOptions } : {} });
       setHarnessError(null);
       return;
     }
@@ -151,9 +159,12 @@ export function AgentEditor({
     if (!newHarness) return;
     const currentSettings = { model: form.model, effort: form.effort, permissionMode: form.permissionMode };
     const settingsByType = { ...newHarness.settingsByType };
+    const optionsByType = { ...newHarness.optionsByType };
     if (newHarness.effectiveType) settingsByType[newHarness.effectiveType] = currentSettings;
+    if (newHarness.effectiveType) optionsByType[newHarness.effectiveType] = { fullAccess: newHarness.fullAccess, appServer: newHarness.appServer };
     const restored = type ? settingsByType[type] : undefined;
-    const next = { ...newHarness, type, effectiveType: type, settingsByType, nameEdited: false };
+    const restoredOptions = type ? optionsByType[type] : undefined;
+    const next = { ...newHarness, type, effectiveType: type, settingsByType, optionsByType, ...(restoredOptions ?? { fullAccess: false, appServer: false }), nameEdited: false };
     if (!next.nameEdited) {
       const base = type ? suggestedHarnessName(type, next) : '';
       if (base) next.name = uniqueHarnessName(base, documentHarnessNames);

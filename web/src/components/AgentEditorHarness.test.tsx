@@ -142,7 +142,37 @@ describe('AgentEditor harness choices', () => {
     expect(control('Permission mode').value).toBe('read-only');
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     const request = saveMutate.mock.calls[0][0];
-    expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', permission_mode: 'read-only' }) }));
+    expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', model: 'gpt-6.2-sol', effort: 'xhigh', permission_mode: 'read-only' }) }));
+  });
+
+  it('keeps Full access scoped to the selected draft type', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    const fullAccess = [...host.querySelectorAll('label')].find((label) => label.querySelector('.field-label')?.textContent === 'Full access')!.querySelector('input')!;
+    act(() => fullAccess.click());
+    pick(type, 'exec');
+    act(() => fireEvent.change(control('Command'), { target: { value: 'agent' } }));
+    pick(type, 'codex');
+    expect([...host.querySelectorAll('label')].find((label) => label.querySelector('.field-label')?.textContent === 'Full access')!.querySelector('input')!.checked).toBe(false);
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['harnesses', 'codex-2'], value: { type: 'codex' } }));
+  });
+
+  it('rebases a new harness draft when Start from changes the agent template', () => {
+    const template = { name: 'template', origin: 'custom', disabled: false, harness: 'claude', harness_type: 'claude-code', harness_cli_found: true, model: 'opus', effort: 'high', permission_mode: 'auto', prompt: '', prompt_text: 'Template prompt', prompt_updates: false, description: '', args: [], kinds: [], uses: [] } as AgentView;
+    mount('', {}, 'new', [template], { template: { harness: 'claude', model: 'opus', effort: 'high', permission_mode: 'auto', prompt_text: 'Template prompt' } });
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'codex');
+    pick(control('Start from') as HTMLSelectElement, 'template');
+    expect(host.querySelector('[aria-label="New harness"]')).toBeNull();
+    expect((control('Harness') as HTMLSelectElement).value).toBe('harness:claude');
+    expect(control('Model').value).toBe('opus');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect(saveMutate.mock.calls[0][0].changes).not.toContainEqual(expect.objectContaining({ path: ['harnesses', 'codex-2'] }));
   });
 
   it('canceling new harness creation restores the prior harness settings', () => {

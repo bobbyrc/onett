@@ -39,7 +39,8 @@ export function parseCommand(command: string): string[] {
   let quote: '"' | "'" | null = null;
   let escaped = false;
   let started = false;
-  for (const char of command.trim()) {
+  // Parse the original string: trim() would remove the space in a valid final `word\\ ` escape.
+  for (const char of command) {
     if (escaped) {
       value += quote === '"' && char !== '"' && char !== '\\' ? `\\${char}` : char;
       escaped = false;
