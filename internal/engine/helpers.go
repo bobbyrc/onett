@@ -61,6 +61,8 @@ func (e *Engine) harnessFor(project, agentName string) (harness.Harness, config.
 // stores the task, emits task.created and wakes the scheduler. Every task enters the system
 // through here.
 func (e *Engine) createTask(ctx context.Context, t domain.Task) (domain.Task, error) {
+	e.taskTreeMu.Lock()
+	defer e.taskTreeMu.Unlock()
 	cfg := e.Config()
 	if _, err := e.project(t.Project); err != nil {
 		return domain.Task{}, err

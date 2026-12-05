@@ -54,22 +54,20 @@ type Server struct {
 	// A wildcard bind (0.0.0.0, ::) adds no name: to reach onett remotely (e.g. over
 	// Tailscale), list the name you use here, or requests get 421 Misdirected Request.
 	AllowedHosts []string `yaml:"allowed_hosts" json:"allowed_hosts,omitempty"`
-	// RetainEvents and RetainRunLogs bound how long the event history and agent run logs are
-	// kept; older rows are deleted once a day, so a daemon that runs for months does not grow
-	// without limit. Tasks, runs, deployments and approvals are kept. Defaults 720h (30 days)
-	// and 2160h (90 days); a very large value (e.g. 876000h) keeps them in practice forever.
-	RetainEvents  Duration `yaml:"retain_events" json:"retain_events"`
+	// Keep event history for this long. Older events are deleted once a day. Default 720h (30 days).
+	RetainEvents Duration `yaml:"retain_events" json:"retain_events"`
+	// Keep agent run logs for this long. Older logs are deleted once a day. Default 2160h (90 days).
 	RetainRunLogs Duration `yaml:"retain_run_logs" json:"retain_run_logs"`
 }
 
 // Chat holds the settings of the owner's chat with the orchestrator.
 type Chat struct {
 	Attachments ChatAttachments `yaml:"attachments" json:"attachments"`
-	// SessionIdleTimeout is how long the agent process of an orchestrator or goal conversation
-	// stays alive after its last turn (default 30m). While it lives, each message goes to the
-	// same process, so the prompt cache keeps hitting and MCP servers connect once; after it,
-	// the next message resumes the session in a new process. A negative value turns the
-	// long-lived process off: every turn then starts its own process.
+	// Keep the agent for an orchestrator or goal conversation available this long after its last
+	// message (default 30m). A negative value starts a new agent process for every message.
+	//
+	// Implementation: keeping the process alive reuses its prompt cache and tool connections;
+	// after the timeout, the next message resumes the session in a new process.
 	SessionIdleTimeout Duration `yaml:"session_idle_timeout" json:"session_idle_timeout"`
 	// AgentMayApproveMerges lets the chief of staff approve or reject a merge approval when you
 	// tell it to in chat (default false). Off, only a person decides an approval: on the approval
@@ -101,18 +99,26 @@ type Limits struct {
 	StallTimeout      Duration `yaml:"stall_timeout" json:"stall_timeout"`               // default 15m
 	RunTimeout        Duration `yaml:"run_timeout" json:"run_timeout"`                   // default 2h
 	MaxAttempts       int      `yaml:"max_attempts" json:"max_attempts"`                 // default 3
-	// DailyBudgetUSD stops new task runs once today's reported agent cost reaches it (0 = no
-	// limit). Only pay-per-token runs count: runs on a flat-rate subscription (see
-	// Harness.Billing) report an API-price estimate that nobody is billed for. Chat with the
-	// orchestrator is exempt. Codex reports no cost, so it is counted only when its harness has
-	// a price.
+	// Once today's metered agent cost reaches this amount, onett stops starting new task runs and
+	// pauses automatic goal turns and trigger runs. Work already running can spend past this amount.
+	// Chat with the chief of staff can still start, and its metered cost counts toward the amount
+	// that pauses new automatic work. 0 means no limit.
+	// Flat-rate subscription runs do not count. Codex runs count only when prices are set for that
+	// harness.
+	//
+	// Implementation: subscription billing is configured on a harness; Codex needs a price because
+	// it does not report a dollar cost.
 	DailyBudgetUSD float64 `yaml:"daily_budget_usd" json:"daily_budget_usd"`
 	// MaxGoalTurns is how many orchestrator turns one goal gets before it is blocked (default 40).
 	MaxGoalTurns int `yaml:"max_goal_turns" json:"max_goal_turns"`
-	// RunShim starts each agent behind a small per-run helper process (onett run-shim) that
-	// owns the agent and its output, so the agent can outlive a restart of onett, which picks
-	// the run up again when it comes back. Default true; read it with RunShimOn.
+	// Keeps an agent running if onett restarts, so onett can pick up the run when it comes back.
+	// Turn this off to stop agents when onett exits. Default true.
+	//
+	// Implementation: the onett run-shim process owns the agent and its output while onett is down.
 	RunShim *bool `yaml:"run_shim" json:"run_shim,omitempty" default:"true"`
+	// MinFreeDisk holds new runs of a project while the disk under its path or the worktrees has
+	// less free space than this, such as "5GB" (default 5GB): a full disk fails every run.
+	MinFreeDisk Size `yaml:"min_free_disk" json:"min_free_disk"`
 }
 
 // HarnessTypes lists the registered harness types, sorted. config cannot import the harness
@@ -131,31 +137,32 @@ type Harness struct {
 	// otherwise get only a small allowlist (PATH, HOME, USER, LANG, TERM, TMPDIR, ...), so
 	// secrets loaded into onett (GH_TOKEN, provider tokens) do not reach them.
 	InheritEnv []string `yaml:"inherit_env" json:"inherit_env,omitempty"`
-	// Price lets onett estimate the cost of runs whose harness reports tokens but no dollar
-	// cost (codex), so limits.daily_budget_usd counts them. With a cached-input rate it also
-	// prices a run in flight (its prompt tokens so far at that rate), so the budget counts a
-	// running run before it ends.
+	// Add rates when this harness reports token use without a dollar cost, so that usage counts
+	// toward the daily budget. A cached-input rate also lets onett estimate the cost of a run while
+	// it is in progress.
 	Price *Price `yaml:"price" json:"price,omitempty"`
-	// Billing says how this harness's runs are paid for: "auto" (default; the adapter detects
-	// it), "metered" (pay per token) or "subscription" (flat rate). A value other than auto
-	// overrides detection for every run. Subscription runs do not count toward
-	// limits.daily_budget_usd.
+	// Choose how runs from this harness are billed: "auto" detects the billing method,
+	// "metered" means you pay per token, and "subscription" means a flat rate. Default "auto".
+	// Subscription runs do not count toward the daily spending limit. Change this if runs are
+	// counted incorrectly.
+	//
+	// Implementation: "auto" uses the agent adapter's billing detection; either other value
+	// overrides it for every run.
 	Billing string `yaml:"billing" json:"billing,omitempty"`
-	// Isolate runs the agent without the owner's personal CLI setup: for claude-code their MCP
-	// connectors, plugins, hooks and user-level settings; for codex their config.toml
-	// (--ignore-user-config; sign-in still works). Default false: agents use the owner's setup.
-	// Set true to drop it, for example when connectors that come and go between turns keep
-	// breaking the prompt cache. Other harness types ignore it. Read it with IsolateOn.
+	// Starts agents without some of your personal setup for that program. Claude Code leaves out
+	// personal connectors, plugins and hooks. Codex's standard mode ignores config.toml. With the
+	// app-server option, hooks and named MCP servers are disabled, but plugins and connectors can
+	// still load.
+	// Sign-in still works. Other agent types ignore this setting. Default false.
+	//
+	// Implementation: Claude Code starts without user settings, plugins, hooks or connectors;
+	// Codex starts without its user config, but remains signed in.
 	Isolate *bool `yaml:"isolate" json:"isolate,omitempty" default:"false"`
-	// Claude holds options that only the claude-code harness has. It is an error on any other
-	// harness type. Provider-specific settings go in a section like this one, not at the top
-	// level of the harness.
+	// Settings for Claude Code runs.
 	Claude *ClaudeOptions `yaml:"claude" json:"claude,omitempty"`
-	// Codex holds options that only the codex harness has. It is an error on any other harness
-	// type. Provider-specific settings go in a section like this one.
+	// Settings for Codex runs.
 	Codex *CodexOptions `yaml:"codex" json:"codex,omitempty"`
-	// Agy holds options that only the agy (Google Antigravity) harness has. It is an error on any
-	// other harness type.
+	// Settings for Google Antigravity runs.
 	Agy *AgyOptions `yaml:"agy" json:"agy,omitempty"`
 }
 
@@ -176,8 +183,9 @@ type CodexOptions struct {
 	// local listeners. A permission mode chosen for the conversation or the agent, or a sandbox
 	// flag already in the harness args, wins over this.
 	FullAccess bool `yaml:"full_access" json:"full_access" default:"false"`
-	// Drive Codex through `codex app-server` (JSON-RPC over stdio) instead of one `codex exec`
-	// process per turn. Off: every turn runs `codex exec`. See docs/design/codex-app-server.md.
+	// Keep one Codex process available across chat turns, so you can send follow-up messages while
+	// a turn is running and see how much context is used. If this Codex version is not supported,
+	// onett uses one process per turn instead. Default false.
 	AppServer bool `yaml:"app_server" json:"app_server" default:"false"`
 }
 
@@ -229,16 +237,17 @@ func (p Price) Estimate(input, cached, output int64) float64 {
 type Agent struct {
 	Harness string `yaml:"harness" json:"harness" onett:"ref:harnesses"`
 	Model   string `yaml:"model" json:"model,omitempty"`
-	// Effort is the reasoning effort and PermissionMode the permission mode or sandbox, each in
-	// the harness's own vocabulary (see the composer's pickers). Empty leaves the harness's
-	// default (and the agent's args) in charge. A conversation's own settings override both.
-	Effort         string `yaml:"effort" json:"effort,omitempty"`
+	// Choose how much reasoning the agent uses, in the harness's own terms. Leave empty for its
+	// default. A conversation's setting takes precedence.
+	Effort string `yaml:"effort" json:"effort,omitempty"`
+	// Choose the agent's permission or sandbox mode. Available choices depend on the agent type;
+	// leave empty to use its default. A conversation's settings take precedence.
 	PermissionMode string `yaml:"permission_mode" json:"permission_mode,omitempty"`
-	// Prompt is "builtin:<name>" or a path to a Markdown file (relative to the config file).
-	// Set Prompt or PromptText, not both.
+	// Choose a built-in instruction set with "builtin:<name>" or give the path to a Markdown file
+	// relative to this config file. Use this or the inline instructions below, not both.
 	Prompt string `yaml:"prompt" json:"prompt"`
-	// PromptText is the agent's instructions written inline in the config file, for a custom
-	// agent that has no Markdown file.
+	// Write this agent's instructions directly in the config file. Use this or the instruction file
+	// above, not both.
 	PromptText string   `yaml:"prompt_text" json:"prompt_text,omitempty"`
 	Args       []string `yaml:"args" json:"args,omitempty"`
 	// Description is shown in the UI and given to the chief of staff so it can pick roles.
@@ -261,7 +270,7 @@ type Agent struct {
 }
 
 type Rule struct {
-	// Paths are doublestar globs matched against changed file paths.
+	// File patterns that match changed files, such as `deploy/**` or `*.sql`.
 	Paths  []string `yaml:"paths" json:"paths,omitempty"`
 	Labels []string `yaml:"labels" json:"labels,omitempty"` // any label matches
 	Kinds  []string `yaml:"kinds" json:"kinds,omitempty"`   // any task kind matches
@@ -278,22 +287,28 @@ type Gate struct {
 }
 
 type Policy struct {
-	// MaxLines: a diff with more added+deleted lines than this is at least medium risk.
+	// A change with more added and deleted lines than this is at least medium risk.
 	MaxLines int `yaml:"max_lines" json:"max_lines"`
-	// MaxFiles: a diff touching more files than this is at least medium risk.
+	// Set the largest number of changed files that can remain low risk. Larger changes are at least
+	// medium risk.
 	MaxFiles int `yaml:"max_files" json:"max_files"`
-	// Rules replaces the built-in default rules when set (an explicit empty list means none).
+	// Chooses the rules to use instead of the built-in rules. An empty list removes all built-in
+	// rules, including rules that match labels, task kinds or sources. Extra rules still apply,
+	// including any path rules they contain.
 	Rules []Rule `yaml:"rules" json:"rules"`
-	// ExtraRules are added to Rules (or to the defaults when Rules is unset). Prefer this:
-	// it keeps the built-in protections for migrations, CI, auth and onett's own gates.
+	// Add these rules alongside the selected rules. Use this to keep the built-in protections while
+	// adding project-specific rules.
+	//
+	// Implementation: when Rules is unset, these extend the defaults; otherwise they extend Rules.
 	ExtraRules []Rule `yaml:"extra_rules" json:"extra_rules,omitempty"`
-	// CIGrace: after onett pushes, a PR with no checks yet counts as CI pending (not "no CI")
-	// for this long, so a fast review cannot merge before CI registers. Default 3m.
+	// When risk rules require CI and Require checks is off, wait this long after onett first sees a
+	// new commit for checks to appear. If none appear, the policy treats the pull request as having
+	// no CI. Default 3m.
 	CIGrace Duration `yaml:"ci_grace" json:"ci_grace"`
-	// RequireChecks: for repositories that always run CI, a PR with no checks never passes the
-	// CI gate (it waits, then blocks after 30m) instead of counting as "no CI configured".
+	// For risk levels whose merge rules require CI, block the task if no checks appear after 30
+	// minutes. This overrides the CI grace period. Risk levels that do not require CI are unaffected.
 	RequireChecks bool `yaml:"require_checks" json:"require_checks"`
-	// Gates by risk level: "low", "medium", "high".
+	// Set the merge and review requirements for low-, medium-, and high-risk changes.
 	Gates map[string]Gate `yaml:"gates" json:"gates"`
 }
 
@@ -306,9 +321,10 @@ type Project struct {
 	// Instructions are appended to every agent prompt for this project.
 	Instructions string            `yaml:"instructions" json:"instructions,omitempty"`
 	Env          map[string]string `yaml:"env" json:"env,omitempty"` // added to agent sessions
-	// Agents overrides agent roles for this project only: set fields replace the global
-	// role's fields (Harness, Model, Prompt, Args, Description); a new name adds a role that
-	// only this project has.
+	// Customize agent roles for this project without changing the roles used by other projects.
+	//
+	// Implementation: set values replace the global role's values; a new name adds a role used
+	// only by this project.
 	Agents map[string]Agent `yaml:"agents" json:"agents,omitempty"`
 	// Routing overrides the global task kind → agent routing for this project.
 	Routing map[string]string `yaml:"routing" json:"routing,omitempty" onett:"ref:agents"`
@@ -395,13 +411,15 @@ type Loops struct {
 	} `yaml:"retro" json:"retro"`
 	// ExecIntake runs each project's intake sources. Default every 1m.
 	ExecIntake Loop `yaml:"exec_intake" json:"exec_intake"`
-	// SelfUpdate starts Command to update the running daemon to the self project's latest
-	// release once it has been healthy on staging for MinHealthy. Off unless enabled, and it only
-	// ever applies to self_project.
+	// Updates onett to its latest release after that release has been healthy on staging for the
+	// time set below. Applies only to the project named in self_project when enabled.
 	SelfUpdate struct {
 		Loop       `yaml:",inline"`
 		MinHealthy Duration `yaml:"min_healthy" json:"min_healthy"` // default 10m
-		// Command is run with sh -c, detached, with ONETT_UPDATE_REF set to the commit to run.
+		// Command to run to update this onett instance.
+		//
+		// Implementation: it runs through sh -c in the background with ONETT_UPDATE_REF set to the
+		// commit to install.
 		Command string `yaml:"command" json:"command"`
 	} `yaml:"self_update" json:"self_update"`
 	// Goals wakes the orchestrator on each active goal whose last step has settled. Default every 1m.
@@ -420,7 +438,7 @@ type Loops struct {
 		// owner is notified once, at high priority; default 3.
 		EscalateAfter int `yaml:"escalate_after" json:"escalate_after"`
 	} `yaml:"heartbeat" json:"heartbeat"`
-	// Friction files GitHub issues for reported friction.
+	// Periodically review reported problems and file them as GitHub issues.
 	Friction struct {
 		Loop      `yaml:",inline"`
 		AutoFile  *bool  `yaml:"auto_file" json:"auto_file,omitempty" default:"true"`
@@ -434,8 +452,10 @@ type Loops struct {
 // setup command before the agent starts.
 type Check struct {
 	Name string `yaml:"name" json:"name"`
-	// Run is a shell command (sh -c) run in the worktree with the agent's environment (the
-	// allowlist, the harness's inherit_env, the project's env).
+	// Run this shell command in the project's worktree.
+	//
+	// Implementation: it runs with the agent's environment, including the allowed variables and
+	// this project's environment settings.
 	Run string `yaml:"run" json:"run"`
 	// Timeout defaults to 10m.
 	Timeout Duration `yaml:"timeout" json:"timeout"`
@@ -444,8 +464,8 @@ type Check struct {
 // IntakeSource is an external queue of work, read by running a command.
 type IntakeSource struct {
 	Name string `yaml:"name" json:"name"`
-	// Command is a shell command (sh -c) that prints zero or more tasks, one JSON object per
-	// line: {"id","title","body","kind","priority","role"}. id is required and dedupes.
+	// Run this shell command to check an external work queue. Print one JSON object per line with
+	// task details such as id, title, body, kind, priority and role. Each task needs a unique id.
 	Command string `yaml:"command" json:"command"`
 	// Kind is the default task kind when a line has none (default "feature").
 	Kind string `yaml:"kind" json:"kind,omitempty"`

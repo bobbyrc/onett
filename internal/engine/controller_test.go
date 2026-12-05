@@ -150,6 +150,10 @@ func TestControllerCancelTask(t *testing.T) {
 		TaskID: task.ID, Project: "demo", Kind: "merge", Title: "merge", Status: domain.ApprovalPending,
 	})
 	require.NoError(t, err)
+	unblock, err := r.st.CreateApproval(ctx, domain.Approval{
+		TaskID: task.ID, Project: "demo", Kind: "unblock", Title: "unblock", Status: domain.ApprovalPending,
+	})
+	require.NoError(t, err)
 
 	require.NoError(t, e.CancelTask(ctx, task.ID, "owner:test"))
 	got, err := r.st.GetTask(ctx, task.ID)
@@ -161,6 +165,9 @@ func TestControllerCancelTask(t *testing.T) {
 	assert.Equal(t, domain.ApprovalRejected, a.Status)
 	assert.Equal(t, "task cancelled", a.Note)
 	assert.NotNil(t, a.DecidedAt)
+	a, err = r.st.GetApproval(ctx, unblock.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ApprovalRejected, a.Status, "cancellation still rejects pending unblock approvals")
 
 	err = e.CancelTask(ctx, task.ID, "owner:test")
 	assert.True(t, errors.Is(err, api.ErrConflict), "cancelling a terminal task: %v", err)
@@ -380,6 +387,60 @@ func TestControllerDecideApprovalMergeApprove(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, domain.TaskMerged, merged.Status)
 	assert.NotEmpty(t, merged.MergeSHA)
+}
+
+func TestControllerApprovalRefusesTaskFromRetiredProjectBeforeSCM(t *testing.T) {
+	ctx := context.Background()
+	r := ctNewRig(t)
+	e := r.engine(nil)
+	task := ctTask(t, e, "retired project task")
+	r.fk.HeadSHA = func(string) string { return "sha-head" }
+	pr, err := r.fk.OpenPR(ctx, scm.PRSpec{Head: task.Branch, Base: "main", Title: task.Title})
+	require.NoError(t, err)
+	ctSetTask(t, r, task.ID, func(x *domain.Task) { x.Status, x.PRNumber = domain.TaskAwaitingApproval, pr.Number })
+	approval, err := r.st.CreateApproval(ctx, domain.Approval{
+		TaskID: task.ID, Project: "demo", Kind: "merge", Title: task.Title, HeadSHA: "sha-head", Status: domain.ApprovalPending,
+	})
+	require.NoError(t, err)
+	old, err := r.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	require.NoError(t, r.st.ReconcileProjects(ctx, nil))
+	require.NoError(t, r.st.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "demo", Repo: "acme/replacement", Path: "/replacement"}}))
+
+	_, err = e.DecideApproval(ctx, approval.ID, true, "")
+	require.ErrorIs(t, err, api.ErrConflict)
+	stored, err := r.st.GetApproval(ctx, approval.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.ApprovalPending, stored.Status)
+	assert.Equal(t, "open", r.fk.PRs[pr.Number].State, "retired project PR was not read or merged")
+	current, err := r.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	assert.NotEqual(t, old.ID, current.ID)
+}
+
+func TestReloadConfigKeepsAppliedProjectReplacementAfterReloadHookFailure(t *testing.T) {
+	ctx := context.Background()
+	r := ctNewRig(t)
+	e := r.engine(nil)
+	old, err := r.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	changed := *r.cfg
+	changed.Projects = map[string]*config.Project{}
+	for name, project := range r.cfg.Projects {
+		copy := *project
+		changed.Projects[name] = &copy
+	}
+	changed.Projects["demo"].Repo = "acme/replacement"
+	changed.Projects["demo"].Path = "/replacement"
+	e.d.ReloadConfig = func(string) (*config.Config, error) { return &changed, nil }
+	e.d.AfterReload = func(context.Context, *config.Config) error { return errors.New("channel rebuild failed") }
+
+	err = e.ReloadConfig(ctx)
+	require.ErrorIs(t, err, api.ErrConfigApplied)
+	assert.Equal(t, "acme/replacement", e.Config().Projects["demo"].Repo)
+	current, err := r.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	assert.NotEqual(t, old.ID, current.ID, "the applied config and SQLite identity stay on the same replacement")
 }
 
 func TestControllerDecideApprovalMergeFailureBlocksTask(t *testing.T) {

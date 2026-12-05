@@ -10,7 +10,7 @@ const alice: User = {
 };
 const bob: User = { ...alice, username: 'bob', role: 'viewer' };
 
-const loading: AuthState = { status: 'loading' };
+const loading: AuthState = { status: 'loading', delayed: false };
 const setup: AuthState = { status: 'setup' };
 const signedOut: AuthState = { status: 'signed-out', expired: false };
 const signedIn: AuthState = { status: 'signed-in', user: alice };

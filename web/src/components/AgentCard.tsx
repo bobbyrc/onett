@@ -12,6 +12,19 @@ const PREVIEW_LINES = 8;
 
 /** The server always refuses to disable the chief of staff (chat needs it), so it has no Remove. */
 const CHIEF_OF_STAFF = 'chief-of-staff';
+const COMMAND_BASED_HARNESSES = new Set(['claude-code', 'codex', 'agy', 'exec']);
+
+function commandCheckLabel(harnessType: string, found?: boolean, check?: string): string {
+  if (check === 'found') return 'Command found';
+  if (check === 'missing') return 'Command missing';
+  if (check === 'not_required') return 'No external command required';
+  if (check === 'unavailable') return 'Command check unavailable';
+  if (found === undefined || (!COMMAND_BASED_HARNESSES.has(harnessType) && harnessType !== 'fake')) {
+    return 'Command check unavailable';
+  }
+  if (harnessType === 'fake') return 'No external command required';
+  return found ? 'Command found' : 'Command missing';
+}
 
 export interface AgentControls {
   /** True while a save is in flight: every control is disabled. */
@@ -63,6 +76,7 @@ export function AgentCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [roleDetailsOpen, setRoleDetailsOpen] = useState(false);
 
   const promptText = reflowPrompt(agent.prompt_text);
   const builtinText = agent.builtin_prompt_text === undefined ? undefined : reflowPrompt(agent.builtin_prompt_text);
@@ -73,7 +87,8 @@ export function AgentCard({
   const canCompare = customized && agent.builtin_prompt_text !== undefined;
   const busy = controls?.busy ?? false;
   // A full prompt or a side-by-side compare needs the room of the whole grid row.
-  const wide = expanded || (canCompare && comparing);
+  const wide = roleDetailsOpen && (expanded || (canCompare && comparing));
+  const commandCheck = commandCheckLabel(agent.harness_type, agent.harness_cli_found, agent.harness_command_check);
 
   return (
     <article className={wide ? 'card agent-card agent-card--wide' : 'card agent-card'}>
@@ -82,13 +97,41 @@ export function AgentCard({
         <span className="tag">{agentBadge(agent)}</span>
       </div>
       <p className="agent-key mono small muted">{agent.name}</p>
-      <p className="muted">{agent.description || 'No description.'}</p>
-      <AgentList label="Context" items={agent.context} mono />
-      <AgentList label="Tools" items={agent.tools} mono />
-      <p className="agent-runs-with muted small">
-        {agent.harness} ({agent.harness_type}) · {agent.model || 'harness default model'}
-      </p>
-      <dl className="kv">
+      <section className="agent-diagnostics" aria-label="Role status and execution checks">
+        <p className="agent-diagnostic">
+          <strong>{agent.disabled ? 'Role removed' : 'Enabled'}</strong>
+        </p>
+        {!agent.disabled ? (
+          <>
+            <p className="agent-diagnostic">
+              <strong>Harness:</strong> {agent.harness} ({agent.harness_type})
+            </p>
+            <p className="agent-diagnostic">
+              <strong>Model:</strong> {agent.model || 'Harness default'}
+            </p>
+            <p className="agent-diagnostic"><strong>{commandCheck}</strong></p>
+            {commandCheck === 'Command missing' ? (
+              <p className="agent-diagnostic agent-diagnostic-note">
+                Ask the onett administrator to check the harness command on the daemon host.
+              </p>
+            ) : null}
+          </>
+        ) : null}
+        {agent.prompt_error ? (
+          <details className="agent-prompt-error">
+            <summary>
+              Prompt could not be loaded <span className="muted">Show details</span>
+            </summary>
+            <p className="error-line">{agent.prompt_error}</p>
+          </details>
+        ) : null}
+      </section>
+      <details className="agent-role-details" onToggle={(event) => setRoleDetailsOpen(event.currentTarget.open)}>
+        <summary>Role details</summary>
+        <p className="muted">{agent.description || 'No description.'}</p>
+        <AgentList label="Context" items={agent.context} mono />
+        <AgentList label="Tools" items={agent.tools} mono />
+        <dl className="kv">
         <dt>Effort</dt>
         <dd>{agent.effort || 'harness default'}</dd>
         <dt>Permissions</dt>
@@ -109,15 +152,13 @@ export function AgentCard({
             <span className="muted">Not used by any task.</span>
           )}
         </dd>
-      </dl>
+        </dl>
 
       <div className="agent-prompt-head">
         <span className="muted small">Prompt</span>
         {agent.prompt ? <span className="mono small muted">{agent.prompt}</span> : <span className="muted small">written inline</span>}
       </div>
-      {agent.prompt_error ? (
-        <p className="error-line">{agent.prompt_error}</p>
-      ) : (
+      {!agent.prompt_error ? (
         <>
           {customized ? (
             <p className="muted small">Customized: no longer receives onett&apos;s prompt updates.</p>
@@ -149,7 +190,8 @@ export function AgentCard({
             ) : null}
           </div>
         </>
-      )}
+      ) : null}
+      </details>
 
       {controls?.removeNote && !agent.disabled ? <p className="muted small agent-route-note">{controls.removeNote}</p> : null}
       {controls ? (

@@ -25,7 +25,8 @@ You turn a task into a working, tested change on your branch.
    GitHub access, so do not run `scripts/pr-shots.sh` (it pushes). Copy the PNGs into
    `$ONETT_OUTBOX/shots/before/` and `$ONETT_OUTBOX/shots/after/`: onett publishes them and
    adds the image links to the pull request, so the reviewer sees them.
-   Fix any visible defect before you report. See `docs/ui.md`, "Screenshots for UI PRs".
+   Fix any visible defect before you report. Follow "Capture and export the baseline" in
+   `docs/ui.md` for per-run scratch and separate capture and export steps.
 6. Write your report. Its `pr_title` becomes the commit message, so make it say what changed.
 
 If the task is not actionable as written (unclear, already done, not reproducible), do not

@@ -57,14 +57,22 @@ func (e *mergeUnconfirmedError) Unwrap() error { return e.err }
 // shepherdLoop moves each task in review or awaiting_approval through CI, review, policy and
 // merge. Each task is handled on its own, and one task's error does not stop the others.
 func (e *Engine) shepherdLoop(ctx context.Context, p *config.Project) error {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	if err != nil {
+		return fmt.Errorf("pr shepherd: project identity: %w", err)
+	}
+	if identity.Repo != p.Repo || identity.Path != p.Path {
+		return nil // the loop captured a config snapshot retired by removal or project replacement
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		return fmt.Errorf("pr shepherd: scm: %w", err)
 	}
 	tasks, err := e.d.Store.ListTasks(ctx, store.TaskFilter{
-		Project:  p.Name,
-		Statuses: shepherdStatuses,
-		Limit:    1000,
+		Project:   p.Name,
+		ProjectID: identity.ID,
+		Statuses:  shepherdStatuses,
+		Limit:     1000,
 	})
 	if err != nil {
 		return fmt.Errorf("pr shepherd: list tasks: %w", err)
@@ -91,6 +99,9 @@ func (e *Engine) freshShepherdTask(ctx context.Context, id string) (domain.Task,
 // shepherdTask advances one task. Every return without an error means the task was either
 // left to wait, re-queued, blocked, merged or sent for approval.
 func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project, t domain.Task) error {
+	if !e.activeTaskProject(ctx, p, t) {
+		return nil
+	}
 	if t.PRNumber == 0 {
 		e.blockTask(ctx, t.ID, "in review without a pull request")
 		return nil
@@ -100,7 +111,7 @@ func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project,
 		return fmt.Errorf("get PR #%d: %w", t.PRNumber, err)
 	}
 	t, ok, err := e.freshShepherdTask(ctx, t.ID)
-	if err != nil || !ok {
+	if err != nil || !ok || !e.activeTaskProject(ctx, p, t) {
 		return err
 	}
 
@@ -358,6 +369,8 @@ func (e *Engine) ensureReview(ctx context.Context, p *config.Project, t domain.T
 	}
 	_, err = e.createTask(ctx, domain.Task{
 		Project:   p.Name,
+		ProjectID: t.ProjectID,
+		Scoped:    t.Scoped,
 		Kind:      domain.KindReview,
 		Title:     "Review: " + t.Title,
 		ParentID:  t.ID,
@@ -379,7 +392,7 @@ func (e *Engine) pendingApprovalsFor(ctx context.Context, taskID string) ([]doma
 	}
 	var out []domain.Approval
 	for _, a := range pending {
-		if a.TaskID == taskID {
+		if a.Kind == "merge" && a.TaskID == taskID {
 			out = append(out, a)
 		}
 	}
@@ -493,6 +506,9 @@ func (e *Engine) mergeTask(ctx context.Context, taskID, headSHA string) error {
 	if err != nil {
 		return err
 	}
+	if !e.activeTaskProject(ctx, p, t) {
+		return fmt.Errorf("task %s no longer belongs to active project %s", t.ID, t.Project)
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		return fmt.Errorf("scm: %w", err)
@@ -524,6 +540,13 @@ func (e *Engine) mergeTask(ctx context.Context, taskID, headSHA string) error {
 	}
 	e.notify(ctx, notify.PriorityLow, "Merged: "+t.Title, pr.URL, "/tasks/"+t.ID)
 	return nil
+}
+
+// activeTaskProject keeps captured config, the current project identity, and task ownership
+// aligned before PR work can read or mutate a repository.
+func (e *Engine) activeTaskProject(ctx context.Context, p *config.Project, t domain.Task) bool {
+	identity, err := e.d.Store.GetProjectIdentity(ctx, p.Name)
+	return err == nil && identity.ID == t.ProjectID && identity.Repo == p.Repo && identity.Path == p.Path
 }
 
 // markMerged moves a task whose PR has merged to merged, emits pr.merged and kicks the deploy
@@ -573,7 +596,7 @@ func (e *Engine) decidePendingApprovals(ctx context.Context, taskID string, stat
 		return
 	}
 	for _, a := range pending {
-		if a.TaskID != taskID {
+		if a.Kind != "merge" || a.TaskID != taskID {
 			continue
 		}
 		now := e.d.Now().UTC()

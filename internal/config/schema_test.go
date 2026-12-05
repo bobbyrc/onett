@@ -48,7 +48,8 @@ func TestSchemaHelpIsOneParagraph(t *testing.T) {
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
 	assert.Equal(t, "float", daily.Type)
 	assert.NotContains(t, daily.Help, "\n")
-	assert.Contains(t, daily.Help, "Chat with the orchestrator is exempt")
+	assert.Contains(t, daily.Help, "Chat with the chief of staff can still start")
+	assert.Contains(t, daily.Help, "its metered cost counts toward the amount that pauses new automatic work")
 }
 
 func TestSchemaHasNoInternalFieldsAndValidTypes(t *testing.T) {
@@ -93,6 +94,51 @@ func TestSchemaHelpStartsWithYAMLKeyNotGoField(t *testing.T) {
 func TestSchemaHelpNamesKeyWithUnderscoresAsSpaces(t *testing.T) {
 	limits := schemaField(t, Schema().Fields, "limits")
 	daily := schemaField(t, limits.Fields, "daily_budget_usd")
-	assert.True(t, strings.HasPrefix(daily.Help, "Daily budget usd stops new task runs"), daily.Help)
+	assert.True(t, strings.HasPrefix(daily.Help, "Once today's metered agent cost"), daily.Help)
 	assert.NotContains(t, daily.Help, "DailyBudgetUSD")
+}
+
+func TestSchemaHelpUsesOwnerLanguage(t *testing.T) {
+	// These are Go field or helper names, not terms people need to configure onett.
+	implementationNames := []string{
+		"RunShimOn", "IsolateOn", "DailyBudgetUSD", "MaxLines", "MaxFiles", "CIGrace",
+		"RequireChecks", "PermissionMode", "CachedInputPerMTok", "Billing", "Effort",
+	}
+	var walk func(SchemaNode)
+	walk = func(n SchemaNode) {
+		assert.NotContains(t, strings.ToLower(n.Help), "read it with")
+		for _, name := range implementationNames {
+			assert.NotContains(t, n.Help, name, "help for %q: %s", n.Key, n.Help)
+		}
+		for _, field := range n.Fields {
+			walk(field)
+		}
+		if n.Item != nil {
+			walk(*n.Item)
+		}
+		for _, variant := range n.Variants {
+			walk(variant)
+		}
+	}
+	walk(Schema())
+
+	// Examples and identifiers that are useful in the file remain valid help.
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "deploy/**")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules", "*", "paths").Help, "*.sql")
+	assert.Contains(t, schemaAt(t, "notify", "*", "options").Variants["exec"].Fields[0].Help, "ONETT_NOTIFY_TITLE")
+}
+
+func TestPolicyHelpDescribesEffectiveRulesAndChecks(t *testing.T) {
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "removes all built-in")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "Extra rules still apply")
+	assert.Contains(t, schemaAt(t, "policies", "*", "rules").Help, "path rules they contain")
+	assert.Contains(t, schemaAt(t, "policies", "*", "require_checks").Help, "risk levels whose merge rules require CI")
+	assert.Contains(t, schemaAt(t, "loops", "self_update", "enabled").Help, "command is configured or inferred")
+	assert.Contains(t, schemaAt(t, "loops", "self_update", "enabled").Help, "Set this to false")
+}
+
+func TestSchemaHelpShowsOnlyTheFirstCommentParagraph(t *testing.T) {
+	assert.NotContains(t, schemaAt(t, "limits", "run_shim").Help, "run-shim")
+	assert.NotContains(t, schemaAt(t, "harnesses", "*", "isolate").Help, "IsolateOn")
+	assert.NotContains(t, schemaAt(t, "policies", "*", "extra_rules").Help, "Implementation:")
 }
