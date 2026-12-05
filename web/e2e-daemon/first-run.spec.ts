@@ -73,10 +73,9 @@ test('create the owner account and see the unfinished checklist', async () => {
   await expect(step('Add a project')).toContainText('next');
   await expect(step('Choose a policy')).toContainText('waits for a project');
   await expect(step('Reach me')).toContainText('to do');
-  // "Agents ready" depends on the host: the default agents need the claude or codex CLI on PATH,
-  // which a dev machine has and a clean CI runner does not. So it is not asserted here; the
-  // agent step below adds a fake agent that needs no CLI, which makes it done on any host.
-  await expect(step('Agents ready')).toBeVisible();
+  // Whether an agent command is found depends on the host: the defaults need claude or codex on
+  // PATH. The step is still visible, and the fake agent added below makes it done on any host.
+  await expect(step('Agent commands found')).toBeVisible();
   // No config refers to a secret yet, so none can be missing.
   await expect(step('Secrets set')).toContainText('done');
   await page.screenshot({ path: `${SCREENSHOTS}/overview-before.png`, fullPage: true });

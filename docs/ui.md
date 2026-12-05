@@ -271,7 +271,7 @@ as a fallback.
     their actions under the text, then In flight.
 - **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agents ready (at least
+  project dialog), Agent commands found (at least
   one enabled agent; `/config?section=agents`), Choose a policy (a project with no policy uses
   the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
   `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
