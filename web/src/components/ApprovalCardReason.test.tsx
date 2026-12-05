@@ -23,6 +23,7 @@ const approval = {
   title: 'Merge: Do a thing (#1)',
   reason: 'Risk **medium**: touches things\n\nhttps://github.com/x/y/pull/1',
   status: 'pending',
+  head_sha: '9f3c1a7e5b2d4086a1c7e93bd05f6a284c7d1e0b',
   created_at: '2026-01-01T00:00:00Z',
 } as Approval;
 
@@ -60,6 +61,7 @@ describe('ApprovalCard reason', () => {
       </MemoryRouter>,
     );
     expect(text()).toContain('touches things');
+    expect(text()).toContain('No reviewer notes for the approved commit 9f3c1a7.');
     cleanup();
     taskData = { task: { risk: 'medium' }, children: [] };
     render(

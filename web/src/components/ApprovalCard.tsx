@@ -116,7 +116,13 @@ export function ApprovalCard({ approval, showTask = true }: { approval: Approval
         {detail.isSuccess ? (
           <section className="approval-section">
             <h4>Reviewer</h4>
-            {review?.summary ? <ClampedMarkdown text={review.summary} lines={3} /> : <p className="muted small">No review yet</p>}
+            {review?.summary ? (
+              <ClampedMarkdown text={review.summary} lines={3} />
+            ) : (
+              <p className="muted small">
+                No reviewer notes for the approved commit{approval.head_sha ? ` ${shortSha(approval.head_sha)}` : ''}.
+              </p>
+            )}
           </section>
         ) : null}
       </div>

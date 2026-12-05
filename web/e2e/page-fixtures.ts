@@ -171,11 +171,12 @@ export const tasks: Task[] = [
     kind: 'review',
     title: 'Review: Show elapsed time on running tool rows from tool_progress',
     role: 'reviewer',
-    status: 'running',
+    status: 'done',
     source: 'shepherd',
     source_ref: `review:${IDS.task}:${SHA}`,
     parent_id: IDS.task,
     updated_at: ago(6),
+    summary: 'Approved the change. The elapsed time is clear while the tool is running.',
   }),
 ];
 
@@ -1141,7 +1142,7 @@ const T_DENIED = task(420, {
   blocked_at: ago(480),
   updated_at: ago(480),
 });
-const T_ELAPSED = task(431, {
+export const T_ELAPSED = task(431, {
   id: ulid(431),
   project: 'onett',
   title: 'Show elapsed time on running tool rows from tool_progress',
@@ -1150,6 +1151,16 @@ const T_ELAPSED = task(431, {
   risk_reasons: ['Touches web/src/components/Transcript.tsx (user-visible behaviour)', 'Diff is 412 lines, over the 400-line default'],
   pr_number: 297,
   pr_url: PR + '/297',
+});
+export const T_ELAPSED_REVIEW = task(434, {
+  kind: 'review',
+  title: 'Review: Show elapsed time on running tool rows from tool_progress',
+  role: 'reviewer',
+  status: 'done',
+  parent_id: ulid(431),
+  source: 'shepherd',
+  source_ref: `review:${ulid(431)}:${SHA}`,
+  summary: 'Approved the change. The elapsed time is clear while the tool is running.',
 });
 const T_BACKUP = task(433, {
   id: ulid(433),
