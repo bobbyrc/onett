@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -18,6 +19,7 @@ var goals = entity[domain.Goal]{
 		return []col{
 			{"id", g.ID},
 			{"project", g.Project},
+			{"project_id", g.ProjectID},
 			{"status", string(g.Status)},
 			{"created_at", nanos(g.CreatedAt)},
 		}
@@ -36,7 +38,14 @@ func (s *Store) CreateGoal(ctx context.Context, g domain.Goal) (domain.Goal, err
 	if g.UpdatedAt.IsZero() {
 		g.UpdatedAt = now
 	}
-	if err := goals.insert(ctx, s.db, g); err != nil {
+	if err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		g.ProjectID, err = resolveProjectID(ctx, tx, g.Project, g.ProjectID)
+		if err != nil {
+			return err
+		}
+		return goals.insert(ctx, tx, g)
+	}); err != nil {
 		return domain.Goal{}, fmt.Errorf("create goal: %w", err)
 	}
 	return g, nil
@@ -52,6 +61,9 @@ func (s *Store) ListGoals(ctx context.Context, f store.GoalFilter) ([]domain.Goa
 	var c cond
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
+	}
+	if f.ProjectID != "" {
+		c.add("project_id = ?", f.ProjectID)
 	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))

@@ -20,6 +20,7 @@ var tasks = entity[domain.Task]{
 		return []col{
 			{"id", t.ID},
 			{"project", t.Project},
+			{"project_id", t.ProjectID},
 			{"status", string(t.Status)},
 			{"kind", string(t.Kind)},
 			{"parent_id", t.ParentID},
@@ -50,6 +51,11 @@ func (s *Store) CreateTask(ctx context.Context, t domain.Task) (domain.Task, err
 	}
 	t.Attachments = nil
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		t.ProjectID, err = resolveProjectID(ctx, tx, t.Project, t.ProjectID)
+		if err != nil {
+			return err
+		}
 		if err := tasks.insert(ctx, tx, t); err != nil {
 			return err
 		}
@@ -137,6 +143,9 @@ func (s *Store) ListTasks(ctx context.Context, f store.TaskFilter) ([]domain.Tas
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
 	}
+	if f.ProjectID != "" {
+		c.add("project_id = ?", f.ProjectID)
+	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))
 	}
@@ -179,6 +188,8 @@ func (s *Store) ClaimNextTask(ctx context.Context, busyProjects []string, held .
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
 		var c cond
 		c.add("status = ?", string(domain.TaskQueued))
+		// Archived project work stays readable but must never start under a replacement project.
+		c.add("(project_id = '' OR EXISTS (SELECT 1 FROM project_identities p WHERE p.id = tasks.project_id AND p.archived = 0))")
 		// A task waiting on other tasks stays queued but is not eligible.
 		c.add("COALESCE(json_array_length(json_extract(data, '$.waiting_on')), 0) = 0")
 		if len(busyProjects) > 0 {

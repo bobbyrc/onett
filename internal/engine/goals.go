@@ -29,8 +29,12 @@ func (e *Engine) CreateGoal(ctx context.Context, g domain.Goal) (domain.Goal, er
 	if err != nil {
 		return domain.Goal{}, err
 	}
+	conversationProjectID := ""
+	if g.Scoped {
+		conversationProjectID = g.ProjectID
+	}
 	conv, err := e.d.Store.CreateConversation(ctx, domain.Conversation{
-		Title: g.Title, Project: g.Project, GoalID: g.ID,
+		Title: g.Title, Project: g.Project, ProjectID: conversationProjectID, GoalID: g.ID,
 	})
 	if err == nil {
 		g, err = e.d.Store.UpdateGoal(ctx, g.ID, func(g *domain.Goal) error {
@@ -137,6 +141,17 @@ func (e *Engine) checkGoalTask(ctx context.Context, t domain.Task) error {
 	}
 	if g.Project != t.Project {
 		return fmt.Errorf("%w: goal %s belongs to project %s", api.ErrInvalid, g.ID, g.Project)
+	}
+	projectID := t.ProjectID
+	if projectID == "" {
+		identity, err := e.d.Store.GetProjectIdentity(ctx, t.Project)
+		if err != nil {
+			return err
+		}
+		projectID = identity.ID
+	}
+	if g.ProjectID != "" && projectID != g.ProjectID {
+		return fmt.Errorf("%w: goal %s belongs to a different project identity", api.ErrInvalid, g.ID)
 	}
 	return nil
 }

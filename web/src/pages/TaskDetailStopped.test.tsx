@@ -17,9 +17,11 @@ vi.mock('../auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../auth')>()),
   useCan: () => state.operate,
 }));
+vi.mock('../lib/clock', () => ({ useNow: () => Date.parse('2026-11-05T04:00:00Z') }));
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   state.operate = true;
   state.runs = [];
@@ -83,7 +85,7 @@ describe('TaskDetail stopped tasks', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
     show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: '2026-11-05T01:00:00Z' });
-    expect(screen.getByText(/^Blocked .*ago\.$/)).toBeTruthy();
+    expect(screen.getByText('Blocked 3h ago.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show full error' })).toBeTruthy();
   });
   it('has no error toggle when the error fits', () => {

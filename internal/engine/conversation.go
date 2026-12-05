@@ -460,14 +460,16 @@ func (e *Engine) startFollowUp(ctx context.Context, root, newest domain.Task) {
 		}
 	}
 	if _, err := e.createTask(ctx, domain.Task{
-		Project:  root.Project,
-		Kind:     root.Kind,
-		Role:     root.Role,
-		Title:    "Follow-up: " + root.Title,
-		Body:     root.Body,
-		Priority: root.Priority,
-		Source:   domain.SourceConversation,
-		ParentID: newest.ID,
+		Project:   root.Project,
+		ProjectID: root.ProjectID,
+		Scoped:    root.Scoped,
+		Kind:      root.Kind,
+		Role:      root.Role,
+		Title:     "Follow-up: " + root.Title,
+		Body:      root.Body,
+		Priority:  root.Priority,
+		Source:    domain.SourceConversation,
+		ParentID:  newest.ID,
 
 		Attachments:     atts,
 		FollowUpPending: true,

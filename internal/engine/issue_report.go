@@ -55,6 +55,10 @@ func (e *Engine) reportToIssue(ctx context.Context, t domain.Task) {
 		e.d.Logger.Error("issue report", "task", t.ID, "err", err)
 		return
 	}
+	if !e.activeTaskProject(ctx, p, t) {
+		e.d.Logger.Info("issue report skipped for archived or replaced project", "task", t.ID, "project", t.Project)
+		return
+	}
 	s, err := e.d.SCMFor(p)
 	if err != nil {
 		e.d.Logger.Error("issue report: scm", "project", t.Project, "err", err)

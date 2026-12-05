@@ -76,15 +76,22 @@ func (e *Engine) reattachRun(ctx context.Context, r domain.Run) bool {
 // takeOver is the part of reattachRun that needs a live shim; false means the run was not taken.
 func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, cfg *config.Config) bool {
 	t, err := e.d.Store.GetTask(ctx, r.TaskID)
-	if err != nil || t.Status != domain.TaskRunning {
+	if err != nil || t.Status != domain.TaskRunning || t.ProjectID != r.ProjectID || t.Project != r.Project {
+		return false
+	}
+	identity, err := e.d.Store.GetProjectIdentity(ctx, t.Project)
+	if err != nil || identity.Archived || identity.ID != t.ProjectID || identity.Name != t.Project {
 		return false
 	}
 	p, ok := cfg.Projects[t.Project]
-	if !ok {
+	if !ok || p.Repo != identity.Repo || p.Path != identity.Path {
 		return false
 	}
 	h, agent, err := e.harnessFor(t.Project, t.Role)
 	if err != nil {
+		return false
+	}
+	if h, agent, ok = e.startedOn(cfg, r, h, agent); !ok {
 		return false
 	}
 	ra, ok := h.(harness.Reattacher)
@@ -94,7 +101,7 @@ func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, c
 	var parent *domain.Task
 	if t.Kind == domain.KindReview {
 		pt, err := e.d.Store.GetTask(ctx, t.ParentID)
-		if err != nil {
+		if err != nil || pt.ProjectID != t.ProjectID {
 			return false
 		}
 		parent = &pt
@@ -134,6 +141,29 @@ func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, c
 	})
 }
 
+// startedOn returns the harness and agent that can read run r's output. That is h and agent, the
+// agent's harness now, unless the owner moved the agent to another harness while r ran (claude to
+// codex, say): only the harness that started a run can parse what its agent writes, so it is
+// rebuilt from the config by the run's own harness name. The model is the run's, and the args are
+// dropped, since both belong to the new harness. ok is false when the run's harness is no longer
+// configured; recover then interrupts the run, and the task's next run starts a fresh session on
+// the new harness (interruptedResume).
+func (e *Engine) startedOn(cfg *config.Config, r domain.Run, h harness.Harness, agent config.Agent) (harness.Harness, config.Agent, bool) {
+	if r.Harness == "" || r.Harness == agent.Harness {
+		return h, agent, true
+	}
+	hc, ok := cfg.Harness[r.Harness]
+	if !ok {
+		return nil, agent, false
+	}
+	old, err := e.d.HarnessFor(r.Harness, hc)
+	if err != nil {
+		return nil, agent, false
+	}
+	agent.Harness, agent.Model, agent.Args = r.Harness, r.Model, nil
+	return old, agent, true
+}
+
 // takeOverChat is takeOver for an orchestrator turn: the conversation whose active run this is.
 func (e *Engine) takeOverChat(ctx context.Context, r domain.Run, log *slog.Logger, cfg *config.Config) bool {
 	convs, err := e.d.Store.ListConversations(ctx, 1000)
@@ -147,8 +177,16 @@ func (e *Engine) takeOverChat(ctx context.Context, r domain.Run, log *slog.Logge
 		return false
 	}
 	conv := convs[i]
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return false
+	}
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
 	if err != nil {
+		return false
+	}
+	h, agent, ok := e.startedOn(cfg, r, h, agent)
+	if !ok {
 		return false
 	}
 	ra, ok := h.(harness.Reattacher)
@@ -213,6 +251,12 @@ func (e *Engine) startReattached(ctx context.Context, r domain.Run, log *slog.Lo
 // resumeChat supervises a reattached orchestrator turn and finishes it, like the second half of
 // chatTurn followed by chatReply, and the goal's after-turn check when it was a goal turn.
 func (e *Engine) resumeChat(ctx context.Context, conv domain.Conversation, agent config.Agent, run domain.Run, sess harness.Session, ar *activeRun) {
+	if current, err := e.validateChatProject(ctx, conv); err != nil {
+		ar.reason.CompareAndSwap(nil, "project scope is no longer active")
+		sess.Cancel()
+	} else {
+		conv = current
+	}
 	res := e.superviseChat(ctx, conv, agent, run, sess, ar)
 	if !e.finishChat(ctx, conv, res, nil) {
 		return // shutting down again; the next start reattaches again
@@ -270,6 +314,7 @@ func (e *Engine) rerunInterrupted(ctx context.Context, c domain.Conversation, en
 func (e *Engine) resumeTask(ctx context.Context, st *taskRun, sess harness.Session) {
 	bg := context.WithoutCancel(ctx)
 	defer e.sweepWorktrees(bg, st.p)
+	defer e.endRunScratch(bg, st.run.ID)
 	defer e.guard(bg, st)
 	res, status, reason := e.supervise(ctx, st.run, sess, st.ar, nil)
 	if status == domain.RunRunning {
@@ -345,6 +390,11 @@ func (e *Engine) ingestStreamLog(ctx context.Context, r domain.Run) {
 	h, agent, err := e.harnessFor(t.Project, t.Role)
 	if err != nil {
 		log.Warn("not ingesting the interrupted run's stream log: no harness", "err", err)
+		return
+	}
+	h, agent, ok := e.startedOn(e.Config(), r, h, agent)
+	if !ok {
+		log.Warn("not ingesting the interrupted run's stream log: its harness is no longer configured", "harness", r.Harness)
 		return
 	}
 	lr, ok := h.(harness.LogReplayer)

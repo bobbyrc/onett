@@ -99,6 +99,8 @@ type Controller interface {
 	// SendChatWith is SendChat for a message that carries attachments (IDs from the attachment
 	// upload). Text may be empty when there are any. They are stored with the message.
 	SendChatWith(ctx context.Context, conversationID, text string, attachmentIDs []string) (domain.ChatMessage, error)
+	// StartStoredChatMessage starts a turn from an already-persisted first user message.
+	StartStoredChatMessage(ctx context.Context, conversationID, messageID string) error
 	// ConversationSettings returns a conversation's model, effort and permission mode, the role's
 	// defaults, and the choices its harness accepts. An empty id gives the orchestrator's defaults
 	// and choices for a conversation not created yet.
