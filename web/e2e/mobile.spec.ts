@@ -967,8 +967,10 @@ for (const vp of VIEWPORTS) {
       await releaseConversation[1]!();
       await releaseLogs[0]!();
       await expect(warning).toBeVisible();
-      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(2);
+      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(3);
       await releaseLogs[1]!();
+      await expect(warning).toBeVisible();
+      await releaseLogs[2]!();
       await expect(warning).toHaveCount(0);
     });
 
@@ -1010,6 +1012,82 @@ for (const vp of VIEWPORTS) {
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
       await expect(warning).toBeVisible();
       for (const release of heldLogs) await release();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('a late run A response cannot satisfy run B while B acknowledgement is held', async ({ page }) => {
+      await mockBackend(page);
+      const runA = 'run-A';
+      const runB = 'run-B';
+      const sockets: Array<{ drop: () => void; send: (message: string) => void }> = [];
+      const heldA: Array<() => Promise<void>> = [];
+      const heldConversation: Array<() => Promise<void>> = [];
+      const heldB: Array<() => Promise<void>> = [];
+      let aLogRequests = 0;
+      let bLogRequests = 0;
+      let conversationRequests = 0;
+      const runALog = `**/api/v1/runs/${runA}/logs*`;
+      const runBLog = `**/api/v1/runs/${runB}/logs*`;
+      const conversation = (activeRun: string) => ({
+        conversation: { ...conversations[0]!, busy: true, active_run_id: activeRun },
+        messages: [...chatMessages, { ...chatMessages[0]!, id: `message-${activeRun}`, run_id: activeRun }],
+      });
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        conversationRequests += 1;
+        if (conversationRequests === 1) return route.fulfill({ json: conversation(runA) });
+        await new Promise<void>((resolve) => heldConversation.push(async () => {
+          await route.fulfill({ json: conversation(runB) });
+          resolve();
+        }));
+      });
+      await page.route(runALog, async (route) => {
+        aLogRequests += 1;
+        if (sockets.length < 2 || aLogRequests < 3) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => heldA.push(async () => {
+          await route.fulfill({ json: [{ run_id: runA, seq: 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'late run A' }] });
+          resolve();
+        }));
+      });
+      await page.route(runBLog, async (route) => {
+        bLogRequests += 1;
+        if (bLogRequests === 1) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => heldB.push(async () => {
+          await route.fulfill({ json: [{ run_id: runB, seq: 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'fresh run B' }] });
+          resolve();
+        }));
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        const entry = { drop: () => ws.close(), send: (message: string) => ws.send(message) };
+        sockets.push(entry);
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind !== 'subscribe') return;
+          if (sockets.length > 1 && msg.run_id === runB) return;
+          ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect(page.locator('.chat-page')).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldA.length).toBeGreaterThan(0);
+      await expect.poll(() => heldConversation.length).toBe(1);
+      await heldConversation[0]!();
+      await expect.poll(() => bLogRequests).toBeGreaterThan(0);
+      expect(bLogRequests).toBe(1);
+      await expect(warning).toBeVisible();
+
+      await heldA[0]!();
+      await expect(warning).toBeVisible();
+      await expect(page.getByText('late run A', { exact: true })).toHaveCount(0);
+      sockets[1]!.send(JSON.stringify({ kind: 'subscribed', run_id: runB }));
+      await expect.poll(() => heldB.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      await heldB.at(-1)!();
+      await expect(page.getByText('fresh run B', { exact: true })).toBeVisible();
       await expect(warning).toHaveCount(0);
     });
 

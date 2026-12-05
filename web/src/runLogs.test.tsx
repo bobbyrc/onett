@@ -59,6 +59,25 @@ async function mount(runId = 'r1', active = true) {
 }
 
 describe('useRunLogLines batching', () => {
+  it('ignores a late log response from the previous run after switching runs', async () => {
+    let releaseA!: (lines: LogLine[]) => void;
+    vi.mocked(getRunLogs)
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseA = resolve; }))
+      .mockResolvedValueOnce([line(2, 'r2')]);
+
+    const hook = renderHook(
+      (runId: string) => useRunLogLines(runId, true),
+      { initialProps: 'r1' },
+    );
+    await act(async () => {});
+    hook.rerender('r2');
+    await act(async () => {});
+    expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
+
+    await act(async () => releaseA([line(1, 'r1')]));
+    expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
+  });
+
   it('reads every page before completing a log refresh', async () => {
     const first = Array.from({ length: 1_000 }, (_, index) => line(index + 1));
     vi.mocked(getRunLogs).mockResolvedValueOnce(first).mockResolvedValueOnce([line(1_001)]);

@@ -42,6 +42,16 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // Live events can be ahead of the durable log while the server is installing a watch. Keep the
   // catch-up cursor tied to the last stored response, not the largest line currently displayed.
   const storedSeqRef = useRef(0);
+  const currentRunIdRef = useRef(runId);
+  const liveRef = useRef(live);
+  const requestEpochRef = useRef(0);
+  const requestIdRef = useRef(0);
+  // Update during render so a response arriving between render and effect cleanup is already stale.
+  currentRunIdRef.current = runId;
+  if (liveRef.current !== live) {
+    liveRef.current = live;
+    requestEpochRef.current += 1;
+  }
   const batcherRef = useRef<FrameBatcher<LogLine> | null>(null);
 
   // Reconnect readiness follows the log mode the committed view currently renders, even when
@@ -57,6 +67,9 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // Initial load for this run.
   useEffect(() => {
     let cancelled = false;
+    const requestId = ++requestIdRef.current;
+    const isCurrent = () => !cancelled && currentRunIdRef.current === runId
+      && requestIdRef.current === requestId;
     setLines([]);
     storedSeqRef.current = 0;
     setLoaded(false);
@@ -65,7 +78,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
     fetchAllLogs(runId)
       .then((all) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(all));
         setLines((prev) => mergeLogLines(prev, all));
         setLoaded(true);
@@ -106,8 +119,13 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const catchUp = async (afterSubscription = false) => {
     if (!runId) return;
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode, afterSubscription);
+    const requestId = ++requestIdRef.current;
+    const requestEpoch = requestEpochRef.current;
+    const isCurrent = () => currentRunIdRef.current === runId
+      && requestEpochRef.current === requestEpoch && requestIdRef.current === requestId;
     try {
       const more = await fetchLogsAfter(runId, storedSeqRef.current);
+      if (!isCurrent()) return;
       storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
       eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
@@ -152,10 +170,11 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
 
   // Lines emitted while the stream was down are never replayed, so fetch them on reconnect.
   useEffect(() => {
-    // Live status turns true only after every reconnect subscription has been acknowledged.
-    if (runId && loaded && live) void catchUp(true);
+    // A run discovered on an already-open socket has its own acknowledgement; the shared live
+    // status cannot prove that this newly added watch is installed yet.
+    if (runId && loaded && live && subscribedRunId === runId) void catchUp(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, live, runId]);
+  }, [loaded, live, runId, subscribedRunId]);
 
   return { lines, loading: !!runId && !loaded && !error, error: error ? (error as Error) : undefined };
 }
