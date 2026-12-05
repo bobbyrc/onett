@@ -46,7 +46,8 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     if (head === 'runs' && !a) return byStatus(o.runs);
     if (head === 'tasks' && !a) return byStatus(o.tasks);
     if (head === 'tasks' && a && !b) {
-      return { task: o.tasks.find((t) => t.id === a) ?? o.tasks[0] ?? d.tasks[0], runs: [], approvals: o.approvals.filter((x) => x.task_id === a), children: [] };
+      const children = a === d.T_ELAPSED.id ? [d.T_ELAPSED_REVIEW] : [];
+      return { task: o.tasks.find((t) => t.id === a) ?? o.tasks[0] ?? d.tasks[0], runs: [], approvals: o.approvals.filter((x) => x.task_id === a), children };
     }
   }
   switch (head) {
@@ -69,7 +70,7 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
         task: [...d.tasks, d.gaveUpTask, d.cancelledTask, d.lastAttemptTask, ...d.endingTasks].find((t) => t.id === a) ?? d.tasks[0],
         runs: [...d.runs, ...d.endingRuns].filter((r) => r.task_id === a),
         approvals: d.approvals.filter((x) => x.task_id === a),
-        children: a === d.IDS.task ? d.tasks.slice(6, 8) : [],
+        children: a === d.IDS.task ? d.tasks.filter((task) => task.parent_id === a) : a === d.T_ELAPSED.id ? [d.T_ELAPSED_REVIEW] : [],
       };
     case 'goals':
       return a
