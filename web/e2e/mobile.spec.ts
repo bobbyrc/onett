@@ -1019,6 +1019,8 @@ for (const vp of VIEWPORTS) {
       const delayedAcks: Array<() => void> = [];
       const fallbackPolls: Array<() => Promise<void>> = [];
       const catchUpPages: Array<() => Promise<void>> = [];
+      const catchUpCursors: number[] = [];
+      let reconnectSocket: { send: (message: string) => void } | undefined;
       let reconnectRequestCount = 0;
       const pageOf = (start: number, count = 1_000) => Array.from({ length: count }, (_, index) => ({
         run_id: RUN_ID,
@@ -1030,6 +1032,7 @@ for (const vp of VIEWPORTS) {
       await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
         if (sockets.length < 2) return route.fulfill({ json: [] });
         reconnectRequestCount += 1;
+        catchUpCursors.push(Number(new URL(route.request().url()).searchParams.get('after') ?? 0));
         if (reconnectRequestCount === 1) {
           await new Promise<void>((resolve) => {
             fallbackPolls.push(async () => {
@@ -1048,6 +1051,7 @@ for (const vp of VIEWPORTS) {
         });
       });
       await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        if (sockets.length > 0) reconnectSocket = ws;
         sockets.push(() => ws.close());
         ws.onMessage((raw) => {
           const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
@@ -1071,14 +1075,23 @@ for (const vp of VIEWPORTS) {
       await expect.poll(() => fallbackPolls.length).toBe(1);
       await fallbackPolls[0]!();
       await expect(warning).toBeVisible();
+      // The socket can deliver a later line while an earlier stored line is still missing.
+      // The following HTTP catch-up must continue from the confirmed stored cursor (1).
+      reconnectSocket!.send(JSON.stringify({ kind: 'event', event: {
+        id: 10, type: 'run.log', time: '2026-11-05T12:00:01Z',
+        data: [{ run_id: RUN_ID, seq: 3, time: '2026-11-05T12:00:01Z', kind: 'text', text: 'line 3' }],
+      } }));
       delayedAcks[0]!();
       await expect.poll(() => catchUpPages.length).toBe(1);
+      expect(catchUpCursors.at(-1)).toBe(1);
       await expect(warning).toBeVisible();
       await catchUpPages[0]!();
       await expect.poll(() => catchUpPages.length).toBe(2);
       await expect(warning).toBeVisible();
       await catchUpPages[1]!();
       await expect(warning).toHaveCount(0);
+      await expect(page.getByText('line 2', { exact: true })).toBeVisible();
+      await expect(page.getByText('line 3', { exact: true })).toBeVisible();
     });
 
     test('Run Detail waits for finished logs after a live run ends during reconnect', async ({ page }) => {

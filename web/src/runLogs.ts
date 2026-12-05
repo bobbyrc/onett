@@ -39,6 +39,9 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const live = useLiveStatus() === 'live';
   const logMode = active ? 'live' : 'finished';
   const linesRef = useRef<LogLine[]>([]);
+  // Live events can be ahead of the durable log while the server is installing a watch. Keep the
+  // catch-up cursor tied to the last stored response, not the largest line currently displayed.
+  const storedSeqRef = useRef(0);
   const batcherRef = useRef<FrameBatcher<LogLine> | null>(null);
 
   // Reconnect readiness follows the log mode the committed view currently renders, even when
@@ -55,6 +58,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   useEffect(() => {
     let cancelled = false;
     setLines([]);
+    storedSeqRef.current = 0;
     setLoaded(false);
     setError(null);
     if (!runId) return;
@@ -62,6 +66,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     fetchAllLogs(runId)
       .then((all) => {
         if (cancelled) return;
+        storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(all));
         setLines((prev) => mergeLogLines(prev, all));
         setLoaded(true);
         eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
@@ -102,7 +107,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (!runId) return;
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode, afterSubscription);
     try {
-      const more = await fetchLogsAfter(runId, maxSeq(linesRef.current));
+      const more = await fetchLogsAfter(runId, storedSeqRef.current);
+      storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
       eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
     } catch {
