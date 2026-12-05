@@ -36,6 +36,12 @@ export function AgentSaveFailure({ error }: { error: unknown }) {
           reload the page.
         </Callout>
       );
+    case 'rolled-back':
+      return (
+        <Callout tone="danger" title="Not saved">
+          Onett restored the previous settings after reload failed: {failure.message}
+        </Callout>
+      );
     case 'error':
       return <ErrorLine error={failure.error} />;
   }

@@ -197,6 +197,20 @@ describe('Loops settings', () => {
     expect(screen.getAllByLabelText('Enabled').some((control) => (control as HTMLSelectElement).value === 'on')).toBe(true);
   });
 
+  it('replaces a previous Self-update command hint with a later save failure', async () => {
+    mocks.loopRows = [{ ...row('onett', false), name: 'self_update' }];
+    const { ApiError, ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(422, 'invalid', [{ path: 'loops.self_update.command', message: 'required' }]))
+      .mockRejectedValueOnce(new ApiError(500, 'the config was saved, but the daemon could not reload it: store unavailable'));
+    renderPage();
+    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect((await screen.findAllByRole('link', { name: 'Self-update settings' })).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Save failed; Onett restored the previous settings.'))).toBe(true));
+    expect(screen.getAllByRole('alert').some((alert) => within(alert).queryByRole('link', { name: 'Self-update settings' }) !== null)).toBe(false);
+  });
+
   it('keeps a rejected factory draft and explains that reload failure rolled settings back', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: listen failed'));
