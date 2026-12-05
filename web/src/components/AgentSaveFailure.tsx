@@ -39,7 +39,7 @@ export function AgentSaveFailure({ error }: { error: unknown }) {
     case 'rolled-back':
       return (
         <Callout tone="danger" title="Not saved">
-          Onett restored the previous settings after reload failed: {failure.message}
+          {failure.restored ? 'Onett restored the previous settings after reload failed: ' : 'Onett could not confirm restoration of the previous settings after reload failed: '}{failure.message}
         </Callout>
       );
     case 'error':

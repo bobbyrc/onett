@@ -127,7 +127,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
     expect(await screen.findByText(/Couldn’t load latest settings/)).toBeTruthy();
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
@@ -149,7 +149,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
     expect(await screen.findByText(/Couldn’t load latest settings/)).toBeTruthy();
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
@@ -157,6 +157,22 @@ describe('Loops settings', () => {
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('off'));
     expect(screen.getByLabelText('Run every')).toHaveValue('7m');
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
+  });
+
+  it('prevents replacing a project draft while its conflict refresh is pending', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(409, 'changed', []));
+    let finishRefresh!: (value: unknown) => void;
+    mocks.documentRefetch.mockImplementation(() => new Promise((resolve) => { finishRefresh = resolve; }));
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
+    expect(screen.getAllByRole('button', { name: 'Cancel' })[0]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+    finishRefresh({ isError: false, data: { ...configDoc, version: 'v2' } });
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Cancel' })[0]).toBeEnabled());
   });
 
   it('does not let a pending factory save close or replace its editor', () => {
@@ -224,6 +240,18 @@ describe('Loops settings', () => {
     expect(screen.queryByText(/^Settings saved\./)).toBeNull();
     expect((mocks.document as typeof configDoc).document.loops.issue_intake.every).toBe('5m');
     expect((mocks.document as typeof configDoc).document.loops.issue_intake.enabled).toBe(true);
+  });
+
+  it('does not claim restored settings when the API reports rollback failure', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: listen failed (also failed to restore config: disk full)'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Onett could not confirm restoration of the previous settings.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('the config was saved');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
   });
 
   it('clears only the factory interval when the enabled override is Off', async () => {
