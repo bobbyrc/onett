@@ -74,6 +74,17 @@ export class EventStream {
     this.queryClient = queryClient;
     this.unsubscribeQueryCache?.();
     this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'observerAdded' && this.refreshQueries && event.query.isActive()
+        && !this.refreshQueries.has(event.query.queryHash)) {
+        const query = event.query;
+        this.refreshQueries.add(query.queryHash);
+        // Navigation can mount a query after the reconnect's initial invalidation batch. Fetch
+        // that route too, so the warning follows the view the owner is looking at now.
+        void queryClient.invalidateQueries({ predicate: (candidate) => candidate.queryHash === query.queryHash }, { throwOnError: true })
+          .catch(() => {
+            // Keep the warning until a later successful fetch of this active query.
+          });
+      }
       if (event.type === 'updated' && event.action.type === 'fetch' && this.refreshQueries && event.query.state.isInvalidated) {
         this.refreshFetches.add(event.query.queryHash);
         this.refreshSucceeded.delete(event.query.queryHash);

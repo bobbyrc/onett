@@ -459,7 +459,10 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
-        if (scene.name === 'chat-offline') await page.context().setOffline(true);
+        if (scene.name === 'chat-offline') {
+          await page.getByLabel('Message the orchestrator').fill('unsent offline draft');
+          await page.context().setOffline(true);
+        }
         if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.

@@ -150,10 +150,12 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('location', { protocol, host: 'onett.test' });
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
-    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
+    let active = true;
+    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => active };
+    const queries = [activeQuery];
     const cacheListeners = new Set<(event: unknown) => void>();
     const queryCache = {
-      getAll: () => [activeQuery],
+      getAll: () => queries,
       subscribe: (listener: (event: never) => void) => { cacheListeners.add(listener as (event: unknown) => void); return () => cacheListeners.delete(listener as (event: unknown) => void); },
     };
     const invalidateQueries = vi.fn().mockImplementation(() => {
@@ -165,7 +167,7 @@ describe('EventStream over WebSocket', () => {
     const stream = new EventStream();
     started = stream;
     stream.start(client);
-    return { stream, client, invalidateQueries, cancelQueries, activeQuery, cacheListeners };
+    return { stream, client, invalidateQueries, cancelQueries, activeQuery, cacheListeners, queries, deactivateActiveQuery: () => { active = false; } };
   }
 
   // Waits out a failed connect: getStats fails here (no server), then the backoff timer runs.
@@ -233,6 +235,32 @@ describe('EventStream over WebSocket', () => {
     for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
     finishRefresh();
     await Promise.resolve();
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('refreshes a newly mounted active route before clearing stale status', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners, queries, deactivateActiveQuery } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+
+    const usersQuery = { queryHash: 'users-route', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
+    deactivateActiveQuery();
+    for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: activeQuery });
+    queries.push(usersQuery);
+    for (const listener of cacheListeners) listener({ type: 'observerAdded', query: usersQuery });
+    expect(invalidateQueries).toHaveBeenLastCalledWith(
+      { predicate: expect.any(Function) },
+      { throwOnError: true },
+    );
+    expect((invalidateQueries.mock.calls.at(-1)![0] as { predicate: (query: { queryHash: string }) => boolean }).predicate(usersQuery)).toBe(true);
+    expect(stream.isStale()).toBe(true);
+
+    usersQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'fetch' } });
+    usersQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'success', manual: false } });
     expect(stream.isStale()).toBe(false);
   });
 

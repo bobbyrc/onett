@@ -654,6 +654,15 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
       await expect(warning).toHaveCount(1);
+      if (vp.width === 390) {
+        await page.locator('.chat-page').evaluate((el) => el.style.setProperty('--composer-inset', '34px'));
+        const bounds = await page.evaluate(() => {
+          const composer = document.querySelector('.composer-dock')!.getBoundingClientRect();
+          return { documentHeight: document.documentElement.scrollHeight, viewportHeight: window.innerHeight, composerBottom: composer.bottom };
+        });
+        expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+        expect(bounds.composerBottom).toBeLessThanOrEqual(bounds.viewportHeight - 33);
+      }
 
       await page.context().setOffline(false);
       await expect(warning).toHaveCount(0);
@@ -705,6 +714,41 @@ for (const vp of VIEWPORTS) {
       await expect(warning).toHaveCount(0);
       await expect(announcer).toHaveText('Connection restored.');
       await expect(announcer).toHaveAttribute('data-announcer-probe', 'same-node');
+    });
+
+    test('a newly opened route can satisfy the latest reconnect refresh', async ({ page }) => {
+      await mockBackend(page);
+      const held: Array<() => Promise<void>> = [];
+      const sockets: Array<{ drop: () => void }> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          held.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => held.length).toBe(1);
+
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await page.getByRole('link', { name: 'Users' }).click();
+      await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+      await expect(warning).toHaveCount(0);
+      expect(held).toHaveLength(1);
     });
 
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
