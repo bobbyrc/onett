@@ -12,8 +12,8 @@ import { mockBackend } from './mock';
 const OUT = 'e2e-results/chat-shots';
 
 const VARIANTS = [
-  { name: 'desktop-light', scheme: 'light', viewport: { width: 1280, height: 800 }, dpr: 1, mobile: false },
-  { name: 'desktop-dark', scheme: 'dark', viewport: { width: 1280, height: 800 }, dpr: 1, mobile: false },
+  { name: 'desktop-light', scheme: 'light', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
+  { name: 'desktop-dark', scheme: 'dark', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
   { name: 'iphone-light', scheme: 'light', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
   { name: 'iphone-dark', scheme: 'dark', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
 ] as const;
@@ -310,12 +310,18 @@ const SCENES: Scene[] = [
     path: `/chat/${CONV_ID}`,
     ready: '.activity-lost',
     setup: async (page) => {
+      await page.addInitScript((id) => localStorage.setItem(`onett.chat.draft.${id}`, 'unsent stale-view draft'), CONV_ID);
       const live = conv({ busy: true, active_run_id: RUN_ID });
       await json(page, '**/api/v1/conversations', [live]);
-      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });
+      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: Array.from({ length: 24 }, (_, i) => ({
+        ...THREAD[0]!,
+        id: `offline-message-${i}`,
+        text: `Offline thread history ${i + 1}: the transcript remains available while updates reconnect.`,
+      })) });
       await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
       await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
       await page.route('**/api/v1/**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
+      await page.addInitScript(({ key }) => localStorage.setItem(key, 'unsent draft'), { key: `onett.chat.draft.${CONV_ID}` });
     },
   },
   {
@@ -458,6 +464,24 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
+        if (scene.name === 'chat-offline') {
+          await page.getByLabel('Message the orchestrator').fill('unsent offline draft');
+          await page.context().setOffline(true);
+          const warning = page.locator('.connection-warning');
+          await expect(warning).toContainText('Reconnecting…');
+          await expect(warning).toContainText('Updates may be out of date.');
+          await expect(page.getByLabel('Message the orchestrator')).toHaveValue('unsent offline draft');
+          const bounds = await page.evaluate(() => {
+            const composer = document.querySelector('.composer-dock')!.getBoundingClientRect();
+            return {
+              documentHeight: document.documentElement.scrollHeight,
+              viewportHeight: window.innerHeight,
+              composerBottom: composer.bottom,
+            };
+          });
+          expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+          expect(bounds.composerBottom).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+        }
         if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.

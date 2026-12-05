@@ -476,6 +476,41 @@ pre,
   min-width: 0;
 }
 
+.connection-warning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  font-size: 14px;
+}
+
+@media (min-width: 760px) {
+  /* Keep Chat and its reconnect notice within the viewport. The transcript owns the remaining
+     space and scrolls internally, so the notice never pushes the composer below the window. */
+  .main:has(.chat-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .main:has(.chat-page) .chat-page {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .main:has(.chat-page) .connection-warning {
+    flex: none;
+  }
+}
+
 .page-header {
   display: flex;
   align-items: center;
@@ -2225,6 +2260,26 @@ a.board-window:hover .board-name {
 
   .main {
     padding: 16px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  /* Keep the reconnect notice inside Chat's bounded layout so it takes space from the message
+     rail instead of extending the document below the fixed composer. */
+  .main:has(.chat-page) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: calc(100dvh - var(--topbar-h));
+  }
+
+  .main:has(.chat-page) .chat-page {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .main:has(.chat-page) .connection-warning {
+    flex: none;
+    margin-bottom: 8px;
   }
 
   .connect {
