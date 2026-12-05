@@ -88,7 +88,14 @@ export function ApprovalCard({ approval, showTask = true }: { approval: Approval
             ) : null}
           </dl>
         ) : null}
-        <ClampedMarkdown text={approval.reason} lines={3} />
+        {/* A merge reason is built from the risk and reasons the gate already shows, then a bare PR link. */}
+        {approval.kind === 'merge' && task?.risk ? null : <ClampedMarkdown text={approval.reason} lines={3} />}
+        {summary && showTask ? (
+          <section className="approval-section">
+            <h4>What changed</h4>
+            <ClampedMarkdown text={summary} lines={3} />
+          </section>
+        ) : null}
         {approval.note ? <p className="small">Note: {approval.note}</p> : null}
         {pending && canOperate ? (
           <div className="decide">
@@ -106,16 +113,16 @@ export function ApprovalCard({ approval, showTask = true }: { approval: Approval
             <ErrorLine error={decide.error} />
           </div>
         ) : null}
-        {summary && showTask ? (
-          <section className="approval-section">
-            <h4>What changed</h4>
-            <ClampedMarkdown text={summary} lines={3} />
-          </section>
-        ) : null}
         {detail.isSuccess ? (
           <section className="approval-section">
             <h4>Reviewer</h4>
-            {review?.summary ? <ClampedMarkdown text={review.summary} lines={3} /> : <p className="muted small">No review yet</p>}
+            {review?.summary ? (
+              <ClampedMarkdown text={review.summary} lines={3} />
+            ) : (
+              <p className="muted small">
+                No reviewer notes for the approved commit{approval.head_sha ? ` ${shortSha(approval.head_sha)}` : ''}.
+              </p>
+            )}
           </section>
         ) : null}
       </div>

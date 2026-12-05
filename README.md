@@ -346,8 +346,9 @@ as in `onett task create -h`.
 
 On macOS, `onett service install` keeps the daemon running in the background and restarts it if it
 crashes. It uses launchd, the macOS service manager, which reads a plist file (an XML settings file)
-from `~/Library/LaunchAgents`. The daemon's log is `onett.log` in the config's data directory
-(`server.data_dir`, `~/.local/share/onett` by default).
+from `~/Library/LaunchAgents`. The daemon's log is `~/Library/Logs/onett/onett.log`,
+outside the data directory because launchd opens it before onett starts and macOS refuses launchd
+a data directory on an external volume.
 
 The Config page's **Restart now** button (owner only, `POST /restart`) restarts the daemon after a
 change to `server.addr` or `server.data_dir`. It shuts down the way SIGTERM does, then: under this

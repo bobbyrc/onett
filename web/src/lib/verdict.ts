@@ -1,4 +1,5 @@
 // The one sentence at the top of the Overview page: what the board says about the line right now.
+import { approvalSubject } from './approvals';
 import { ageWords, type Need } from './needs';
 
 export interface Verdict {
@@ -33,7 +34,12 @@ export function needAnchor(key: string): string {
 
 function linkFor(need: Need): VerdictLink {
   const target = needAnchor(need.key);
-  if (need.kind === 'approval') return { label: `${capFirst(words(need.approval.kind))} approval on ${need.project}`, target };
+  if (need.kind === 'approval') {
+    return {
+      label: `${capFirst(words(need.approval.kind))} approval on ${need.project}: ${short(approvalSubject(need.approval))}`,
+      target,
+    };
+  }
   const { problem } = need;
   if (problem.kind === 'blocked_tasks') {
     return { label: problem.count >= 2 ? `${problem.count} blocked on ${need.project}` : `Blocked on ${need.project}`, target };
@@ -141,7 +147,7 @@ function partsFor(input: VerdictInput): Parts {
   if (top.kind === 'approval') {
     const approval = top.approval;
     lead = `${capFirst(words(approval.kind))} approval on ${project}, asked ${age} ago:`;
-    start = sentence(short(approval.title));
+    start = sentence(short(approvalSubject(approval)));
   } else {
     const problem = top.problem;
     if (problem.kind === 'blocked_tasks') {
