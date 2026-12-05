@@ -310,6 +310,7 @@ const SCENES: Scene[] = [
     path: `/chat/${CONV_ID}`,
     ready: '.activity-lost',
     setup: async (page) => {
+      await page.addInitScript((id) => localStorage.setItem(`onett.chat.draft.${id}`, 'unsent stale-view draft'), CONV_ID);
       const live = conv({ busy: true, active_run_id: RUN_ID });
       await json(page, '**/api/v1/conversations', [live]);
       await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });

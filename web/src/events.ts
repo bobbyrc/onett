@@ -58,8 +58,8 @@ export class EventStream {
   private refreshGeneration = 0;
   private refreshQueries: Set<string> | null = null;
   private refreshSucceeded = new Set<string>();
+  private refreshPendingRunLogs = new Set<string>();
   private refreshFetchOwners = new Map<string, number>();
-  private refreshCheckScheduled = false;
   private refreshRouteChanging = false;
   private unsubscribeQueryCache: (() => void) | null = null;
   private readonly listeners = new Set<Listener>();
@@ -101,12 +101,21 @@ export class EventStream {
         if (this.refreshFetchOwners.get(hash) === this.refreshGeneration) {
           this.refreshFetchOwners.delete(hash);
           this.refreshSucceeded.add(hash);
+          // Conversation responses can introduce run IDs whose log queries mount on the next
+          // React render. Let Chat commit those dependent observers before checking readiness.
+          const runIds = this.unobservedRunLogIds(event.query);
+          if (runIds.length > 0) {
+            runIds.forEach((id) => this.refreshPendingRunLogs.add(id));
+            this.refreshRouteChanging = true;
+          }
+          if (event.query.queryKey?.[0] === 'run-logs' && typeof event.query.queryKey[1] === 'string') {
+            this.refreshPendingRunLogs.delete(event.query.queryKey[1]);
+          }
         }
       }
-      // Observer removal precedes destination observer addition during route changes. Defer only
-      // removals so the destination can register, while successful fetches settle immediately.
-      if (event.type === 'observerRemoved') this.scheduleRefreshCheck();
-      else this.finishRefreshIfReady();
+      // Observer removal precedes destination observer addition. Wait for the route's commit
+      // signal before deciding whether the destination view has fresh data.
+      if (event.type !== 'observerRemoved') this.finishRefreshIfReady();
     });
     this.running = true;
     window.addEventListener('online', this.retryNow);
@@ -120,6 +129,7 @@ export class EventStream {
     this.unsubscribeQueryCache = null;
     this.refreshQueries = null;
     this.refreshSucceeded.clear();
+    this.refreshPendingRunLogs.clear();
     this.refreshFetchOwners.clear();
     this.refreshRouteChanging = false;
     window.removeEventListener('online', this.retryNow);
@@ -148,9 +158,20 @@ export class EventStream {
   }
 
   /** Marks the router's destination view as mounted so reconnect readiness uses its queries. */
-  routeSettled(): void {
+  routeSettled(runIds?: readonly string[]): void {
     if (!this.refreshQueries || !this.refreshRouteChanging) return;
     this.refreshRouteChanging = false;
+    if (runIds) {
+      const visible = new Set(runIds);
+      for (const id of this.refreshPendingRunLogs) if (!visible.has(id)) this.refreshPendingRunLogs.delete(id);
+    } else {
+      this.refreshPendingRunLogs.clear();
+    }
+    this.finishRefreshIfReady();
+  }
+
+  runLogReadSettled(runId: string): void {
+    if (!this.refreshQueries || !this.refreshPendingRunLogs.delete(runId)) return;
     this.finishRefreshIfReady();
   }
 
@@ -218,6 +239,7 @@ export class EventStream {
     if (this.refreshRouteChanging) return;
     const queries = this.queryClient.getQueryCache().getAll();
     const active = queries.filter((query) => query.isActive());
+    if (this.refreshPendingRunLogs.size > 0) return;
     for (const query of active) {
       this.refreshQueries.add(query.queryHash);
     }
@@ -241,14 +263,26 @@ export class EventStream {
     this.refreshSucceeded.delete(hash);
   }
 
-  private scheduleRefreshCheck(): void {
-    if (this.refreshCheckScheduled) return;
-    this.refreshCheckScheduled = true;
-    setTimeout(() => {
-      this.refreshCheckScheduled = false;
-      this.refreshRouteChanging = false;
-      this.finishRefreshIfReady();
-    }, 50);
+  private unobservedRunLogIds(query: { queryKey: QueryKey; state: { data: unknown } }): string[] {
+    const kind = query.queryKey?.[0];
+    if (kind !== 'conversation' && kind !== 'task-conversation') return [];
+    const data = query.state.data as {
+      messages?: Array<{ run_id?: string }>;
+      conversation?: { active_run_id?: string };
+      runs?: Array<{ id?: string }>;
+      live_run_id?: string;
+    } | undefined;
+    const runIds = new Set([
+      ...(data?.messages ?? []).map((message) => message.run_id),
+      data?.conversation?.active_run_id,
+      ...(data?.runs ?? []).map((run) => run.id),
+      data?.live_run_id,
+    ].filter((id): id is string => !!id));
+    if (runIds.size === 0) return [];
+    const observed = new Set(this.queryClient?.getQueryCache().getAll()
+      .filter((candidate) => candidate.isActive() && candidate.queryKey[0] === 'run-logs')
+      .map((candidate) => candidate.queryKey[1]) ?? []);
+    return [...runIds].filter((id) => !observed.has(id));
   }
 
   // Live when the socket is open and every gated watch is confirmed (or released). Components run
@@ -323,6 +357,7 @@ export class EventStream {
         this.refreshQueries = new Set(client?.getQueryCache().getAll()
           .filter((query) => query.isActive()).map((query) => query.queryHash) ?? []);
         this.refreshSucceeded.clear();
+        this.refreshPendingRunLogs.clear();
         this.refreshFetchOwners.clear();
         this.refreshRouteChanging = false;
         for (const query of client?.getQueryCache().getAll() ?? []) {
@@ -353,6 +388,7 @@ export class EventStream {
           .map(([hash]) => hash));
         this.refreshQueries = null;
         this.refreshSucceeded.clear();
+        this.refreshPendingRunLogs.clear();
         this.refreshFetchOwners.clear();
         this.refreshRouteChanging = false;
         this.setStale(true);

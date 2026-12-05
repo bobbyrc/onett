@@ -299,7 +299,7 @@ describe('EventStream over WebSocket', () => {
     departedQuery.active = false;
     for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: departedQuery });
     expect(stream.isStale()).toBe(true);
-    await vi.advanceTimersByTimeAsync(50);
+    stream.routeSettled();
     expect(stream.isStale()).toBe(false);
   });
 

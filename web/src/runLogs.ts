@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getRunLogs } from './api';
-import { subscribe, useLiveStatus, watch } from './events';
+import { eventStream, subscribe, useLiveStatus, watch } from './events';
 import { keys } from './keys';
 import { createFrameBatcher, type FrameBatcher } from './lib/frameBatch';
 import { maxSeq, mergeLogLines } from './lib/logs';
@@ -53,6 +53,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
         if (cancelled) return;
         setLines((prev) => mergeLogLines(prev, all));
         setLoaded(true);
+        eventStream.runLogReadSettled(runId);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(err);
@@ -91,6 +92,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     try {
       const more = await getRunLogs(runId, { after: maxSeq(linesRef.current), limit: PAGE });
       if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
+      eventStream.runLogReadSettled(runId);
     } catch {
       // The next poll or reconnect tries again.
     }

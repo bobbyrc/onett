@@ -764,6 +764,56 @@ for (const vp of VIEWPORTS) {
       expect(held).toHaveLength(1);
     });
 
+    test('Chat waits for logs of a run discovered during reconnect', async ({ page }) => {
+      await mockBackend(page);
+      const discoveredRun = 'run-discovered-on-reconnect';
+      let sockets = 0;
+      let dropSocket: (() => void) | undefined;
+      let releaseConversation: (() => Promise<void>) | undefined;
+      let releaseLogs: (() => Promise<void>) | undefined;
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          releaseConversation = async () => {
+            await route.fulfill({ json: {
+              conversation: conversations[0],
+              messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+            } });
+            resolve();
+          };
+        });
+      });
+      await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
+        await new Promise<void>((resolve) => {
+          releaseLogs = async () => {
+            await route.fulfill({ json: [] });
+            resolve();
+          };
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets += 1;
+        dropSocket = () => ws.close();
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets).toBe(1);
+      const warning = page.locator('.connection-warning');
+      dropSocket?.();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseConversation).toBeDefined();
+      await releaseConversation!();
+      await expect.poll(() => releaseLogs).toBeDefined();
+      await expect(page.getByText('Loading…')).toHaveCount(0);
+      await expect(warning).toBeVisible();
+      await releaseLogs!();
+      await expect(warning).toHaveCount(0);
+    });
+
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
       await mockBackend(page);
       const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));
