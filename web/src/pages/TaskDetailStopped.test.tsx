@@ -82,7 +82,8 @@ describe('TaskDetail stopped tasks', () => {
   it('shows blocked time and the error, with the Overview toggle words', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
-    show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: '2026-11-05T01:00:00Z' });
+    const blockedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: blockedAt });
     expect(screen.getByText(/^Blocked .*ago\.$/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show full error' })).toBeTruthy();
   });
