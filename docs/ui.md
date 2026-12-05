@@ -999,11 +999,11 @@ to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>
 #### Capture and export the baseline
 
 From the repository root, use the run's base ref (`ONETT_BASE_REF`) to extract a disposable
-checkout into a fresh scratch directory outside the task checkout. This keeps the task branch
+checkout into a fresh directory under `$ONETT_SCRATCH`, outside the task checkout. This keeps the task branch
 and its edits available for the after shots. Run the steps in the same Bash or Zsh shell.
 
 ```sh
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/onett-shots.XXXXXXXX") &&
+scratch=$(mktemp -d "${ONETT_SCRATCH:?}/shots.XXXXXXXX") &&
   (set -o pipefail; git archive "${ONETT_BASE_REF:?set the base ref}" | tar -xf - -C "$scratch")
 ```
 
@@ -1028,9 +1028,11 @@ For Chat, select the relevant PNGs from `web/e2e-results/chat-shots/` in the scr
 Capture after shots from the task checkout and export them to `$ONETT_OUTBOX/shots/after/`.
 Open the exported images and check them before reporting.
 
-Leave scratch for the environment's lifecycle cleanup when agent cleanup is restricted. Keep
-optional cleanup out of capture and export commands. The usual rule still applies to every
-command: if a tool denies it, stop and report the denial without retrying or working around it.
+Leave the scratch checkout in place. `$ONETT_SCRATCH` is a directory onett makes for each run
+outside the worktree and deletes once the run has ended. Never delete it yourself: some agent
+CLIs refuse `rm -rf`, and a refused command blocks the task. The usual rule still applies to
+every command: if a tool denies it, stop and report the denial without retrying or working
+around it.
 
 ### Real-app shots: `scripts/shoot-live.mjs`
 

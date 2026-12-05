@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/bobbyrc/onett/internal/config"
@@ -32,6 +33,8 @@ type preflight struct {
 	// readDir is the probe; tests replace it. timeout bounds one probe.
 	readDir func(path string) error
 	timeout time.Duration
+	// freeBytes reports the space available to onett on the disk holding path; tests replace it.
+	freeBytes func(path string) (uint64, error)
 
 	mu       sync.Mutex
 	results  map[string]domain.Preflight
@@ -41,7 +44,14 @@ type preflight struct {
 
 func newPreflight() *preflight {
 	return &preflight{
-		readDir:  func(path string) error { _, err := os.ReadDir(path); return err },
+		readDir: func(path string) error { _, err := os.ReadDir(path); return err },
+		freeBytes: func(path string) (uint64, error) {
+			var st syscall.Statfs_t
+			if err := syscall.Statfs(path, &st); err != nil {
+				return 0, err
+			}
+			return uint64(st.Bavail) * uint64(st.Bsize), nil
+		},
 		timeout:  preflightTimeout,
 		results:  map[string]domain.Preflight{},
 		stuck:    map[string]chan struct{}{},
@@ -134,10 +144,13 @@ func (e *Engine) checkPreflight(ctx context.Context, p *config.Project) domain.P
 	res := domain.Preflight{Project: p.Name, OK: true, CheckedAt: now}
 	for _, dir := range e.preflightDirs(p) {
 		if msg := pf.probe(dir); msg != "" {
-			res.OK, res.Path, res.Error = false, dir, msg
+			res.OK, res.Path, res.Error = false, dir, "cannot read: "+msg
 			res.Fix = preflightFixText(dir)
 			break
 		}
+	}
+	if res.OK {
+		res = e.checkFreeDisk(p, res)
 	}
 	pf.mu.Lock()
 	pf.results[p.Name] = res
@@ -145,8 +158,33 @@ func (e *Engine) checkPreflight(ctx context.Context, p *config.Project) domain.P
 	pf.notified[p.Name] = !res.OK
 	pf.mu.Unlock()
 	if first {
-		msg := res.Summary() + ". No runs start for project " + p.Name + " until it is readable."
-		e.notify(ctx, notify.PriorityHigh, "Cannot read a tool directory", msg, "/")
+		msg := res.Summary() + ". No runs start for project " + p.Name + " until this is fixed."
+		e.notify(ctx, notify.PriorityHigh, "Runs held for "+p.Name, msg, "/")
+	}
+	return res
+}
+
+// checkFreeDisk fails res when the disk under the project's path or the worktrees has less free
+// space than limits.min_free_disk. A path whose space cannot be read is skipped: the read probe
+// above already judged whether it is usable.
+func (e *Engine) checkFreeDisk(p *config.Project, res domain.Preflight) domain.Preflight {
+	minFree := e.Config().Limits.MinFreeDisk
+	if minFree <= 0 {
+		return res
+	}
+	dirs := []string{p.Path}
+	if e.d.Workspaces != nil && e.d.Workspaces.Root != "" {
+		dirs = append(dirs, e.d.Workspaces.Root)
+	}
+	for _, dir := range dirs {
+		free, err := e.pre.freeBytes(dir)
+		if err != nil || free >= uint64(minFree) {
+			continue
+		}
+		res.OK, res.Path = false, dir
+		res.Error = fmt.Sprintf("only %.1fGB free, below limits.min_free_disk (%v)", float64(free)/(1<<30), minFree)
+		res.Fix = "free space on that disk, or move server.data_dir and the project to a disk with room"
+		return res
 	}
 	return res
 }

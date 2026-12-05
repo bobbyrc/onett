@@ -100,7 +100,9 @@ the additive migrations.
    Supervision is opt-in and never the default: the `supervised` policy, `limits`, project
    pauses, `loops.goals.enabled: false`, and `loops.self_update.enabled: false`. What stays on regardless are
    the hard limits below (principles 1 and 2, secrets never leaving the machine, the daily budget
-   for pay-per-token runs, and preflight holds for runs that would hang) and a real need for the
+   for pay-per-token runs, and preflight holds for runs that would hang or fail: an unreadable
+   tool directory, or less than `limits.min_free_disk` free under the project or the worktrees)
+   and a real need for the
    owner, who is reached through a configured notifier or channel. When a decision trades
    autonomy against caution, default to autonomy and make the caution a setting.
 1. **Agents do judgment, code does gates.** Agents write code, review diffs, triage issues and
@@ -173,6 +175,11 @@ the additive migrations.
   leftover worktrees. A cancelled task can still be retried by a person, so its worktree is
   kept while it holds uncommitted work (the retry commits it, as above) and removed when it
   holds none. Such a worktree stays until the task is retried or a person deletes the directory.
+  Each run also gets a scratch directory outside the worktree, `<data_dir>/scratch/<run>`
+  (`$ONETT_SCRATCH`), for disposable copies such as a base checkout for screenshots. It never
+  holds the agent's work, so it is removed when its run ends, whatever the task's status (or by
+  the sweep, if onett stopped before the run ended). Agents never
+  delete it themselves: some agent CLIs refuse `rm -rf`, and a refused command blocks the task.
 - **Outbox** — files an agent writes in `<worktree>/.onett-run/` to report back:
   `result.json` (status, summary, self-assessed risk, PR title/body, follow-up tasks, friction).
   Files, not network calls, so it works inside sandboxed harnesses such as Codex's.

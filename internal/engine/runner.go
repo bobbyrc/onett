@@ -207,6 +207,7 @@ func (e *Engine) taskEnv(t domain.Task, run domain.Run, p *config.Project, ws wo
 	env["ONETT_ROLE"] = config.CanonicalAgentName(t.Role)
 	env["ONETT_OUTBOX"] = filepath.Join(ws.Dir, domain.OutboxDir)
 	env["ONETT_BASE_REF"] = ws.BaseRef
+	env["ONETT_SCRATCH"] = e.runScratchDir(run.ID)
 	if t.Scoped && t.ProjectID != "" {
 		env["ONETT_TOKEN"] = auth.ProjectWorkerToken(env["ONETT_TOKEN"], t.ProjectID)
 	}
@@ -224,6 +225,7 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 	// every outcome path has recorded the run's end. Every exit path therefore sweeps. The run
 	// itself is still registered as live, so the sweep never removes its own worktree.
 	defer e.sweepWorktrees(bg, p)
+	defer e.endRunScratch(bg, run.ID)
 	defer e.guard(bg, st)
 	stopped := func() bool { return e.runStopped(ctx, st) }
 
@@ -286,6 +288,11 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 	}
 
 	env := e.taskEnv(t, run, p, ws)
+	if err := os.MkdirAll(env["ONETT_SCRATCH"], 0o700); err != nil {
+		e.finishRun(bg, run.ID, domain.RunFailed, "create scratch directory: "+err.Error())
+		e.requeueOrBlock(bg, t.ID, "workspace setup failed", err.Error())
+		return
+	}
 	// Setup and checks run with the agent's environment, not onett's: they execute code the
 	// agent may have written, so onett's tokens (GH_TOKEN and the like) must not reach them.
 	cmdEnv := sysproc.AgentEnv(e.Config().Harness[agent.Harness].InheritEnv, env)

@@ -2,9 +2,10 @@ package domain
 
 import "time"
 
-// Preflight is the daemon's last check that one project's tool directories can be read. A read
-// that blocks (a removable volume the service has no access to) hangs every agent run, so the
-// scheduler starts no run for a project while its preflight fails.
+// Preflight is the daemon's last check that one project's tool directories can be read and that
+// the disks a run writes to have room. A read that blocks (a removable volume the service has no
+// access to) hangs every agent run, and a full disk fails it, so the scheduler starts no run for a
+// project while its preflight fails.
 type Preflight struct {
 	Project   string    `json:"project"`
 	OK        bool      `json:"ok"`
@@ -16,5 +17,5 @@ type Preflight struct {
 
 // Summary is the one-line text shown in notifications and `onett status`.
 func (p Preflight) Summary() string {
-	return "cannot read " + p.Path + " (" + p.Error + "): " + p.Fix
+	return p.Path + ": " + p.Error + ": " + p.Fix
 }
