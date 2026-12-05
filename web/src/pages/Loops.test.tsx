@@ -118,7 +118,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: 0 } },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: false },
     ]);
   });
 
@@ -163,7 +163,28 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: 'off', every: '10m' } }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
+  it('saves an interval inside a nested merge-backed project loop without replacing its mapping', async () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: {
+          ...configDoc.document.projects,
+          home: { loops: { issue_intake: { '<<': [{ '<<': { enabled: false, label: 'shared' }, every: '12m' }, { description: 'keep' }] } } },
+        },
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
   });
 
   it('shows a null project Enabled value as inherited', () => {
@@ -225,7 +246,7 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: 'n', every: '10m' } }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
   it('preserves environment-backed Enabled values when only changing factory or project schedules', async () => {
@@ -250,7 +271,7 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '10m' } }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
   it('returns keyboard focus to the project edit button on Cancel', () => {
@@ -440,7 +461,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].version).toBe('v1');
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: '10m', label: 'preserve-me' } }]);
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
   it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
@@ -571,7 +592,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
     expect(mocks.save.mock.calls[1][0].version).toBe('v3');
-    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, every: '12m' } }]);
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '12m' }]);
   });
 
   it('refreshes runtime rows with config before unlocking a conflicted project editor', async () => {
@@ -834,7 +855,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).at(-1)!);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'team/service', 'loops', 'issue_intake'], value: { every: '20m' } },
+      { op: 'set', path: ['projects', 'team/service', 'loops', 'issue_intake', 'every'], value: '20m' },
     ]);
   });
 
@@ -843,7 +864,7 @@ describe('Loops settings', () => {
     saveProjectEnabled('onett', 'off');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake'], value: { enabled: false } },
+      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: false },
     ]);
   });
 
@@ -852,7 +873,7 @@ describe('Loops settings', () => {
     saveProjectEnabled('home', 'on');
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: true, every: '12m', label: 'preserve-me' } },
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: true },
     ]);
   });
 

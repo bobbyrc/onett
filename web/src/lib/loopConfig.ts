@@ -65,6 +65,20 @@ export function loopChanges(
 ): ConfigChange[] {
   const prefix = project ? ['projects', project, 'loops', loop] : ['loops', loop];
   if (project) {
+    // Patch ordinary edits at the leaf. Replacing this mapping would discard YAML merge keys,
+    // and replacing an anchored mapping would invalidate aliases that refer to it.
+    if (Object.values(values).every((value) => value !== null)) {
+      const changes: ConfigChange[] = [];
+      for (const [key, value] of Object.entries(values) as Array<[string, boolean | string]>) {
+        const current = projectLoopValue(document, project, loop, key);
+        if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
+          continue;
+        }
+        if (current !== value) changes.push({ op: 'set', path: [...prefix, key], value });
+      }
+      return changes;
+    }
+
     // DocumentTree expands aliases without retaining their source. Replace the loop mapping so
     // edits to a project loop backed by an alias or merge key never target a non-mapping parent.
     const original = getAt(document.document, prefix);
@@ -119,7 +133,7 @@ function materializeMapping(value: Record<string, unknown>): Record<string, unkn
   const result: Record<string, unknown> = {};
   // YAML sequences of merge sources give earlier mappings precedence.
   for (const source of sources.slice().reverse()) {
-    if (isMapping(source)) Object.assign(result, source);
+    if (isMapping(source)) Object.assign(result, materializeMapping(source));
   }
   for (const [key, item] of Object.entries(value)) {
     if (key !== '<<') result[key] = item;

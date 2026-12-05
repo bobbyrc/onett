@@ -120,6 +120,32 @@ describe('loopConfig', () => {
     expect(projectLoopValue(mergeSequence, 'custom', 'issue_intake', 'every')).toBe('5m');
   });
 
+  it('updates only the edited field in nested merge-backed project loops', () => {
+    const nestedMerge: ConfigDocument = {
+      ...document,
+      document: {
+        projects: {
+          custom: {
+            loops: {
+              issue_intake: {
+                '<<': [
+                  { '<<': { enabled: false, label: 'shared' }, every: '12m' },
+                  { enabled: true, every: '30m', description: 'keep this too' },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+
+    expect(projectLoopValue(nestedMerge, 'custom', 'issue_intake', 'enabled')).toBe(false);
+    expect(projectLoopValue(nestedMerge, 'custom', 'issue_intake', 'label')).toBe('shared');
+    expect(loopChanges(nestedMerge, 'issue_intake', { every: '10m' }, 'custom')).toEqual([
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+  });
+
   it('accepts Go duration forms and rejects prose and zero', () => {
     expect(validLoopDuration('30s')).toBe(true);
     expect(validLoopDuration('1h30m')).toBe(true);
