@@ -35,7 +35,7 @@ Install it with the binary at `$DOGFOOD/onett` and the config `update.sh` uses, 
 restart the right daemon. The config is `ONETT_CONFIG`, else `$DOGFOOD/onett.yaml` when it
 exists, else the example. The service records `DOGFOOD` and `PATH` from that shell. Installing
 again only restarts it; to change a recorded value, `service uninstall` and install again. Its log
-is `$DOGFOOD/data/onett.log`.
+is `~/Library/Logs/onett/onett.log`.
 
 ## Watching
 
