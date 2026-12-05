@@ -133,6 +133,55 @@ describe('Loops settings', () => {
     expect(screen.getByRole('button', { name: 'Load latest settings' })).toBeTruthy();
   });
 
+  it('keeps the factory draft through a failed refresh and replaces it only after a successful retry', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    let refreshes = 0;
+    mocks.documentRefetch.mockImplementation(async () => {
+      refreshes += 1;
+      if (refreshes === 1) return { isError: true, data: configDoc };
+      const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '7m' } } } };
+      mocks.document = latest;
+      return { isError: false, data: latest };
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load latest settings' }));
+    expect(await screen.findByText(/Couldn’t load latest settings/)).toBeTruthy();
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('off'));
+    expect(screen.getByLabelText('Run every')).toHaveValue('7m');
+    expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
+  });
+
+  it('prevents another project row from replacing the active draft while a save is pending', async () => {
+    let finishSave!: (value: unknown) => void;
+    mocks.save.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' })[0]).toBeDisabled();
+    finishSave({ version: 'v2' });
+    await waitFor(() => expect(screen.queryByLabelText('Run every')).toBeNull());
+  });
+
+  it('shows a project Self-update rollback error instead of masking it with the command hint', async () => {
+    mocks.loopRows = [{ ...row('onett', false), name: 'self_update' }];
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: store unavailable'));
+    renderPage();
+    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Save failed; Onett restored the previous settings.'))).toBe(true));
+    expect(screen.getAllByRole('alert').some((alert) => within(alert).queryByRole('link', { name: 'Self-update settings' }) !== null)).toBe(false);
+    expect(screen.getAllByLabelText('Enabled').some((control) => (control as HTMLSelectElement).value === 'on')).toBe(true);
+  });
+
   it('keeps a rejected factory draft and explains that reload failure rolled settings back', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: listen failed'));
