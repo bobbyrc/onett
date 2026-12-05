@@ -113,6 +113,9 @@ type Limits struct {
 	// owns the agent and its output, so the agent can outlive a restart of onett, which picks
 	// the run up again when it comes back. Default true; read it with RunShimOn.
 	RunShim *bool `yaml:"run_shim" json:"run_shim,omitempty" default:"true"`
+	// MinFreeDisk holds new runs of a project while the disk under its path or the worktrees has
+	// less free space than this, such as "5GB" (default 5GB): a full disk fails every run.
+	MinFreeDisk Size `yaml:"min_free_disk" json:"min_free_disk"`
 }
 
 // HarnessTypes lists the registered harness types, sorted. config cannot import the harness

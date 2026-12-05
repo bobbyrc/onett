@@ -243,6 +243,9 @@ func (c *Config) Validate() error {
 	if l.RunTimeout.Duration <= 0 {
 		add("limits.run_timeout: must be greater than 0")
 	}
+	if l.MinFreeDisk < 0 {
+		add("limits.min_free_disk: must not be negative (default 5GB), not %v", l.MinFreeDisk)
+	}
 	if l.MaxAttempts <= 0 {
 		add("limits.max_attempts: must be greater than 0")
 	}

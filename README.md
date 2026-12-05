@@ -27,7 +27,8 @@ What stops it:
 - **Hard limits that stay on.** A denied tool call is never retried in the same form, and a run with
   no output for `limits.stall_timeout` stops; both block the task with the reason. Secrets never go
   into repositories, logs or chat. The daily budget stops new runs that bill per token. A
-  preflight check holds runs that would hang, such as an unreadable directory.
+  preflight check holds runs that would hang or fail, such as an unreadable directory or a disk
+  with less free space than `limits.min_free_disk` (default 5GB).
 - **A real need for you.** When an agent reports that it needs a human, a task runs out of
   `limits.max_attempts`, or a goal cannot move on, the task or goal is `blocked` and onett tells you
   through the notifier or channel you configured (ntfy, Telegram, Discord and so on).

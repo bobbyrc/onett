@@ -57,7 +57,9 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
    Supervision is opt-in and never the default: the `supervised` policy, `limits`, project
    pauses, `loops.goals.enabled: false`, and `loops.self_update.enabled: false`. What stays on regardless are
    the hard limits below (principles 1 and 2, secrets never leaving the machine, the daily budget
-   for pay-per-token runs, and preflight holds for runs that would hang) and a real need for the
+   for pay-per-token runs, and preflight holds for runs that would hang or fail: an unreadable
+   tool directory, or less than `limits.min_free_disk` free under the project or the worktrees)
+   and a real need for the
    owner, who is reached through a configured notifier or channel. When a decision trades
    autonomy against caution, default to autonomy and make the caution a setting.
 1. **Agents do judgment, code does gates.** Agents write code, review diffs, triage issues and
