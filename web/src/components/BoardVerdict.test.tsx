@@ -5,7 +5,8 @@ import type { Verdict } from '../lib/verdict';
 
 vi.mock('../queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../queries')>()),
-  useControl: () => ({ data: undefined }),
+  useControl: () => ({ data: { paused: false } }),
+  useProjects: () => ({ data: [], isSuccess: true }),
   useStats: () => ({ data: undefined }),
   useTogglePause: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }));
@@ -28,7 +29,7 @@ describe('BoardVerdict', () => {
 
   it('renders the line window beside the sentence', () => {
     render(<BoardVerdict verdict={verdict} />);
-    expect(screen.getByText('Line')).toBeTruthy();
+    expect(screen.getByText('Line ready')).toBeTruthy();
   });
 
   it('names the needs that follow as links that scroll to their row', () => {
