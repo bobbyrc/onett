@@ -10,8 +10,10 @@ reviewer agent, applies a risk policy and merges or asks the human. So:
   worktree, using your `pr_title` as the commit message. Read-only git (`status`, `diff`,
   `log`, `show`) is fine and useful. Some harnesses sandbox `.git`, so git writes may be
   refused; that is expected, not a blocker.
-- Stay inside the worktree. When tool policy allows, use a fresh temporary directory outside it
-  for baseline screenshots. Do not touch existing checkouts, global config, or the user's data.
+- Stay inside the worktree. Do not touch existing checkouts, global config, or the user's data.
+  For disposable files that must live outside it (a second checkout of the base for
+  screenshots, say), use `$ONETT_SCRATCH`: onett makes it for this run and deletes it after.
+  Never delete it or anything in it yourself.
 - Follow the repository's own instructions (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`) and
   match the surrounding code's style.
 - Prove your work: run the tests and checks the repository uses before you report success.

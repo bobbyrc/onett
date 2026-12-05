@@ -2428,6 +2428,16 @@ a.board-window:hover .board-name {
   gap: 14px;
 }
 
+.connect-card.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pending-status:empty {
+  margin: 0;
+}
+
 .auth-wordmark {
   display: inline-flex;
   align-items: center;

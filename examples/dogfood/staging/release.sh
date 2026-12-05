@@ -61,6 +61,13 @@ if [ ! -x "$BIN" ] || [ ! -f "$BIN.ui" ]; then
   )
   mv "$BIN.tmp" "$BIN"
   : > "$BIN.ui"
+  # The source tree (with node_modules) is only needed for the build; kept, one per release
+  # filled the disk.
+  rm -rf "$SRC"
+  # Keep the 20 newest binaries; a rollback to an older commit rebuilds it above.
+  ls -t "$STAGE"/bin/onett-* | grep -v '\.ui$' | tail -n +21 | while read -r old; do
+    rm -f "$old" "$old.ui"
+  done
 else
   log "reusing $BIN"
 fi
