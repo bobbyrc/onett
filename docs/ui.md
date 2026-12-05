@@ -271,8 +271,8 @@ as a fallback.
     their actions under the text, then In flight.
 - **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agents ready (at least
-  one enabled agent; `/config?section=agents`), Choose a policy (a project with no policy uses
+  project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
+  no external command; `/config?section=agents`), Choose a policy (a project with no policy uses
   the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
   `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
   `/secrets`; `/config?mode=secrets`). With no project they are a row of five stations between
@@ -775,7 +775,15 @@ table when it refuses a change, such as demoting or removing the last owner.
 
 **Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
 (`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), the description, its **Context** files and **Tools** rules when set, the harness and its type, the model, effort and permission mode (each "harness default" when unset), and **Used for**:
+off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
+("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
+command-based adapters, "No external command required" for the fake adapter, or "Command check
+unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
+the harness command on the daemon host; this lookup does not prove provider or model readiness.
+Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
+the error under "Show details". Role details are collapsed by default; they contain the
+description, **Context** files and **Tools** rules when set, effort and permission mode (each
+"harness default" when unset), **Used for**:
 one line per task kind or route that uses the agent, with the project when one is named. The prompt
 shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
 receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside

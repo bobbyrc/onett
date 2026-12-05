@@ -66,7 +66,7 @@ describe('SetupChecklist strip (a project exists)', () => {
     state.agents = [];
     show('strip');
     expect(screen.getByText('4 of 5 done', { exact: false })).toBeTruthy();
-    const left = screen.getByRole('link', { name: 'Agents ready' });
+    const left = screen.getByRole('link', { name: 'Agent setup' });
     expect(left.getAttribute('href')).toBe('/config?section=agents');
     expect(screen.getByText('(No agent is enabled.)', { exact: false })).toBeTruthy();
     const toggle = screen.getByRole('button', { name: 'Show steps ▾' });
