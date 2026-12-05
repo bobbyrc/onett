@@ -292,6 +292,28 @@ func (e *Engine) chatEnv(conv domain.Conversation, runID string) map[string]stri
 	return env
 }
 
+// sessionHarness returns the harness that began conv's session: that of the turn whose run
+// reported it. It returns current, the agent's harness now, when no stored turn matches (its
+// messages are gone), so a session of unknown origin is still resumed as before.
+func (e *Engine) sessionHarness(ctx context.Context, conv domain.Conversation, current string) string {
+	msgs, err := e.d.Store.ListChatMessages(ctx, conv.ID)
+	if err != nil {
+		return current
+	}
+	seen := map[string]bool{}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		id := msgs[i].RunID
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if r, err := e.d.Store.GetRun(ctx, id); err == nil && r.SessionID == conv.SessionID && r.Harness != "" {
+			return r.Harness
+		}
+	}
+	return current
+}
+
 // superviseChat follows a turn's session to its end and turns the outcome into the reply to
 // store. It is the second half of chatTurn and what a reattached turn runs (resumeChat).
 func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, agent config.Agent, run domain.Run, sess harness.Session, ar *activeRun) chatTurnResult {
