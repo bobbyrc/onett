@@ -3,13 +3,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), document: null as unknown, documentLoading: false, documentError: null as Error | null, documentRefetch: vi.fn(), loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
+const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), savePending: false, document: null as unknown, documentLoading: false, documentError: null as Error | null, documentRefetch: vi.fn(), loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
 vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
 vi.mock('../queries', () => ({
   useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError, data: mocks.refreshedRows ?? mocks.loopRows }) }),
   useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
   useConfigDocument: () => ({ data: mocks.document, isLoading: mocks.documentLoading, error: mocks.documentError, refetch: mocks.documentRefetch }),
-  useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: false }),
+  useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: mocks.savePending }),
 }));
 
 import { Loops } from './Loops';
@@ -37,6 +37,7 @@ beforeEach(() => {
   mocks.refreshedRows = null;
   mocks.loopRefetchError = false;
   mocks.save.mockReset().mockResolvedValue({ version: 'v2' });
+  mocks.savePending = false;
 });
 afterEach(cleanup);
 
@@ -158,6 +159,20 @@ describe('Loops settings', () => {
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeEnabled();
   });
 
+  it('does not let a pending factory save close or replace its editor', () => {
+    const view = renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    mocks.savePending = true;
+    view.rerender(<MemoryRouter><Loops /></MemoryRouter>);
+    const factory = within(screen.getByRole('region', { name: 'Factory loop defaults' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(factory.getByLabelText('Loop')).toBeDisabled();
+    expect(factory.getByLabelText('Run every')).toBeDisabled();
+    expect(factory.getByLabelText('Enabled')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+    expect(screen.getByRole('region', { name: 'Factory loop defaults' })).toBeTruthy();
+  });
+
   it('prevents another project row from replacing the active draft while a save is pending', async () => {
     let finishSave!: (value: unknown) => void;
     mocks.save.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
@@ -193,6 +208,8 @@ describe('Loops settings', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('the config was saved');
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
     expect(screen.queryByText(/^Settings saved\./)).toBeNull();
+    expect((mocks.document as typeof configDoc).document.loops.issue_intake.every).toBe('5m');
+    expect((mocks.document as typeof configDoc).document.loops.issue_intake.enabled).toBe(true);
   });
 
   it('clears only the factory interval when the enabled override is Off', async () => {
