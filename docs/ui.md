@@ -697,7 +697,10 @@ reason and release/task destinations together), URL, started and updated. Failur
 rows without notes explain that no failure details were recorded; rows without either destination
 say that no linked task or release log was recorded. Release logs open in a wide dialog named
 `Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
-time details. Filter: project.
+time details. Filter: project. The page announces first-load progress, keeps last-loaded rows
+visible when a refresh fails, and distinguishes network errors, other load errors and denied access.
+An empty list is shown only after a successful response; its message says whether a project filter
+is active. Project-choice failures have a separate retry beside the picker.
 
 **Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
 seen, task link.
