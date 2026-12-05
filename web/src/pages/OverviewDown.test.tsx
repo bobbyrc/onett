@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '../keys';
 import { shortTime } from '../lib/activity';
+import type { Approval, ProjectView } from '../types';
 import { Overview } from './Overview';
 
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
@@ -71,5 +72,41 @@ describe('Overview when onett does not answer', () => {
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
     expect(screen.getAllByText(/Failed to fetch/).length).toBeGreaterThan(0);
+  });
+
+  it('waits for pending approvals before saying nothing needs attention', async () => {
+    let resolveApprovals!: (response: Response) => void;
+    const approvalsResponse = new Promise<Response>((resolve) => {
+      resolveApprovals = resolve;
+    });
+    const project: ProjectView = {
+      name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default',
+      deploy: null, observe: [], paused: false, paused_by: '',
+      counts: { queued: 0, running: 0, review: 0, awaiting_approval: 1, blocked: 0 },
+    };
+    const approval: Approval = {
+      id: 'a1', task_id: 't1', project: 'alpha', kind: 'merge', title: 'Ship the change', reason: 'Ready',
+      status: 'pending', created_at: new Date().toISOString(),
+    };
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/approvals?')) return approvalsResponse;
+      const body = path.includes('/projects')
+        ? [project]
+        : path.includes('/control')
+          ? { paused: false, pause: null }
+          : path.includes('/stats')
+            ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 }
+            : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    show(() => {});
+
+    expect(await screen.findByText('Loading…')).toBeTruthy();
+    expect(screen.queryByText('Nothing needs you')).toBeNull();
+    resolveApprovals(new Response(JSON.stringify([approval]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    expect(await screen.findByText('1 thing needs you')).toBeTruthy();
+    expect(screen.getByText(/Merge approval on alpha, asked/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy();
   });
 });

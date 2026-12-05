@@ -54,7 +54,8 @@ export function Overview() {
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
-    projects: count === 0 ? (projects.isSuccess ? 0 : undefined) : count,
+    // A populated board cannot say nothing needs attention until its first approvals read settles.
+    projects: count === 0 ? (projects.isSuccess ? 0 : undefined) : count && approvals.isPending ? undefined : count,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
