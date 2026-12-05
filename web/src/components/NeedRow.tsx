@@ -2,6 +2,7 @@
 // with the words that say how long it has waited and the buttons that act on it.
 import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { approvalSubject } from '../lib/approvals';
 import { shortTime } from '../lib/activity';
 import { cx, humanize } from '../lib/format';
 import { loopLabel } from '../lib/loopLabel';
@@ -150,7 +151,7 @@ function approvalShape(approval: Approval, task: Task | undefined, now: number):
   }
   const asked = rel(approval.created_at, now);
   return {
-    title: `${capFirst(humanize(approval.kind))} approval: ${approval.title}`,
+    title: `${capFirst(humanize(approval.kind))} approval: ${approvalSubject(approval)}`,
     href: `/tasks/${approval.task_id}`,
     meta: [
       task?.risk ? (

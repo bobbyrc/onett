@@ -308,7 +308,7 @@ the macOS service manager). It starts at login and restarts the daemon if it cra
 ./onett service uninstall   # stop it and remove the plist
 ```
 
-The log is `onett.log` in the data directory (`server.data_dir`). Use either `serve` in a terminal
+The service's log is `~/Library/Logs/onett/onett.log`. Use either `serve` in a terminal
 or the service, not both: the second one cannot listen on the same address.
 
 ## 6. Create a small task while the project is paused

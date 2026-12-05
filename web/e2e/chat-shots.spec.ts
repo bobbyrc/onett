@@ -511,6 +511,18 @@ for (const v of VARIANTS) {
           const head = page.locator('.tl-head').first();
           if (await head.count()) await head.click();
         }
+        // Long code lines otherwise scroll horizontally and appear cut off in phone captures.
+        if (v.mobile) {
+          const wrap = page.getByRole('button', { name: /^Wrap long lines in / }).first();
+          if (await wrap.count()) {
+            await wrap.click();
+            await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+            await wrap.evaluate((button) => button.blur());
+            await expect
+              .poll(() => page.locator('.code-block-wrap pre code').first().evaluate((code) => code.scrollWidth <= code.clientWidth))
+              .toBe(true);
+          }
+        }
         if (scene.pick) await page.getByRole('button', { name: new RegExp(`^${scene.pick}`) }).click();
         // Threads open at the bottom; make sure of it before the shot.
         await page.evaluate(() => {
@@ -518,6 +530,22 @@ for (const v of VARIANTS) {
             if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
           }
         });
+        if (v.mobile && scene.name === 'chat-thread-open') {
+          const codeBlock = page.locator('.code-block-wrap').first();
+          const toolbar = codeBlock.locator('.code-block-bar');
+          const copy = toolbar.getByRole('button', { name: /^Copy/ });
+          const wrap = toolbar.getByRole('button', { name: /^Wrap long lines in / });
+          await codeBlock.scrollIntoViewIfNeeded();
+          await expect(toolbar.locator('.code-block-lang')).toBeInViewport();
+          await expect(copy).toBeInViewport();
+          await expect(wrap).toBeInViewport();
+          await expect
+            .poll(() => codeBlock.locator('pre').evaluate((pre) => {
+              const rect = pre.getBoundingClientRect();
+              return rect.top >= 0 && rect.bottom <= window.innerHeight;
+            }))
+            .toBe(true);
+        }
         if (scene.focus) {
           const field = page.locator('.composer textarea').first();
           await field.click();
