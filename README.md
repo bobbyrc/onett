@@ -259,9 +259,8 @@ mise exec -- scripts/build.sh
 
 Then finish setup in the web UI:
 
-1. **Open the link `serve` prints.** With no config file, `serve` writes a starter one and, until
-   an owner account exists, prints `No owner account yet: open http://127.0.0.1:7777/ ...`. Create
-   the owner account on that page. (`./onett open` opens the UI later.)
+1. **Open the setup link.** Leave `./onett serve` running. In another terminal on the same
+   machine, run `./onett open`. If it prints a link, open that link in your browser.
 2. **Follow the "Finish setting up onett" card** on the **Overview** page. It has one live check per
    step and links to where each is done:
    - **Add a project**: the **Projects** page, **Add project**. Pick one of your GitHub repositories

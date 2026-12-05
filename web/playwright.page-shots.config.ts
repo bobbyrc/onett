@@ -9,7 +9,7 @@ const PORT = await previewPort('ONETT_PAGE_SHOTS_PORT');
 
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'page-shots.spec.ts',
+  testMatch: ['page-shots.spec.ts', 'auth-shots.spec.ts'],
   outputDir: './e2e-results/page-shots-traces',
   fullyParallel: true,
   retries: 0,
