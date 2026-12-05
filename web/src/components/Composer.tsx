@@ -115,7 +115,7 @@ export function Composer({
       className={cx('composer', dragging && 'is-dragging')}
       onSubmit={(event) => {
         event.preventDefault();
-        if (!stops) onSend();
+        if (!stops && !sendDisabled) onSend();
       }}
       onDragEnter={
         attach
@@ -177,7 +177,7 @@ export function Composer({
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
-            onSend();
+            if (!sendDisabled) onSend();
           } else if (event.key === 'Escape' && onStop) {
             event.preventDefault();
             if (!stopping) onStop();

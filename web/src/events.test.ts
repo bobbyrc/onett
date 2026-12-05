@@ -150,12 +150,21 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('location', { protocol, host: 'onett.test' });
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
-    const invalidateQueries = vi.fn().mockResolvedValue(undefined);
-    const client = { invalidateQueries } as unknown as QueryClient;
+    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false }, isActive: () => true };
+    const cacheListeners = new Set<() => void>();
+    const queryCache = {
+      getAll: () => [activeQuery],
+      subscribe: (listener: () => void) => { cacheListeners.add(listener); return () => cacheListeners.delete(listener); },
+    };
+    const invalidateQueries = vi.fn().mockImplementation(() => {
+      activeQuery.state.isInvalidated = true;
+      return Promise.resolve();
+    });
+    const client = { invalidateQueries, getQueryCache: () => queryCache } as unknown as QueryClient;
     const stream = new EventStream();
     started = stream;
     stream.start(client);
-    return { stream, client, invalidateQueries };
+    return { stream, client, invalidateQueries, activeQuery, cacheListeners };
   }
 
   // Waits out a failed connect: getStats fails here (no server), then the backoff timer runs.
@@ -207,7 +216,7 @@ describe('EventStream over WebSocket', () => {
   it('keeps stale status until reconnect refreshes the active view', async () => {
     let finishRefresh!: () => void;
     const refresh = new Promise<void>((resolve) => { finishRefresh = resolve; });
-    const { stream, invalidateQueries } = setup();
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
     invalidateQueries.mockImplementationOnce(() => refresh);
     socket().open();
     socket().drop();
@@ -216,13 +225,15 @@ describe('EventStream over WebSocket', () => {
     socket().open();
     expect(stream.getStatus()).toBe('live');
     expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener();
     finishRefresh();
     await Promise.resolve();
     expect(stream.isStale()).toBe(false);
   });
 
   it('keeps stale status when the reconnect refresh fails', async () => {
-    const { stream, invalidateQueries } = setup();
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
     socket().open();
     socket().drop();
     await reconnect();
@@ -231,6 +242,14 @@ describe('EventStream over WebSocket', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    activeQuery.state.status = 'error';
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.status = 'success';
+    activeQuery.state.isInvalidated = false;
+    // A later successful active-view refetch clears the warning even though the reconnect batch failed.
+    for (const listener of cacheListeners) listener();
+    expect(stream.isStale()).toBe(false);
   });
 
   it('caps the reconnect delay at 5s', async () => {

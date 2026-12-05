@@ -56,6 +56,8 @@ export class EventStream {
   private status: LiveStatus = 'reconnecting';
   private stale = false;
   private refreshGeneration = 0;
+  private refreshQueryKeys: Set<string> | null = null;
+  private unsubscribeQueryCache: (() => void) | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<() => void>();
   private readonly watches = new Map<string, WatchEntry>();
@@ -68,6 +70,8 @@ export class EventStream {
   start(queryClient: QueryClient): void {
     if (this.running) return;
     this.queryClient = queryClient;
+    this.unsubscribeQueryCache?.();
+    this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe(() => this.finishRefreshIfReady());
     this.running = true;
     window.addEventListener('online', this.retryNow);
     document.addEventListener('visibilitychange', this.retryNow);
@@ -76,6 +80,9 @@ export class EventStream {
 
   stop(): void {
     this.running = false;
+    this.unsubscribeQueryCache?.();
+    this.unsubscribeQueryCache = null;
+    this.refreshQueryKeys = null;
     window.removeEventListener('online', this.retryNow);
     document.removeEventListener('visibilitychange', this.retryNow);
     if (this.timer !== null) {
@@ -160,6 +167,18 @@ export class EventStream {
     for (const listener of this.statusListeners) listener();
   }
 
+  private finishRefreshIfReady(): void {
+    if (!this.refreshQueryKeys?.size || !this.queryClient) return;
+    const queries = this.queryClient.getQueryCache().getAll();
+    const ready = [...this.refreshQueryKeys].every((hash) => {
+      const query = queries.find((candidate) => candidate.queryHash === hash);
+      return !query || (query.state.status === 'success' && !query.state.isInvalidated);
+    });
+    if (!ready) return;
+    this.refreshQueryKeys = null;
+    this.setStale(false);
+  }
+
   // Live when the socket is open and every gated watch is confirmed (or released). Components run
   // their catch-up fetch when this turns live, so after a reconnect it must not turn live before the
   // re-sent subscriptions are in effect. A watch added on an open socket is not gated, so it never
@@ -228,10 +247,15 @@ export class EventStream {
       // every query once rather than trust the cache.
       if (reconnected) {
         const generation = this.refreshGeneration;
-        void this.queryClient?.invalidateQueries(undefined, { throwOnError: true }).then(() => {
-          if (this.open && generation === this.refreshGeneration) this.setStale(false);
+        const client = this.queryClient;
+        this.refreshQueryKeys = new Set(client?.getQueryCache().getAll()
+          .filter((query) => query.isActive())
+          .map((query) => query.queryHash) ?? []);
+        if (!this.refreshQueryKeys.size) this.refreshQueryKeys = null;
+        void client?.invalidateQueries(undefined, { throwOnError: true }).then(() => {
+          if (this.open && generation === this.refreshGeneration) this.finishRefreshIfReady();
         }).catch(() => {
-          // Keep the warning until a reconnect can refresh the active view successfully.
+          // Keep the warning until the active view's queries succeed.
         });
       }
     };

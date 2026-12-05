@@ -61,7 +61,17 @@ export function Shell({ children }: { children: ReactNode }) {
   const blocked = stats.data?.tasks_by_status.blocked ?? 0;
   const liveStatus = useLiveStatus();
   const stale = useStaleStatus();
+  const connected = liveStatus === 'live' && !stale;
+  const previousConnected = useRef(connected);
+  const [connectionAnnouncement, setConnectionAnnouncement] = useState('');
   const close = () => setMenuOpen(false);
+
+  useEffect(() => {
+    if (previousConnected.current !== connected) {
+      setConnectionAnnouncement(connected ? 'Connection restored.' : 'Connection interrupted. Updates may be out of date.');
+      previousConnected.current = connected;
+    }
+  }, [connected]);
 
   // While the drawer is open, Escape and a tap outside it close it. Taps on the menu button are
   // left to its own onClick, which toggles.
@@ -151,8 +161,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main ref={mainRef} id="main" tabIndex={-1} className="main">
+        <span className="sr-only" aria-live="polite" aria-atomic="true">{connectionAnnouncement}</span>
         {liveStatus === 'reconnecting' || stale ? (
-          <div className="connection-warning" role="status" aria-live="polite" aria-atomic="true">
+          <div className="connection-warning" aria-hidden="true">
             {liveStatus === 'reconnecting' ? <span>Reconnecting…</span> : null}
             {liveStatus === 'reconnecting' || stale ? <span>Updates may be out of date.</span> : null}
           </div>

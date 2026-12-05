@@ -105,4 +105,11 @@ describe('Composer keys', () => {
     fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
     expect(onSend).not.toHaveBeenCalled();
   });
+
+  it('does not submit by Enter or form submit when Send is disabled', () => {
+    const { onSend, container } = setup({ draft: 'unsent', sendDisabled: true });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    fireEvent.submit(container.querySelector('form')!);
+    expect(onSend).not.toHaveBeenCalled();
+  });
 });
