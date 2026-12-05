@@ -132,10 +132,22 @@ Until someone signs in, the page shows one sheet on the charcoal board. If onett
 accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
 (at least 12 characters) and "Create account". That first account is the owner. The form shows
 only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says to run `onett open` on the machine that runs onett.
+`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
+prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
+Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
+replacement link into the open tab clears that error and says: “Setup link received. Select Create
+account to continue.” The setup code is removed from the address after it is read. The setup code
+and typed password stay only in the open form; neither is saved in browser storage.
 Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.
+
+While the browser checks its session, the page says it is connecting. After five seconds or a
+connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
+retry. Account creation and sign-in show a waiting message after five seconds. If the connection
+drops during account creation, the form stays locked until the browser checks whether setup or a
+signed-in session now exists; if it finds an existing account without a session, it switches to
+sign-in. A dropped sign-in response asks the person to check the connection and try again.
 
 Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
 it. The browser sends it with every request and with the live event stream. Nothing is kept
@@ -269,10 +281,16 @@ as a fallback.
     link to the Projects page, where an owner adds one (anyone else is told an owner can).
   - On a phone a lane stacks: the window as a bar with the lamp at its side, then the rows with
     their actions under the text, then In flight.
-- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
+- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. With a
+  successfully loaded empty project list, the verdict says "No projects yet" and prompts the owner
+  to add a repository; the board says project activity appears after a project is added. The line
+  summary says "Line ready" while the daemon is running and preserves "Line paused" when paused.
+  If the checklist is dismissed, the empty board keeps the **Add a project** action. A viewer is
+  told to ask an owner. A failed project read uses the disconnected state and does not claim there
+  are no projects. The setup heading is visible above the stations. The checklist
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agents ready (at least
-  one enabled agent; `/config?section=agents`), Choose a policy (a project with no policy uses
+  project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
+  no external command; `/config?section=agents`), Choose a policy (a project with no policy uses
   the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
   `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
   `/secrets`; `/config?mode=secrets`). With no project they are a row of five stations between
@@ -775,7 +793,15 @@ table when it refuses a change, such as demoting or removing the last owner.
 
 **Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
 (`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), the description, its **Context** files and **Tools** rules when set, the harness and its type, the model, effort and permission mode (each "harness default" when unset), and **Used for**:
+off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
+("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
+command-based adapters, "No external command required" for the fake adapter, or "Command check
+unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
+the harness command on the daemon host; this lookup does not prove provider or model readiness.
+Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
+the error under "Show details". Role details are collapsed by default; they contain the
+description, **Context** files and **Tools** rules when set, effort and permission mode (each
+"harness default" when unset), **Used for**:
 one line per task kind or route that uses the agent, with the project when one is named. The prompt
 shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
 receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside
@@ -961,11 +987,11 @@ to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>
 #### Capture and export the baseline
 
 From the repository root, use the run's base ref (`ONETT_BASE_REF`) to extract a disposable
-checkout into a fresh scratch directory outside the task checkout. This keeps the task branch
+checkout into a fresh directory under `$ONETT_SCRATCH`, outside the task checkout. This keeps the task branch
 and its edits available for the after shots. Run the steps in the same Bash or Zsh shell.
 
 ```sh
-scratch=$(mktemp -d "${TMPDIR:-/tmp}/onett-shots.XXXXXXXX") &&
+scratch=$(mktemp -d "${ONETT_SCRATCH:?}/shots.XXXXXXXX") &&
   (set -o pipefail; git archive "${ONETT_BASE_REF:?set the base ref}" | tar -xf - -C "$scratch")
 ```
 
@@ -990,9 +1016,11 @@ For Chat, select the relevant PNGs from `web/e2e-results/chat-shots/` in the scr
 Capture after shots from the task checkout and export them to `$ONETT_OUTBOX/shots/after/`.
 Open the exported images and check them before reporting.
 
-Leave scratch for the environment's lifecycle cleanup when agent cleanup is restricted. Keep
-optional cleanup out of capture and export commands. The usual rule still applies to every
-command: if a tool denies it, stop and report the denial without retrying or working around it.
+Leave the scratch checkout in place. `$ONETT_SCRATCH` is a directory onett makes for each run
+outside the worktree and deletes once the run has ended. Never delete it yourself: some agent
+CLIs refuse `rm -rf`, and a refused command blocks the task. The usual rule still applies to
+every command: if a tool denies it, stop and report the denial without retrying or working
+around it.
 
 ### Real-app shots: `scripts/shoot-live.mjs`
 

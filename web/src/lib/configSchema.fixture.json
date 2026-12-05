@@ -145,6 +145,12 @@
           "type": "bool",
           "help": "Keeps an agent running if onett restarts, so onett can pick up the run when it comes back. Turn this off to stop agents when onett exits. Default true.",
           "default": true
+        },
+        {
+          "key": "min_free_disk",
+          "type": "string",
+          "help": "Min free disk holds new runs of a project while the disk under its path or the worktrees has less free space than this, such as \"5GB\" (default 5GB): a full disk fails every run.",
+          "default": "5GB"
         }
       ]
     },

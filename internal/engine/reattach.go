@@ -314,6 +314,7 @@ func (e *Engine) rerunInterrupted(ctx context.Context, c domain.Conversation, en
 func (e *Engine) resumeTask(ctx context.Context, st *taskRun, sess harness.Session) {
 	bg := context.WithoutCancel(ctx)
 	defer e.sweepWorktrees(bg, st.p)
+	defer e.endRunScratch(bg, st.run.ID)
 	defer e.guard(bg, st)
 	res, status, reason := e.supervise(ctx, st.run, sess, st.ar, nil)
 	if status == domain.RunRunning {
