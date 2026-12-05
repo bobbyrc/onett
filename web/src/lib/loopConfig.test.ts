@@ -37,6 +37,29 @@ describe('loopConfig', () => {
     ]);
   });
 
+  it('distinguishes stored references from inherited defaults so owners can clear only Enabled', () => {
+    const referenced: ConfigDocument = {
+      ...document,
+      document: { loops: { issue_intake: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '12m' } } },
+    };
+    expect(loopEnabledChoice('${ISSUE_INTAKE_ENABLED}')).toBe('reference');
+    expect(loopChanges(referenced, 'issue_intake', { every: '10m' })).toEqual([
+      { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+    expect(loopChanges(referenced, 'issue_intake', { enabled: null })).toEqual([
+      { op: 'delete', path: ['loops', 'issue_intake', 'enabled'] },
+    ]);
+    const projectReference: ConfigDocument = {
+      ...referenced,
+      document: { projects: { custom: { loops: { issue_intake: { enabled: '${PROJECT_ENABLED}', every: '12m' } } } } },
+    };
+    expect(loopEnabledChoice(projectLoopValue(projectReference, 'custom', 'issue_intake', 'enabled'))).toBe('reference');
+    expect(loopChanges(projectReference, 'issue_intake', { enabled: null }, 'custom')).toEqual([
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
+    ]);
+    expect(loopEnabledChoice(undefined)).toBe('default');
+  });
+
   it('writes only one project and reset preserves unrelated loop settings', () => {
     expect(loopChanges(document, 'issue_intake', { enabled: null, every: null }, 'custom')).toEqual([
       { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },

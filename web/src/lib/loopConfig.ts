@@ -10,13 +10,14 @@ export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: bo
   };
 }
 
-export function loopEnabledChoice(value: unknown): 'default' | 'on' | 'off' {
+export function loopEnabledChoice(value: unknown): 'default' | 'on' | 'off' | 'reference' {
   if (value === true) return 'on';
   if (value === false) return 'off';
   if (typeof value === 'string') {
     switch (value.trim().toLowerCase()) {
       case 'true': case 'yes': case 'y': case 'on': return 'on';
       case 'false': case 'no': case 'n': case 'off': return 'off';
+      default: return value.trim() ? 'reference' : 'default';
     }
   }
   return 'default';

@@ -88,6 +88,19 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
+  it('shows factory references as a separate choice and clears only the selected Enabled override', async () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '12m' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    const enabled = within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled');
+    expect(enabled).toHaveValue('reference');
+    expect(within(enabled).getByRole('option', { name: 'Keep existing configured value' })).toBeTruthy();
+    fireEvent.change(enabled, { target: { value: 'default' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'delete', path: ['loops', 'issue_intake', 'enabled'] }]);
+  });
+
   it('preserves a YAML off project override when only changing its interval', async () => {
     mocks.document = {
       ...configDoc,
