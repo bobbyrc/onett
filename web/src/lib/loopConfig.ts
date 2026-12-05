@@ -10,6 +10,18 @@ export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: bo
   };
 }
 
+export function loopEnabledChoice(value: unknown): 'default' | 'on' | 'off' {
+  if (value === true) return 'on';
+  if (value === false) return 'off';
+  if (typeof value === 'string') {
+    switch (value.trim().toLowerCase()) {
+      case 'true': case 'yes': case 'on': return 'on';
+      case 'false': case 'no': case 'off': return 'off';
+    }
+  }
+  return 'default';
+}
+
 export function validLoopDuration(value: string): boolean {
   if (value.startsWith('+')) value = value.slice(1);
   const term = /((?:\d+(?:\.\d*)?|\.\d+))(ns|us|µs|μs|ms|s|m|h)/gy;
@@ -57,6 +69,8 @@ export function loopChanges(
     const current = getAt(document.document, path);
     if (value === null) {
       if (current !== undefined) changes.push({ op: 'delete', path });
+    } else if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
+      continue;
     } else if (current !== value) {
       changes.push({ op: 'set', path, value });
     }

@@ -77,6 +77,46 @@ describe('Loops settings', () => {
     expect(screen.queryByText('Enter a duration greater than zero, such as 30s, 5m or 1h.')).toBeNull();
   });
 
+  it('preserves a YAML off factory override when only changing its interval', async () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: 'off', every: '12m' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    expect(within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled')).toHaveValue('off');
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
+  it('preserves a YAML off project override when only changing its interval', async () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: {
+          ...configDoc.document.projects,
+          home: { loops: { issue_intake: { enabled: 'off', every: '12m' } } },
+        },
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    expect(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')).toHaveValue('off');
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalled());
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
+  });
+
+  it('returns keyboard focus to the project edit button on Cancel', () => {
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    const cancel = screen.getAllByRole('button', { name: 'Cancel' })[0];
+    cancel.focus();
+    fireEvent.click(cancel);
+    expect((document.activeElement as HTMLButtonElement).dataset.loopEditKey).toBe(JSON.stringify(['home', 'issue_intake']));
+  });
+
   it('shows a generic server write failure as unsaved and keeps the draft', async () => {
     mocks.save.mockRejectedValue(new Error('write config: disk full'));
     renderPage();
