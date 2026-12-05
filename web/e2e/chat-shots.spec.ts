@@ -474,6 +474,18 @@ for (const v of VARIANTS) {
           const head = page.locator('.tl-head').first();
           if (await head.count()) await head.click();
         }
+        // Long code lines otherwise scroll horizontally and appear cut off in phone captures.
+        if (v.mobile) {
+          const wrap = page.getByRole('button', { name: /^Wrap long lines in / }).first();
+          if (await wrap.count()) {
+            await wrap.click();
+            await expect(wrap).toHaveAttribute('aria-pressed', 'true');
+            await wrap.evaluate((button) => button.blur());
+            await expect
+              .poll(() => page.locator('.code-block-wrap pre code').first().evaluate((code) => code.scrollWidth <= code.clientWidth))
+              .toBe(true);
+          }
+        }
         if (scene.pick) await page.getByRole('button', { name: new RegExp(`^${scene.pick}`) }).click();
         // Threads open at the bottom; make sure of it before the shot.
         await page.evaluate(() => {
