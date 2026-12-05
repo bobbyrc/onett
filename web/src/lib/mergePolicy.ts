@@ -7,12 +7,14 @@ export interface MergePolicyChoice {
   custom: boolean;
 }
 
-const BUILT_INS: Record<BuiltinPolicy, Omit<MergePolicyChoice, 'name' | 'label' | 'custom'>> = {
+const BUILT_INS: Record<BuiltinPolicy, Omit<MergePolicyChoice, 'name' | 'custom'>> = {
   default: {
-    summary: 'Every change can merge automatically after required review and CI pass, whatever its risk.',
+    label: 'All risk levels can merge automatically',
+    summary: 'Merges wait for required review and CI.',
   },
   supervised: {
-    summary: 'Low-risk changes can merge automatically after required review and CI pass. Medium- and high-risk changes wait for your approval.',
+    label: 'Small changes merge on their own',
+    summary: 'Low-risk changes can merge automatically. Medium- and high-risk changes wait for your approval. Automatic merges still need required review and CI.',
   },
 };
 
@@ -24,12 +26,12 @@ export function resolveMergePolicy(
   const name = typeof projectPolicy === 'string' && projectPolicy ? projectPolicy : 'default';
   const custom = Object.hasOwn(policies, name);
   if (!custom && (name === 'default' || name === 'supervised')) {
-    return { name, label: name === 'default' ? 'Everything merges on its own' : 'Small changes merge on their own', ...BUILT_INS[name], custom: false };
+    return { name, ...BUILT_INS[name], custom: false };
   }
   return {
     name,
     label: `${name} · Custom policy`,
-    summary: `Uses the configured “${name}” policy. Review its gates to see which changes can merge automatically and which wait for your approval. Automatic merges still wait for required review and CI.`,
+    summary: `Review its risk gates in Policies. Automatic merges still need required review and CI.`,
     custom: true,
   };
 }

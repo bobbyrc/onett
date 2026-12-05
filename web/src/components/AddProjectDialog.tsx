@@ -273,7 +273,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 addCommand={addCommand}
               />
               <h3 className="ap-heading">Who merges</h3>
-              <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary} Automatic merges still wait for required review and CI.</p>
+              <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary}</p>
               <Advanced result={result} values={values} policies={policies} patch={patch} />
             </>
           ) : null}
@@ -351,7 +351,7 @@ function Advanced({
           <select className="config-input" aria-label="Who merges" value={values.policy} onChange={(event) => patch({ policy: event.target.value })}>
             {mergePolicyChoices(policies).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
           </select>
-          <p className="field-hint">{resolveMergePolicy(values.policy, policies).summary} Automatic merges still wait for required review and CI.{resolveMergePolicy(values.policy, policies).custom ? ' Review this policy’s gates in Policies.' : ''}</p>
+          <p className="field-hint">{resolveMergePolicy(values.policy, policies).summary}</p>
         </div>
         <div className="field">
           <label className="field-control">

@@ -99,7 +99,7 @@ describe('project settings map', () => {
   it('keeps projects compact and opens only Basics, with the deep link opening its entry', () => {
     render();
     expect(host.querySelectorAll('.project-entry')).toHaveLength(2);
-    expect(host.textContent).toContain('bobbyrc/onett · main · Everything merges on its own · Run a command · 1 check');
+    expect(host.textContent).toContain('bobbyrc/onett · main · All risk levels can merge automatically · Run a command · 1 check');
     expect(host.querySelectorAll('.project-entry')[1].textContent).toContain('bobbyrc/home-lab · main');
     expect(host.querySelectorAll('.config-field-label')).toHaveLength(0);
     act(() => button('Edit').click());

@@ -467,8 +467,7 @@ function ProjectMapEditor({
     const deploySummary = deploy?.type === 'command' ? 'Run a command' : deploy?.type === 'noop' ? 'No deploy' : 'No deploy';
     const repo = typeof project.repo === 'string' && project.repo ? project.repo : 'Repository not set';
     const branch = typeof project.default_branch === 'string' && project.default_branch ? project.default_branch : 'main';
-    const policySummary = policy.custom ? `${policy.label} · Review gates in Policies` : policy.label;
-    const rowSummary = [repo, branch, policySummary, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
+    const rowSummary = [repo, branch, policy.label, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
     const observerSummary = observers.map((observer) => String(observer.name || observer.type || 'observer')).join(', ') || 'none';
     const agentSummary = [...Object.keys(roles), ...Object.keys(routing).map((key) => `${key} route`)].join(', ') || 'none';
     const byId = (id: string, title: string, keys: string[], summary: string, content: ReactNode): ProjectSectionView => ({
@@ -487,8 +486,7 @@ function ProjectMapEditor({
           <select id={`project-policy-${name}`} className="config-input" value={typeof project.policy === 'string' && project.policy ? project.policy : 'default'} onChange={(event) => ctx.setValue([...projectPath(name), 'policy'], event.target.value)}>
             {mergePolicyChoices(policyMap).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
           </select>
-          <p className="config-field-help">{policy.summary} Automatic merges still wait for required review and CI.</p>
-          {policy.custom ? <p className="config-field-help">Review this policy’s gates in Policies.</p> : null}
+          <p className="config-field-help">{policy.summary}</p>
         </div>
         {renderField(name, 'instructions', true, "Added to every agent's instructions for this project.")}
         {renderField(name, 'paused')}
