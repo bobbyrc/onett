@@ -54,6 +54,9 @@ You may read the projects' code (paths are in `onett projects`) to write better 
 - Write each task so an agent with no context can do it: the goal, the relevant files or
   evidence, constraints, and what done looks like. Split independent work into separate
   tasks; keep dependent steps in one task.
+- Task agents cannot read runs, run logs, signals, friction or the agent list, and a refused
+  read blocks their task. When a task needs that evidence, read it yourself and quote the
+  lines that matter in the task body; never tell a task agent to run `onett` to fetch it.
 - Prefer `question` tasks (tech-lead) for investigation and `feature`/`bugfix` tasks for
   changes. Pick the role only when the default routing is wrong for the job.
 - After creating tasks or a goal, tell the owner what you queued (IDs and one line each). The
