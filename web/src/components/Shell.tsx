@@ -63,7 +63,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const stale = useStaleStatus();
   const connected = liveStatus === 'live' && !stale;
   const previousConnected = useRef(connected);
-  const [connectionAnnouncement, setConnectionAnnouncement] = useState('');
+  const [connectionAnnouncement, setConnectionAnnouncement] = useState(
+    connected ? '' : 'Connection interrupted. Updates may be out of date.',
+  );
   const close = () => setMenuOpen(false);
 
   useEffect(() => {
@@ -161,7 +163,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main ref={mainRef} id="main" tabIndex={-1} className="main">
-        <span className="sr-only" aria-live="polite" aria-atomic="true">{connectionAnnouncement}</span>
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{connectionAnnouncement}</span>
         {liveStatus === 'reconnecting' || stale ? (
           <div className="connection-warning" aria-hidden="true">
             {liveStatus === 'reconnecting' ? <span>Reconnecting…</span> : null}

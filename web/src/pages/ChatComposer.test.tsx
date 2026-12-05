@@ -96,12 +96,16 @@ describe('chat composer drafts', () => {
     expect(await screen.findByText("You're offline. Your draft is still here.")).toBeVisible();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     expect(api.sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.submit(box.closest('form')!);
+    expect(api.sendMessage).not.toHaveBeenCalled();
 
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
     fireEvent(window, new Event('online'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
     expect(box.value).toBe('unsent draft');
     expect(stored()).toBe('unsent draft');
+    expect(api.sendMessage).not.toHaveBeenCalled();
   });
 });
 

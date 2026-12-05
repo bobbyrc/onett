@@ -150,7 +150,7 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('location', { protocol, host: 'onett.test' });
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
-    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false }, isActive: () => true };
+    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
     const cacheListeners = new Set<() => void>();
     const queryCache = {
       getAll: () => [activeQuery],
@@ -226,6 +226,7 @@ describe('EventStream over WebSocket', () => {
     expect(stream.getStatus()).toBe('live');
     expect(stream.isStale()).toBe(true);
     activeQuery.state.isInvalidated = false;
+    activeQuery.state.dataUpdatedAt = 2;
     for (const listener of cacheListeners) listener();
     finishRefresh();
     await Promise.resolve();
@@ -247,6 +248,7 @@ describe('EventStream over WebSocket', () => {
     expect(stream.isStale()).toBe(true);
     activeQuery.state.status = 'success';
     activeQuery.state.isInvalidated = false;
+    activeQuery.state.dataUpdatedAt = 2;
     // A later successful active-view refetch clears the warning even though the reconnect batch failed.
     for (const listener of cacheListeners) listener();
     expect(stream.isStale()).toBe(false);
