@@ -658,6 +658,45 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
     });
 
+    test('an older reconnect refresh cannot clear a newer outage', async ({ page }) => {
+      await mockBackend(page);
+      const held: Array<{ release: () => Promise<void> }> = [];
+      const sockets: Array<{ drop: () => void }> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          held.push({
+            release: async () => {
+              await route.fallback();
+              resolve();
+            },
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toContainText('Updates may be out of date.');
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => held.length).toBe(1);
+      sockets[1]!.drop();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(3);
+      await expect.poll(() => held.length, { timeout: 10_000 }).toBe(2);
+      await held[0]!.release();
+      await expect(warning).toBeVisible();
+      await held[1]!.release();
+      await expect(warning).toHaveCount(0);
+    });
+
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
       await mockBackend(page);
       const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));

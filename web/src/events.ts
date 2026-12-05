@@ -277,7 +277,11 @@ export class EventStream {
       for (const entry of this.watches.values()) entry.acked = false;
       if (this.everConnected) {
         this.refreshGeneration += 1;
+        this.refreshQueryTimes = null;
         this.setStale(true);
+        // A request from this connection must not update the cache and satisfy a later
+        // connection's refresh. QueryClient cancellation also ignores late results.
+        void this.queryClient?.cancelQueries?.();
       }
       this.refreshStatus();
       if (this.running) void this.recover();
