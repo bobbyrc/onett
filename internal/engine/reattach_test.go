@@ -344,16 +344,23 @@ func TestReattachCarriesTheStallClockOver(t *testing.T) {
 	run := f.waitStoredBothLines(task.ID)
 	last := run.LastOutputAt
 	require.False(t, last.IsZero())
+	lastActivity := last.Add(30 * time.Second) // synthetic silence does not move last_output_at
+	_, err := f.st.UpdateRun(context.Background(), run.ID, func(r *domain.Run) error {
+		r.LastActivityAt = lastActivity
+		return nil
+	})
+	require.NoError(t, err)
 	stop1()
 
-	// The new daemon's clock says it is half a second before the old silence would reach the stall
-	// timeout. Had the clock restarted at reattach, the stall would be a full timeout away.
-	clock := &fakeClock{t: last.Add(stall - 500*time.Millisecond)}
+	// The new daemon's clock is beyond the old output's stall deadline, but half a second before the
+	// stored activity baseline's deadline. Had reattach used last_output_at, the run would stall at
+	// the first watchdog tick.
+	clock := &fakeClock{t: lastActivity.Add(stall - 500*time.Millisecond)}
 	_, _ = f.engine(clock.Now)
 	time.Sleep(1500 * time.Millisecond) // several watchdog ticks
-	require.Equal(t, domain.TaskRunning, f.task(task.ID).Status, "not stalled before last output + stall timeout")
+	require.Equal(t, domain.TaskRunning, f.task(task.ID).Status, "not stalled before last activity + stall timeout")
 
-	clock.set(last.Add(stall + 100*time.Millisecond))
+	clock.set(lastActivity.Add(stall + 100*time.Millisecond))
 	got := f.waitTask(task.ID, domain.TaskBlocked)
 	assert.Contains(t, got.BlockedReason, "stalled: no output for 2s")
 	assert.Equal(t, domain.RunStalled, f.run(task.ID).Status)

@@ -685,6 +685,14 @@ optional note field. Full width under 760px.
 The task cell shows the task's title as a link to the run's page, with a smaller line under it
 giving the project and the task's short ID (a link to the task). Active runs (starting or
 running) come first; the rest keep the server's order, newest first. Filters: project, status.
+An active run's Duration cell has a second line in muted 13px text: "output 3m ago" (or "output
+none yet" before the first line), and "quiet for 11m" in yellow warning text once the run has
+said nothing for over 5 minutes (the same rule and words as Overview and Run detail, from
+`outputState` in `src/lib/runbar.ts`). A failed, stalled, timed out, denied or rate limited run
+has a third line in the Task cell under the project and task: the first line of its error, without
+a leading "denied: " or "rate limited: " (the pill says that), on one line with an ellipsis and
+the full error in the tooltip; a rate limited run reads "claude hit its rate limit." instead.
+Succeeded, cancelled and interrupted runs have no line. On a phone both lines stay in their rows.
 On a phone the status is the card's title row and the task comes second, because the stacked
 table always takes the first column as the title. With no runs at all the page says
 "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.

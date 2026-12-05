@@ -31,18 +31,27 @@ const (
 // line, with last_output_at, after each flush, so a restarted onett can reattach without losing
 // or repeating a line. And when onett shuts down (ar.detach) it lets go of the agent instead of
 // killing it and returns domain.RunRunning without touching the run: it is still running. A run
-// that ar.reattached is seeded with its stored last_output_at, so the stall clock carries over.
+// that ar.reattached is seeded with its stored last_activity_at, so the stall clock carries over
+// independently of whether the harness emitted real output.
 func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Session, ar *activeRun, onEvent func(harness.Event)) (harness.Result, domain.RunStatus, string) {
 	bg := context.WithoutCancel(ctx)
 	limits := e.Config().Limits
 	stall := limits.StallTimeout.Duration
 
-	var lastOutput atomic.Int64 // unix nanos of the last event, or the start time
-	seed := e.d.Now()
-	if ar.reattached && !run.LastOutputAt.IsZero() {
-		seed = run.LastOutputAt
+	started := run.StartedAt
+	if started.IsZero() {
+		started = e.d.Now()
 	}
-	lastOutput.Store(seed.UnixNano())
+	lastRealOutput := run.LastOutputAt
+	if lastRealOutput.IsZero() {
+		lastRealOutput = started
+	}
+	lastOutputAt := atomic.Int64{} // unix nanos persisted for UI and reattach; synthetic notes do not advance it
+	lastOutputAt.Store(lastRealOutput.UnixNano())
+	lastActivity := atomic.Int64{} // watchdog clock; starts when supervision begins, after setup
+	watchdogSeed := watchdogBaseline(run, ar.reattached, e.d.Now())
+	lastActivity.Store(watchdogSeed.UnixNano())
+	e.saveProgress(bg, run.ID, 0, time.Unix(0, lastOutputAt.Load()), watchdogSeed)
 	done := make(chan struct{})
 
 	// Kill the session when the run's context ends (timeout, cancellation, stall, denial), or
@@ -71,7 +80,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 				case <-ctx.Done():
 					return
 				case <-tick.C:
-					idle := e.d.Now().Sub(time.Unix(0, lastOutput.Load()))
+					idle := e.d.Now().Sub(time.Unix(0, lastActivity.Load()))
 					if idle > stall {
 						ar.reason.CompareAndSwap(nil, fmt.Sprintf("stalled: no output for %s", stall))
 						ar.cancel()
@@ -90,7 +99,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 		// two writes repeats at most this one batch after reattach, never skips one.
 		if len(lines) > 0 || streamed > saved {
 			saved = streamed
-			e.saveProgress(bg, run.ID, saved, time.Unix(0, lastOutput.Load()))
+			e.saveProgress(bg, run.ID, saved, time.Unix(0, lastOutputAt.Load()), time.Unix(0, lastActivity.Load()))
 		}
 	}
 
@@ -110,7 +119,8 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 			}
 			now := e.d.Now()
 			if !ev.Synthetic { // a harness note about silence is not output, or it would defeat the stall watchdog
-				lastOutput.Store(now.UnixNano())
+				lastOutputAt.Store(now.UnixNano())
+				lastActivity.Store(now.UnixNano())
 			}
 			if ev.Offset > streamed {
 				streamed = ev.Offset
@@ -214,7 +224,7 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 	}
 
 	endedAt := e.d.Now().UTC()
-	lastOut := time.Unix(0, lastOutput.Load()).UTC()
+	lastOut := time.Unix(0, lastOutputAt.Load()).UTC()
 	e.updateRun(bg, run.ID, func(r *domain.Run) error {
 		r.Status = status
 		r.EndedAt = &endedAt
@@ -245,9 +255,22 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 		}
 		r.Error = errMsg
 		r.LastOutputAt = lastOut
+		r.LastActivityAt = time.Unix(0, lastActivity.Load()).UTC()
 		return nil
 	})
 	return res, status, reason
+}
+
+func watchdogBaseline(run domain.Run, reattached bool, now time.Time) time.Time {
+	if reattached {
+		if !run.LastActivityAt.IsZero() {
+			return run.LastActivityAt
+		}
+		if !run.LastOutputAt.IsZero() { // runs saved before last_activity_at existed
+			return run.LastOutputAt
+		}
+	}
+	return now
 }
 
 // costSoFar estimates what a run in flight has cost from the prompt tokens of its model requests
@@ -265,15 +288,18 @@ func (e *Engine) costSoFar(harnessName string, promptTokens int64) float64 {
 	return float64(promptTokens) * h.Price.CachedInputPerMTok / 1e6
 }
 
-// saveProgress stores how far into the run's shim output the log goes and when it last produced
-// any. It adds nothing but those two fields, and publishes nothing.
-func (e *Engine) saveProgress(ctx context.Context, runID string, offset int64, lastOutput time.Time) {
+// saveProgress stores how far into the run's shim output the log goes, when it last produced real
+// output, and the watchdog baseline. It publishes nothing.
+func (e *Engine) saveProgress(ctx context.Context, runID string, offset int64, lastOutput, lastActivity time.Time) {
 	_, err := e.d.Store.UpdateRun(ctx, runID, func(r *domain.Run) error {
 		if offset > r.StreamOffset {
 			r.StreamOffset = offset
 		}
 		if lastOutput.After(r.LastOutputAt) || r.LastOutputAt.IsZero() {
 			r.LastOutputAt = lastOutput.UTC()
+		}
+		if lastActivity.After(r.LastActivityAt) || r.LastActivityAt.IsZero() {
+			r.LastActivityAt = lastActivity.UTC()
 		}
 		return nil
 	})
