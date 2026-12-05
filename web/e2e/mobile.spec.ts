@@ -1013,6 +1013,74 @@ for (const vp of VIEWPORTS) {
       await expect(warning).toHaveCount(0);
     });
 
+    test('Run Detail waits for the acknowledged catch-up and every log page', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const delayedAcks: Array<() => void> = [];
+      const fallbackPolls: Array<() => Promise<void>> = [];
+      const catchUpPages: Array<() => Promise<void>> = [];
+      let reconnectRequestCount = 0;
+      const pageOf = (start: number, count = 1_000) => Array.from({ length: count }, (_, index) => ({
+        run_id: RUN_ID,
+        seq: start + index,
+        time: '2026-11-05T12:00:00Z',
+        kind: 'text',
+        text: `line ${start + index}`,
+      }));
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fulfill({ json: [] });
+        reconnectRequestCount += 1;
+        if (reconnectRequestCount === 1) {
+          await new Promise<void>((resolve) => {
+            fallbackPolls.push(async () => {
+              await route.fulfill({ json: pageOf(1).slice(0, 1) });
+              resolve();
+            });
+          });
+          return;
+        }
+        const pageIndex = reconnectRequestCount - 2;
+        await new Promise<void>((resolve) => {
+          catchUpPages.push(async () => {
+            await route.fulfill({ json: pageOf(pageIndex === 0 ? 2 : 1_002, pageIndex === 0 ? 1_000 : 5) });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind !== 'subscribe') return;
+          const acknowledge = () => ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+          if (sockets.length > 1) delayedAcks.push(acknowledge);
+          else acknowledge();
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => delayedAcks.length).toBeGreaterThan(0);
+
+      // A successful offline fallback poll is still not proof that the acknowledged watch has
+      // caught up. Its response ends at exactly one page, so the test can hold each catch-up page.
+      await expect.poll(() => fallbackPolls.length).toBe(1);
+      await fallbackPolls[0]!();
+      await expect(warning).toBeVisible();
+      delayedAcks[0]!();
+      await expect.poll(() => catchUpPages.length).toBe(1);
+      await expect(warning).toBeVisible();
+      await catchUpPages[0]!();
+      await expect.poll(() => catchUpPages.length).toBe(2);
+      await expect(warning).toBeVisible();
+      await catchUpPages[1]!();
+      await expect(warning).toHaveCount(0);
+    });
+
     test('Run Detail waits for finished logs after a live run ends during reconnect', async ({ page }) => {
       await mockBackend(page);
       const sockets: Array<() => void> = [];
