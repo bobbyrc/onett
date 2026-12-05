@@ -158,9 +158,11 @@ export function envRefName(value: unknown): string | null {
 export function problemsByPath(problems: ConfigProblem[]): Map<string, string[]> {
   const byPath = new Map<string, string[]>();
   for (const problem of problems) {
-    const list = byPath.get(problem.path);
+    // Go validation paths use brackets for slice indexes; editor paths use dotted indexes.
+    const path = problem.path.replace(/\[(\d+)\]/g, '.$1');
+    const list = byPath.get(path);
     if (list) list.push(problem.message);
-    else byPath.set(problem.path, [problem.message]);
+    else byPath.set(path, [problem.message]);
   }
   return byPath;
 }
