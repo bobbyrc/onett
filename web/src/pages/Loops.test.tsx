@@ -512,6 +512,35 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '12m' }]);
   });
 
+  it('refreshes runtime rows with config before unlocking a conflicted project editor', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = {
+      ...configDoc,
+      version: 'v2',
+      document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '5m' } } },
+    };
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    mocks.documentRefetch.mockImplementation(async () => ({ isError: false, data: latest }));
+    mocks.refreshedRows = [row('onett', false), row('home', false, '12m')];
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    expect((await screen.findAllByText('Settings changed while you were editing.')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Load latest settings' })[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Cancel' })[0]).toBeEnabled());
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+
+    const inheritedCheckbox = screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0];
+    expect(inheritedCheckbox).not.toBeChecked();
+    expect(inheritedCheckbox).toBeEnabled();
+    fireEvent.click(inheritedCheckbox);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'onett', 'loops', 'issue_intake', 'enabled'], value: true },
+    ]);
+  });
+
   it('keeps a daemon reload-hook failure visible after refreshing runtime and config reads', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel rebuild failed'));

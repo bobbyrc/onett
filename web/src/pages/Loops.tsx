@@ -161,11 +161,7 @@ export function Loops() {
     let latest;
     let latestLoops;
     try {
-      if (!projectEdit && !factoryOpen) {
-        [latest, latestLoops] = await Promise.all([doc.refetch(), loops.refetch()]);
-      } else {
-        latest = await doc.refetch();
-      }
+      [latest, latestLoops] = await Promise.all([doc.refetch(), loops.refetch()]);
     } catch {
       setError('Couldn’t load latest settings. Your draft is still here. Try again.');
       setLoadingLatest(false);
