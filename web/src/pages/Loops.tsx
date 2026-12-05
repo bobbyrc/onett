@@ -232,7 +232,9 @@ export function Loops() {
       } else if (failure.kind === 'conflict') {
         setConflict(true);
         setError('Settings changed while you were editing.');
-      } else setError(failure.kind === 'problems' ? failure.problems.map((p) => p.message).join(' ') : err instanceof Error ? err.message : 'Loop settings couldn’t be saved.');
+      } else setError(failure.kind === 'problems'
+        ? failure.problems.map((p) => p.message).join(' ') || (err instanceof Error ? err.message : 'Loop settings were refused.')
+        : err instanceof Error ? err.message : 'Loop settings couldn’t be saved.');
       const missingUpdateCommand = failure.kind === 'problems'
         ? failure.problems.some((problem) => problem.path.includes('loops.self_update.command') && /required/i.test(problem.message))
         : failure.kind === 'error' && err instanceof Error && /loops\.self_update\.command.*required/i.test(err.message);

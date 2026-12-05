@@ -66,6 +66,17 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('shows a 422 config edit error when the API has no structured problems', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(422, 'loops.issue_intake.every: parent is not a mapping or list', []));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('loops.issue_intake.every: parent is not a mapping or list');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+  });
+
   it('does not validate an unchanged legacy interval when saving only Enabled', async () => {
     mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { ...configDoc.document.loops.issue_intake, every: '.5h' } } } };
     renderPage();
