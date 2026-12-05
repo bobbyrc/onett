@@ -7,6 +7,7 @@ type Listener = (ev: OnettEvent) => void;
 const listeners = new Set<Listener>();
 let liveStatus: 'live' | 'reconnecting' = 'live';
 let connectionGeneration = 0;
+let watchReady: Promise<void> = Promise.resolve();
 const readStarted = vi.fn(() => null);
 const readSettled = vi.fn();
 
@@ -16,7 +17,7 @@ vi.mock('./events', () => ({
     listeners.add(l);
     return () => listeners.delete(l);
   },
-  watch: () => ({ ready: Promise.resolve(), release: () => {} }),
+  watch: () => ({ ready: watchReady, release: () => {} }),
   useLiveStatus: () => liveStatus,
   useLiveConnectionGeneration: () => connectionGeneration,
 }));
@@ -43,6 +44,7 @@ beforeEach(() => {
   frames = [];
   liveStatus = 'live';
   connectionGeneration = 0;
+  watchReady = Promise.resolve();
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {
     frames = [];
@@ -70,6 +72,8 @@ async function mount(runId = 'r1', active = true) {
 describe('useRunLogLines batching', () => {
   it('recovers when the initial stored-log read fails before subscription acknowledgement', async () => {
     liveStatus = 'reconnecting';
+    let acknowledge!: () => void;
+    watchReady = new Promise<void>((resolve) => { acknowledge = resolve; });
     vi.mocked(getRunLogs)
       .mockRejectedValueOnce(new Error('temporary initial read failure'))
       .mockResolvedValueOnce([line(1)]);
@@ -79,11 +83,26 @@ describe('useRunLogLines batching', () => {
 
     liveStatus = 'live';
     hook.rerender();
+    await act(async () => { acknowledge(); await Promise.resolve(); });
     await act(async () => {});
 
     expect(getRunLogs).toHaveBeenCalledTimes(2);
     expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
     expect(hook.result.current.error).toBeUndefined();
+  });
+
+  it('keeps displayed lines while the same run switches to finished-log mode', async () => {
+    vi.mocked(getRunLogs).mockResolvedValueOnce([line(1)]);
+    const hook = renderHook((active: boolean) => useRunLogLines('r1', active), { initialProps: true });
+    await act(async () => {});
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
+
+    let finishRead!: (lines: LogLine[]) => void;
+    vi.mocked(getRunLogs).mockImplementationOnce(() => new Promise((resolve) => { finishRead = resolve; }));
+    hook.rerender(false);
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
+    await act(async () => { finishRead([line(1), line(2)]); });
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1, 2]);
   });
 
   it('retires a held poll when the socket generation changes without a status change', async () => {

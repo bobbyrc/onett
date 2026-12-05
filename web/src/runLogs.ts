@@ -60,12 +60,15 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const currentRunIdRef = useRef(runId);
   const liveRef = useRef(live);
   const logModeRef = useRef(logMode);
+  const connectionGenerationRef = useRef(connectionGeneration);
   const requestEpochRef = useRef(0);
   const initialRequestIdRef = useRef(0);
+  const initialRunIdRef = useRef<string | undefined>(undefined);
   const catchUpOwnerRef = useRef<CatchUpOwner | null>(null);
   // Update during render so a response arriving between render and effect cleanup is already stale.
   currentRunIdRef.current = runId;
   logModeRef.current = logMode;
+  connectionGenerationRef.current = connectionGeneration;
   if (liveRef.current !== live) {
     liveRef.current = live;
     requestEpochRef.current += 1;
@@ -86,7 +89,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   }
   const isOwnerCurrent = (candidate: CatchUpOwner) => catchUpOwnerRef.current === candidate
     && candidate.mounted && !candidate.retired && currentRunIdRef.current === candidate.runId
-    && logModeRef.current === candidate.mode && requestEpochRef.current === candidate.epoch;
+    && logModeRef.current === candidate.mode && requestEpochRef.current === candidate.epoch
+    && connectionGenerationRef.current === candidate.connectionGeneration;
   useEffect(() => {
     if (owner) owner.mounted = true;
     return () => {
@@ -121,8 +125,11 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     const requestId = ++initialRequestIdRef.current;
     const isCurrent = () => !cancelled && currentRunIdRef.current === runId
       && initialRequestIdRef.current === requestId;
-    setLines([]);
-    storedSeqRef.current = 0;
+    if (initialRunIdRef.current !== runId) {
+      initialRunIdRef.current = runId;
+      setLines([]);
+      storedSeqRef.current = 0;
+    }
     setLoaded(false);
     setError(null);
     if (!runId) return;
@@ -244,7 +251,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (loaded && live && subscribedRunId === runId) void catchUp(owner, true);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, live, subscribedRunId, runId]);
+  }, [loaded, live, subscribedRunId, runId, connectionGeneration]);
 
   // Poll while the run is active and the stream is not delivering.
   useEffect(() => {
