@@ -549,7 +549,10 @@ filing until the next day: the remaining reports stay stored and unfiled, and a 
 many.
 
 The self_update loop (`loops.self_update`, on by default for `self_project` once a command is set or inferred, `enabled: false` turns it off) keeps the
-running daemon current. The target is the newest release of the self project that is `healthy` and has been for
+running daemon current. Explicit `enabled: true` requires a non-empty command after environment
+references are expanded, even when no projects are configured; an unset enabled value retains the
+default and lets startup infer a command for the supported self-hosted install layout. The target
+is the newest release of the self project that is `healthy` and has been for
 `min_healthy`, even when newer releases exist (merges landing every few minutes would otherwise
 keep the newest one too young). The scan runs through the last 50 releases and stops at the commit
 the daemon was built from, since anything older is not an update.

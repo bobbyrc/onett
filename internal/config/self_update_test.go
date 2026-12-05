@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -61,4 +63,22 @@ self_project: app
 	assert.True(t, cfg.LoopsFor("app").SelfUpdateOn("app", "app"))
 	assert.Equal(t, 30*time.Minute, cfg.LoopsFor("app").SelfUpdate.MinHealthy.Duration)
 	assert.False(t, cfg.LoopsFor("other").SelfUpdateOn("other", "app"), "only the self project")
+}
+
+func TestFactorySelfUpdateEnabledNeedsResolvedCommandWithoutProjects(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "onett.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(`loops:
+  self_update:
+    enabled: true
+    command: ${ONETT_TEST_UPDATE_COMMAND}
+`), 0o600))
+	t.Setenv("ONETT_TEST_UPDATE_COMMAND", "")
+	_, err := Load(path)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "loops.self_update.command")
+
+	t.Setenv("ONETT_TEST_UPDATE_COMMAND", "./update.sh")
+	cfg, err := Load(path)
+	require.NoError(t, err)
+	assert.Equal(t, "./update.sh", cfg.Loops.SelfUpdate.Command)
 }

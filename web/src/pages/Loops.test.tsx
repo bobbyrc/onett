@@ -94,7 +94,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     const enabled = within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled');
     expect(enabled).toHaveValue('reference');
-    expect(within(enabled).getByRole('option', { name: 'Keep existing configured value' })).toBeTruthy();
+    expect(within(enabled).getByRole('option', { name: 'Keep configured value' })).toBeTruthy();
     fireEvent.change(enabled, { target: { value: 'default' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
@@ -201,6 +201,51 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mocks.documentRefetch).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Edit factory defaults' })).toBeDisabled();
+  });
+
+  it('keeps factory Self-update On draft and gives the recovery link when an empty env command is refused', async () => {
+    const { ConfigApiError } = await import('../api');
+    mocks.loopRows = [];
+    mocks.document = {
+      ...configDoc,
+      document: { ...configDoc.document, loops: { ...configDoc.document.loops, self_update: { enabled: false, every: '5m', command: '${ONETT_UPDATE_COMMAND}' } } },
+    };
+    mocks.save.mockRejectedValue(new ConfigApiError(422, 'invalid', [{ path: 'loops.self_update.command', message: 'required when self_update is enabled' }]));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    fireEvent.change(screen.getByLabelText('Enabled'), { target: { value: 'on' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('link', { name: 'Self-update settings' })).toHaveAttribute('href', '/config?section=self-update');
+    expect(screen.getByLabelText('Enabled')).toHaveValue('on');
+    expect(mocks.save).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an existing Enabled reference available while drafting On or Off', () => {
+    mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: '${ISSUE_INTAKE_ENABLED}', every: '12m' } } } };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    const enabled = within(screen.getByRole('region', { name: 'Factory loop defaults' })).getByLabelText('Enabled');
+    fireEvent.change(enabled, { target: { value: 'off' } });
+    expect(within(enabled).getByRole('option', { name: 'Keep configured value' })).toBeTruthy();
+    fireEvent.change(enabled, { target: { value: 'reference' } });
+    expect(enabled).toHaveValue('reference');
+    expect(mocks.save).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cleanup();
+    mocks.document = {
+      ...configDoc,
+      document: { ...configDoc.document, projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: '${PROJECT_ENABLED}', every: '12m' } } } } },
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    const projectEnabled = screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT') as HTMLSelectElement;
+    fireEvent.change(projectEnabled, { target: { value: 'on' } });
+    expect(within(projectEnabled).getByRole('option', { name: 'Keep configured value' })).toBeTruthy();
+    fireEvent.change(projectEnabled, { target: { value: 'reference' } });
+    expect(projectEnabled).toHaveValue('reference');
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('offers latest-settings recovery after an inline toggle conflict', async () => {
@@ -505,11 +550,13 @@ describe('Loops settings', () => {
 
   it('uses readable loop names and explains conditional project defaults in the editor', () => {
     mocks.loopRows = [
+      { ...row('onett'), name: 'deploy_watch' },
       { ...row('onett', false), name: 'retro' },
       { ...row('onett', false), name: 'self_update' },
     ];
     const { container } = renderPage();
     expect(container.querySelector('.loop-id')).toBeNull();
+    expect(screen.queryByText('deploy_watch')).toBeNull();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit Retro for onett' })[0]);
     expect(screen.getAllByText(/enabled by default only for the self project/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);

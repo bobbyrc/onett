@@ -255,6 +255,9 @@ func (c *Config) Validate() error {
 	if c.Loops.Retro.Lookback.Duration < 0 {
 		add("loops.retro.lookback: must be 0 (default = every) or greater")
 	}
+	if enabled := c.Loops.SelfUpdate.Enabled; enabled != nil && *enabled && strings.TrimSpace(c.Loops.SelfUpdate.Command) == "" {
+		add("loops.self_update.command: required when self_update is enabled")
+	}
 	validateHeartbeat("loops.heartbeat", c.Loops.Heartbeat.QuietHours, c.Loops.Heartbeat.StaleQueued.Duration, c.Loops.Heartbeat.EscalateAfter, add)
 	if c.Loops.SelfUpdate.MinHealthy.Duration < 0 {
 		add("loops.self_update.min_healthy: must be 0 (default 10m) or greater")
