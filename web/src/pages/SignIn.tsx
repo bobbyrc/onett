@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
-import { setUp, signIn } from '../auth';
+import { checkAuthState, setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -26,6 +26,12 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [uncertainCreate, setUncertainCreate] = useState(false);
+  const [checkingCreate, setCheckingCreate] = useState(false);
+  const [checkTimedOut, setCheckTimedOut] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const checkID = useRef(0);
   const creating = mode === 'setup';
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
   // `onett open` puts the setup code after # in the address. It is read once, then removed
@@ -47,7 +53,6 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         setCode(pasted);
         setError(null);
         setNotice('Setup link received. Select Create account to continue.');
-        setBusy(false);
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -58,14 +63,54 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   }, [code]);
   const needsLink = creating && !code;
 
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => {
+      setSlow(true);
+      setStatusMessage('Still waiting for onett. Check your connection.');
+    }, 5_000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
+  const checkCreate = async () => {
+    if (checkingCreate && !checkTimedOut) return;
+    const id = ++checkID.current;
+    setCheckTimedOut(false);
+    setSlow(false);
+    setStatusMessage('');
+    setCheckingCreate(true);
+    const timer = setTimeout(() => setCheckTimedOut(true), 5_000);
+    try {
+      const current = await checkAuthState();
+      if (id !== checkID.current) return;
+      setUncertainCreate(false);
+      setError(null);
+      setCheckingCreate(false);
+      if (current.status === 'signed-out') {
+        setMode('signin');
+        setPassword('');
+        setConfirm('');
+      }
+    } catch {
+      if (id !== checkID.current) return;
+      setError('Couldn’t check the connection. Try again.');
+    } finally {
+      clearTimeout(timer);
+      if (id === checkID.current) setCheckingCreate(false);
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setStatusMessage('');
     setNotice(null);
     if (creating) {
       if (password !== confirm) return setError('The passwords do not match.');
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
     }
+    if (busy) return;
+    setSlow(false);
     setBusy(true);
     const submittedReceiptID = receiptID.current;
     try {
@@ -77,9 +122,25 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         err instanceof ApiError && creating && modeRef.current === 'setup' && err.status === 409;
       // A 409 is authoritative even if a replacement link arrived while the request was pending:
       // the server has confirmed that setup is complete, so this tab must offer sign-in.
-      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) return;
       setBusy(false);
-      if (ownerAlreadyExists) {
+      setSlow(false);
+      setStatusMessage('');
+      // A replaced link does not cancel the request. Once it settles, ignore errors tied to
+      // that old receipt unless the server has authoritatively confirmed setup is complete.
+      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) {
+        if (!(err instanceof ApiError) || err.status >= 500) {
+          setUncertainCreate(true);
+          setError('Couldn’t confirm that the account was created.');
+          setNotice(null);
+        }
+        return;
+      }
+      if (creating && (!(err instanceof ApiError) || err.status >= 500)) {
+        setUncertainCreate(true);
+        setError('Couldn’t confirm that the account was created.');
+      } else if (!creating && (!(err instanceof ApiError) || err.status >= 500)) {
+        setError('Couldn’t finish signing in. Check your connection and try again.');
+      } else if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
         modeRef.current = 'signin';
         setMode('signin');
@@ -101,7 +162,9 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   return (
     <div className="connect">
-      <form className="card connect-card auth-card" onSubmit={(event) => void submit(event)}>
+      <div className="card connect-card auth-card">
+        <p className="muted pending-status" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+        <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
         <span className="auth-wordmark">
           <BrandMark />
           onett
@@ -123,7 +186,6 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             ) : null}
             {!creating && expired ? <p className="muted">Your session ended. Sign in again.</p> : null}
             {notice ? <p className="muted">{notice}</p> : null}
-
             <Field
               label="Username"
               hint={creating ? 'Lowercase letters, digits, dots, dashes and underscores.' : undefined}
@@ -168,12 +230,18 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                 ) : error}
               </p>
             ) : null}
-            <Button type="submit" variant="primary" disabled={busy}>
-              {creating ? 'Create account' : 'Sign in'}
+            {uncertainCreate || (checkingCreate && slow) ? (
+              <Button type="button" variant="secondary" disabled={checkingCreate && !checkTimedOut} onClick={() => void checkCreate()}>
+                Check connection
+              </Button>
+            ) : null}
+            <Button type="submit" variant="primary" disabled={busy || uncertainCreate}>
+              {busy ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'}
             </Button>
           </>
         )}
-      </form>
+        </form>
+      </div>
     </div>
   );
 }
