@@ -89,26 +89,35 @@ requestSeen:
 		t.Fatal(err)
 	}
 	_, _ = fmt.Fprintln(stdin, `{"id":0,"result":{"decision":"accept"}}`)
-	// Drain stdout before Wait: Wait closes StdoutPipe and can discard buffered output.
+	// Keep one deadline around the full drain. The fixture must fail while stdin
+	// remains open, and every line must be checked before Wait closes the pipe.
+	var successLine string
 	closed := false
-	select {
-	case _, ok := <-lines:
-		closed = !ok
-	case <-deadline.C:
-		t.Fatal("fixture did not fail immediately after reply transcript failure")
-	}
-	if !closed {
-		for range lines {
+	for !closed {
+		select {
+		case line, ok := <-lines:
+			if !ok {
+				closed = true
+				continue
+			}
+			if strings.Contains(line, `"status":"completed"`) {
+				successLine = line
+			}
+		case <-deadline.C:
+			_ = cmd.Process.Kill()
+			for range lines {
+			}
+			err := cmd.Wait()
+			waited = true
+			t.Fatalf("fixture did not fail promptly after reply transcript failure (wait: %v)", err)
 		}
 	}
 	if err := cmd.Wait(); err == nil {
 		t.Fatal("fixture succeeded despite reply transcript failure")
 	}
 	waited = true
-	for line := range lines {
-		if strings.Contains(line, `"status":"completed"`) {
-			t.Fatalf("reported success without recording exact reply: %s", line)
-		}
+	if successLine != "" {
+		t.Fatalf("reported success without recording exact reply: %s", successLine)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "accepted.marker")); !os.IsNotExist(err) {
 		t.Fatalf("marker exists after transcript failure, stat err = %v", err)
