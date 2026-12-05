@@ -12,17 +12,30 @@ const POLL_MS = 3_000;
 
 /** Reads every page of a run's log. */
 export async function fetchAllLogs(runId: string): Promise<LogLine[]> {
-  return fetchLogsAfter(runId, 0);
+  return (await fetchLogsAfter(runId, 0)) ?? [];
 }
 
-async function fetchLogsAfter(runId: string, after: number): Promise<LogLine[]> {
+async function fetchLogsAfter(runId: string, after: number, isCurrent: () => boolean = () => true): Promise<LogLine[] | null> {
   const out: LogLine[] = [];
   for (;;) {
+    if (!isCurrent()) return null;
     const page = await getRunLogs(runId, { after, limit: PAGE });
+    if (!isCurrent()) return null;
     out.push(...page);
     if (page.length < PAGE) return out;
     after = maxSeq(page);
   }
+}
+
+interface CatchUpOwner {
+  runId: string;
+  mode: 'live' | 'finished';
+  epoch: number;
+  mounted: boolean;
+  retired: boolean;
+  inFlight: Promise<void> | null;
+  queuedAfterSubscription: boolean;
+  retryTimer: number | null;
 }
 
 /**
@@ -46,10 +59,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const liveRef = useRef(live);
   const logModeRef = useRef(logMode);
   const requestEpochRef = useRef(0);
-  const requestIdRef = useRef(0);
-  const retryTimerRef = useRef<number | null>(null);
-  const catchUpInFlightRef = useRef<{ runId: string; epoch: number; promise: Promise<void> } | null>(null);
-  const catchUpAfterSubscriptionRef = useRef<{ runId: string; epoch: number } | null>(null);
+  const initialRequestIdRef = useRef(0);
+  const catchUpOwnerRef = useRef<CatchUpOwner | null>(null);
   // Update during render so a response arriving between render and effect cleanup is already stale.
   currentRunIdRef.current = runId;
   logModeRef.current = logMode;
@@ -57,6 +68,39 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     liveRef.current = live;
     requestEpochRef.current += 1;
   }
+  const ownerKey = runId ? `${runId}:${logMode}:${requestEpochRef.current}` : '';
+  let owner = catchUpOwnerRef.current;
+  if (!owner || `${owner.runId}:${owner.mode}:${owner.epoch}` !== ownerKey) {
+    if (owner) {
+      owner.retired = true;
+      if (owner.retryTimer !== null) window.clearTimeout(owner.retryTimer);
+      owner.retryTimer = null;
+    }
+    owner = runId ? {
+      runId, mode: logMode, epoch: requestEpochRef.current, retired: false,
+      mounted: false, inFlight: null, queuedAfterSubscription: false, retryTimer: null,
+    } : null;
+    catchUpOwnerRef.current = owner;
+  }
+  const isOwnerCurrent = (candidate: CatchUpOwner) => catchUpOwnerRef.current === candidate
+    && candidate.mounted && !candidate.retired && currentRunIdRef.current === candidate.runId
+    && logModeRef.current === candidate.mode && requestEpochRef.current === candidate.epoch;
+  useEffect(() => {
+    if (owner) owner.mounted = true;
+    return () => {
+      if (!owner) return;
+      owner.mounted = false;
+      // React StrictMode replays effect cleanup and setup on mount. Defer retirement until the
+      // next microtask so that replay can reattach this owner without losing its retry timer.
+      queueMicrotask(() => {
+        if (owner.mounted) return;
+        owner.retired = true;
+        if (owner.retryTimer !== null) window.clearTimeout(owner.retryTimer);
+        owner.retryTimer = null;
+        if (catchUpOwnerRef.current === owner) catchUpOwnerRef.current = null;
+      });
+    };
+  }, [owner]);
   const batcherRef = useRef<FrameBatcher<LogLine> | null>(null);
 
   // Reconnect readiness follows the log mode the committed view currently renders, even when
@@ -72,18 +116,18 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // Initial load for this run.
   useEffect(() => {
     let cancelled = false;
-    const requestId = ++requestIdRef.current;
+    const requestId = ++initialRequestIdRef.current;
     const isCurrent = () => !cancelled && currentRunIdRef.current === runId
-      && requestIdRef.current === requestId;
+      && initialRequestIdRef.current === requestId;
     setLines([]);
     storedSeqRef.current = 0;
     setLoaded(false);
     setError(null);
     if (!runId) return;
     const refreshGeneration = eventStream.runLogReadStarted(runId, logMode);
-    fetchAllLogs(runId)
+    fetchLogsAfter(runId, 0, isCurrent)
       .then((all) => {
-        if (!isCurrent()) return;
+        if (!isCurrent() || all === null) return;
         storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(all));
         setLines((prev) => mergeLogLines(prev, all));
         setLoaded(true);
@@ -94,10 +138,6 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
       });
     return () => {
       cancelled = true;
-      if (retryTimerRef.current !== null) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
     };
   }, [runId, logMode]);
 
@@ -125,55 +165,50 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     if (!active) batcherRef.current?.flush();
   }, [active]);
 
-  const catchUp = async (afterSubscription = false): Promise<void> => {
-    if (!runId) return;
+  const catchUp = async (requestOwner: CatchUpOwner | null, afterSubscription = false): Promise<void> => {
+    if (!requestOwner || !isOwnerCurrent(requestOwner)) return;
     // Slow polls may outlast the polling interval. Let the existing read finish and merge its
     // response; a post-ack read queues behind it so a pre-ack poll cannot prove recovery.
-    const requestEpoch = requestEpochRef.current;
-    const inFlight = catchUpInFlightRef.current;
-    if (inFlight?.runId === runId && inFlight.epoch === requestEpoch) {
-      if (afterSubscription) catchUpAfterSubscriptionRef.current = { runId, epoch: requestEpoch };
-      await inFlight.promise;
+    if (requestOwner.inFlight) {
+      if (afterSubscription) requestOwner.queuedAfterSubscription = true;
+      await requestOwner.inFlight;
       return;
     }
-    const refreshGeneration = eventStream.runLogReadStarted(runId, logMode, afterSubscription);
-    const requestId = ++requestIdRef.current;
-    const isCurrent = () => currentRunIdRef.current === runId
-      && requestEpochRef.current === requestEpoch && requestIdRef.current === requestId;
+    const refreshGeneration = eventStream.runLogReadStarted(requestOwner.runId, requestOwner.mode, afterSubscription);
     const request = (async () => {
       try {
-        const more = await fetchLogsAfter(runId, storedSeqRef.current);
-        if (!isCurrent()) return;
+        const more = await fetchLogsAfter(
+          requestOwner.runId,
+          storedSeqRef.current,
+          () => isOwnerCurrent(requestOwner),
+        );
+        if (!isOwnerCurrent(requestOwner) || more === null) return;
         storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
         if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
-        eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
+        eventStream.runLogReadSettled(requestOwner.runId, refreshGeneration, requestOwner.mode);
       } catch {
         // Live mode disables fallback polling, so retry a failed acknowledged catch-up on this
         // connection. The epoch check prevents a retry from a superseded socket or run.
-        if (afterSubscription && liveRef.current && currentRunIdRef.current === runId
-          && logModeRef.current === logMode) {
-          if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
-          retryTimerRef.current = window.setTimeout(() => {
-            retryTimerRef.current = null;
-            if (requestEpochRef.current === requestEpoch && liveRef.current
-              && currentRunIdRef.current === runId && logModeRef.current === logMode) void catchUp(true);
+        if (afterSubscription && liveRef.current && isOwnerCurrent(requestOwner)) {
+          if (requestOwner.retryTimer !== null) window.clearTimeout(requestOwner.retryTimer);
+          const timer = window.setTimeout(() => {
+            if (requestOwner.retryTimer !== timer) return;
+            requestOwner.retryTimer = null;
+            if (isOwnerCurrent(requestOwner) && liveRef.current) void catchUp(requestOwner, true);
           }, POLL_MS);
+          requestOwner.retryTimer = timer;
         }
       }
     })();
-    const currentRequest = { runId, epoch: requestEpoch, promise: request };
-    catchUpInFlightRef.current = currentRequest;
+    requestOwner.inFlight = request;
     try {
       await request;
     } finally {
-      if (catchUpInFlightRef.current === currentRequest) catchUpInFlightRef.current = null;
+      if (requestOwner.inFlight === request) requestOwner.inFlight = null;
     }
-    const queued = catchUpAfterSubscriptionRef.current;
-    if (queued && currentRunIdRef.current === queued.runId && requestEpochRef.current === queued.epoch) {
-      catchUpAfterSubscriptionRef.current = null;
-      await catchUp(true);
-    } else if (queued) {
-      catchUpAfterSubscriptionRef.current = null;
+    if (requestOwner.queuedAfterSubscription) {
+      requestOwner.queuedAfterSubscription = false;
+      if (isOwnerCurrent(requestOwner)) await catchUp(requestOwner, true);
     }
   };
 
@@ -197,7 +232,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // the initial load and the confirmation: an earlier catch-up would read a log that is not loaded
   // yet and pick up only the first page.
   useEffect(() => {
-    if (loaded && live && subscribedRunId === runId) void catchUp(true);
+    if (loaded && live && subscribedRunId === runId) void catchUp(owner, true);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, live, subscribedRunId, runId]);
@@ -205,7 +240,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   // Poll while the run is active and the stream is not delivering.
   useEffect(() => {
     if (!runId || !loaded || !active || live) return;
-    const timer = window.setInterval(() => void catchUp(), POLL_MS);
+    const timer = window.setInterval(() => void catchUp(owner), POLL_MS);
     return () => window.clearInterval(timer);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps

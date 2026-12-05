@@ -6,9 +6,11 @@ import type { OnettEvent, LogLine } from './types';
 type Listener = (ev: OnettEvent) => void;
 const listeners = new Set<Listener>();
 let liveStatus: 'live' | 'reconnecting' = 'live';
+const readStarted = vi.fn(() => null);
+const readSettled = vi.fn();
 
 vi.mock('./events', () => ({
-  eventStream: { runLogReadStarted: () => null, runLogReadSettled: () => {}, runLogViewChanged: () => {} },
+  eventStream: { runLogReadStarted: (...args: unknown[]) => readStarted(...args as []), runLogReadSettled: (...args: unknown[]) => readSettled(...args as []), runLogViewChanged: () => {} },
   subscribe: (l: Listener) => {
     listeners.add(l);
     return () => listeners.delete(l);
@@ -34,6 +36,8 @@ const emit = (lines: LogLine[]) =>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  readStarted.mockClear();
+  readSettled.mockClear();
   frames = [];
   liveStatus = 'live';
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
@@ -120,6 +124,78 @@ describe('useRunLogLines batching', () => {
     expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
   });
 
+  it('does not let a late failed catch-up replace the retry owned by the new run', async () => {
+    liveStatus = 'reconnecting';
+    let rejectA!: (error: Error) => void;
+    vi.mocked(getRunLogs)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectA = reject; }))
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('r2 first catch-up fails'))
+      .mockResolvedValueOnce([line(1, 'r2')]);
+    const hook = renderHook((runId: string) => useRunLogLines(runId, true), { initialProps: 'r1' });
+    await act(async () => {});
+    liveStatus = 'live';
+    hook.rerender('r1');
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+
+    hook.rerender('r2');
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(4);
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => { rejectA(new Error('late r1 failure')); await Promise.resolve(); });
+    expect(vi.getTimerCount()).toBe(1);
+
+    await act(async () => {
+      vi.advanceTimersByTime(3_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(getRunLogs).toHaveBeenCalledTimes(5);
+    expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
+  });
+
+  it('retires a failed read on unmount without a retry or readiness settlement', async () => {
+    liveStatus = 'reconnecting';
+    let rejectRead!: (error: Error) => void;
+    vi.mocked(getRunLogs)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectRead = reject; }));
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+    liveStatus = 'live';
+    hook.rerender();
+    await act(async () => {});
+    hook.unmount();
+    readSettled.mockClear();
+
+    await act(async () => { rejectRead(new Error('late failure')); await Promise.resolve(); });
+    await act(async () => { vi.advanceTimersByTime(3_000); });
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(readSettled).not.toHaveBeenCalled();
+  });
+
+  it('replaces the catch-up owner when a run changes from live to finished mode', async () => {
+    liveStatus = 'reconnecting';
+    let resolveLive!: (lines: LogLine[]) => void;
+    vi.mocked(getRunLogs)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveLive = resolve; }))
+      .mockResolvedValueOnce([line(2)]);
+    const hook = renderHook((active: boolean) => useRunLogLines('r1', active), { initialProps: true });
+    await act(async () => {});
+    liveStatus = 'live';
+    hook.rerender(true);
+    await act(async () => {});
+    hook.rerender(false);
+    await act(async () => {});
+    await act(async () => { resolveLive([line(1)]); await Promise.resolve(); });
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([2]);
+    expect(readSettled).not.toHaveBeenCalledWith('r1', expect.anything(), 'live');
+  });
+
   it('ignores a late log response from the previous run after switching runs', async () => {
     let releaseA!: (lines: LogLine[]) => void;
     vi.mocked(getRunLogs)
@@ -136,6 +212,24 @@ describe('useRunLogLines batching', () => {
     expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
 
     await act(async () => releaseA([line(1, 'r1')]));
+    expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
+  });
+
+  it('does not request another initial page after the mounted run changes', async () => {
+    let releasePage!: (lines: LogLine[]) => void;
+    const firstPage = Array.from({ length: 1_000 }, (_, index) => line(index + 1));
+    vi.mocked(getRunLogs)
+      .mockImplementationOnce(() => new Promise((resolve) => { releasePage = resolve; }))
+      .mockResolvedValueOnce([line(1, 'r2')]);
+    const hook = renderHook((runId: string) => useRunLogLines(runId, true), { initialProps: 'r1' });
+    await act(async () => {});
+    hook.rerender('r2');
+    await act(async () => {});
+    expect(getRunLogs).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(getRunLogs).mock.calls.map(([id]) => id)).toEqual(['r1', 'r2', 'r2']);
+
+    await act(async () => { releasePage(firstPage); await Promise.resolve(); });
+    expect(getRunLogs).toHaveBeenCalledTimes(3);
     expect(hook.result.current.lines.map((item) => item.run_id)).toEqual(['r2']);
   });
 
