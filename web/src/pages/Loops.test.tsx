@@ -297,6 +297,21 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load latest settings' }));
     await waitFor(() => expect(mocks.documentRefetch).toHaveBeenCalled());
     expect(screen.queryByText('Settings changed while you were editing.')).toBeNull();
+    expect(await screen.findByText(/You can make a new edit/)).toBeTruthy();
+    expect(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]).toBeEnabled();
+  });
+
+  it('keeps reload-hook failure visible when loop data refresh succeeds', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText(/Refreshing page data doesn’t retry that reload hook/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    expect(await screen.findByText('Loop data refreshed. The daemon reload hook still failed.')).toBeTruthy();
+    expect(screen.getByRole('alert')).toHaveTextContent(/doesn’t retry that reload hook/);
   });
 
   it('keeps the conflict and draft when loading latest settings fails with cached data', async () => {
@@ -391,7 +406,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t reload the settings/);
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved and settings reloaded.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loop data refreshed. The daemon reload hook still failed.'));
     expect(screen.getByRole('alert')).toHaveTextContent('Refreshing page data doesn’t retry that reload hook');
     expect(screen.getByRole('alert')).toHaveTextContent('channel rebuild failed');
   });
@@ -529,7 +544,7 @@ describe('Loops settings', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Settings saved. Onett couldn’t reload the settings.');
     expect(screen.queryByRole('region', { name: 'Factory loop defaults' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved and settings reloaded.'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Loop data refreshed.'));
     expect(screen.getAllByText('every 15m').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Edit factory defaults' })).toBeEnabled();
     expect(mocks.save).toHaveBeenCalledTimes(1);

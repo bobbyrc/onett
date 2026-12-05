@@ -171,7 +171,12 @@ export function Loops() {
       return;
     }
     setDraftDocument(latest.data);
-    setError('Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.');
+    if (!projectEdit && !factoryOpen) {
+      setConflict(false);
+      setError('Latest settings loaded. You can make a new edit; the rejected change was not replayed.');
+    } else {
+      setError('Latest settings loaded. Your draft is still here; cancel and reopen to edit the current version.');
+    }
     setLoadingLatest(false);
   };
 
@@ -192,7 +197,11 @@ export function Loops() {
       }
       if (settings.data) setDraftDocument(settings.data);
       setError('');
-      setNotice(recoveringStaleSettings ? 'Settings saved and settings reloaded.' : (current) => current);
+      if (recoveringStaleSettings) {
+        setNotice(reloadHookError
+          ? 'Loop data refreshed. The daemon reload hook still failed.'
+          : 'Loop data refreshed.');
+      }
       setRuntimeStale(false);
       return { rows: runtime.data, failed: false };
     }
