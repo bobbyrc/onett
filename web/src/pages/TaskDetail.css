@@ -247,3 +247,29 @@
     letter-spacing: 0;
   }
 }
+
+.task-needs-note {
+  margin: 12px 0;
+}
+
+.blocked-reason-detail {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+/* ---- attempt notes: one disclosure each, the newest open ---- */
+
+.task-note {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.task-note > summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.task-note[open] > summary {
+  margin-bottom: 8px;
+}

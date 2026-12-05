@@ -51,8 +51,9 @@ type Deps struct {
 	// was saved and swapped in but part of it is not running; ReloadConfig returns it.
 	AfterReload func(ctx context.Context, cfg *config.Config) error
 
-	// AgentEnv is added to every agent session (e.g. PATH). It must not hold the API token:
-	// worker agents may not act on onett, or one could approve its own work.
+	// AgentEnv is added to every agent session (e.g. PATH, and the read-only worker token). It
+	// must not hold the owner or agent token: worker agents may not act on onett, or one could
+	// approve its own work.
 	AgentEnv map[string]string
 	// OrchestratorEnv is added only to orchestrator (chat) sessions: ONETT_API and
 	// ONETT_TOKEN, so the orchestrator can run the `onett` CLI.
@@ -65,6 +66,12 @@ type Deps struct {
 	StartUpdater func(cmd *exec.Cmd) (pid int, wait func() error, err error)
 	// Heartbeat is woken by the heartbeat loop when its digest has a new item. Default: a turn in the Operations conversation.
 	Heartbeat HeartbeatWaker
+	// HarnessLoggedIn reports whether a harness's login works, without starting an agent turn. The
+	// heartbeat asks it while a login-failure item is open, so the item clears once the owner logs
+	// in again even if no other run happens. known is false when the harness type has no such
+	// check. Default: the adapter's own probe when it has one (harness.LoginChecker, e.g. codex),
+	// else `claude auth status` for claude-code. Tests replace it.
+	HarnessLoggedIn func(ctx context.Context, h config.Harness) (loggedIn, known bool)
 	// Now defaults to time.Now.
 	Now func() time.Time
 	// SchedulerTick is how often the scheduler looks for work without being woken (default 5s).
@@ -94,6 +101,8 @@ type Engine struct {
 	// convMu serialises the steps that decide how a task agent conversation continues, so two
 	// messages cannot both start a follow-up or both create the conversation.
 	convMu sync.Mutex
+	// taskTreeMu keeps task creation from changing a parent/child tree during cancellation or retry.
+	taskTreeMu sync.Mutex
 
 	runsMu sync.Mutex
 	active map[string]*activeRun // by run ID
@@ -187,6 +196,9 @@ func New(d Deps) (*Engine, error) {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
+	if err := d.Store.ReconcileProjects(context.Background(), configuredProjectIdentities(d.Config)); err != nil {
+		return nil, fmt.Errorf("engine: import project identities: %w", err)
+	}
 	if d.SchedulerTick == 0 {
 		d.SchedulerTick = 5 * time.Second
 	}
@@ -204,6 +216,9 @@ func New(d Deps) (*Engine, error) {
 	}
 	if d.Heartbeat == nil {
 		e.d.Heartbeat = operationsWaker{e}
+	}
+	if d.HarnessLoggedIn == nil {
+		e.d.HarnessLoggedIn = harnessLoggedIn
 	}
 	return e, nil
 }

@@ -41,6 +41,7 @@ import (
 	"github.com/bobbyrc/onett/internal/workspace"
 
 	// Harness adapters register themselves in init; serve must know every built-in type.
+	_ "github.com/bobbyrc/onett/internal/harness/agy"
 	_ "github.com/bobbyrc/onett/internal/harness/claude"
 	_ "github.com/bobbyrc/onett/internal/harness/codex"
 	_ "github.com/bobbyrc/onett/internal/harness/exec"
@@ -368,6 +369,8 @@ func fullAccess(h config.Harness) bool {
 		return h.ClaudeFullAccess()
 	case "codex":
 		return h.CodexFullAccess()
+	case "agy":
+		return h.AgyFullAccess()
 	}
 	return false
 }
@@ -377,7 +380,7 @@ func harnessFor(name string, h config.Harness) (harness.Harness, error) {
 	return harness.New(harness.Config{
 		Name: name, Type: h.Type, Command: h.Command, Args: h.Args, Env: h.Env,
 		InheritEnv: h.InheritEnv, Billing: h.Billing, Isolate: h.IsolateOn(),
-		FullAccess: fullAccess(h),
+		FullAccess: fullAccess(h), AppServer: h.CodexAppServer(),
 	})
 }
 
@@ -387,7 +390,7 @@ func harnessWithShim(name string, h config.Harness, cfg *config.Config, exe stri
 	hc := harness.Config{
 		Name: name, Type: h.Type, Command: h.Command, Args: h.Args, Env: h.Env,
 		InheritEnv: h.InheritEnv, Billing: h.Billing, Isolate: h.IsolateOn(),
-		FullAccess: fullAccess(h),
+		FullAccess: fullAccess(h), AppServer: h.CodexAppServer(),
 	}
 	if cfg != nil && cfg.Limits.RunShimOn() {
 		hc.Shim = &harness.ShimOptions{
@@ -429,7 +432,7 @@ var githubRepo = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 // owner/name) has none, so the engine cannot open pull requests for it.
 func scmFor(p *config.Project) (scm.SCM, error) {
 	if !githubRepo.MatchString(p.Repo) || strings.HasPrefix(p.Repo, ".") {
-		return nil, fmt.Errorf("project %s has no GitHub repository; pull requests need one", p.Name)
+		return nil, fmt.Errorf("project %s: %w", p.Name, scm.ErrNoRepository)
 	}
 	return github.New(p.Repo), nil
 }
@@ -456,16 +459,21 @@ func serveAllowedHosts(s config.Server) []string {
 
 // signalContext is cancelled by SIGINT or SIGTERM.
 // serveEnvs returns the environment added to every agent session and to orchestrator (chat)
-// sessions. Workers get nothing: no onett on PATH and no credentials, because a worker that
-// could call the API could act on its own work. Only the orchestrator, which runs the onett
-// CLI, gets the binary on PATH, the API address and the agent token: the token derived from
-// the owner token that is refused a person's decisions (auth.AgentToken). No agent is given
-// the owner token.
+// sessions. Workers get the binary on PATH, the API address and the worker token, which the API
+// lets read tasks, goals and deployments and nothing else (auth.WorkerToken), so a worker cannot
+// act on its own work. The orchestrator's entries replace those with the agent token: the token
+// derived from the owner token that is refused a person's decisions (auth.AgentToken). No agent
+// is given the owner token.
 func serveEnvs(exe, addr, token string) (agent, orchestrator map[string]string) {
-	agent = map[string]string{}
+	api := config.LocalURL(addr)
+	agent = map[string]string{
+		"PATH":        filepath.Dir(exe) + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"ONETT_API":   api,
+		"ONETT_TOKEN": auth.WorkerToken(token),
+	}
 	orchestrator = map[string]string{
 		"PATH":        filepath.Dir(exe) + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"ONETT_API":   config.LocalURL(addr),
+		"ONETT_API":   api,
 		"ONETT_TOKEN": auth.AgentToken(token),
 	}
 	return agent, orchestrator

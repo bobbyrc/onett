@@ -103,6 +103,7 @@ export function Agents() {
           existing={all}
           fileAgents={fileAgents}
           version={doc.version}
+          harnessChoices={doc.harness_choices}
           onDone={() => setEditing(null)}
           onCancel={() => setEditing(null)}
           onSaveError={() => void configDoc.refetch()}

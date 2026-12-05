@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -53,6 +54,21 @@ type ProcSpec struct {
 	// ParseLine turns one stdout line into zero or more events. It is called from a single
 	// goroutine, in line order. Events with a zero Time get the current time.
 	ParseLine func(line string) []Event
+	// Respond is ParseLine for a process that has to be answered on stdin (a JSON-RPC server). Set it
+	// instead of ParseLine; setting both is an error from StartProcess, and so is setting it without
+	// KeepStdinOpen. It is called from the same single goroutine, in line order. It returns the line's
+	// events and, optionally, bytes (whole, newline-terminated messages) to write to the process's
+	// stdin in answer.
+	//
+	// replay is true when the line is only being parsed to rebuild the parser's state: it lies before
+	// the reattach offset of a shim, or it comes from ReplayProcessLog, where no process exists. A
+	// reply returned for a replayed line is discarded, but the parser should still update its state
+	// as for a live line.
+	//
+	// The reply is written (WriteStdin) before the line's events are emitted. So an event that has
+	// been stored with its Offset implies the reply to that line was written, and a reattach that
+	// resumes from that offset does not answer it twice.
+	Respond func(line string, replay bool) (events []Event, reply []byte)
 	// OnExit builds the final Result from the exit code. It runs at most once, from Wait, after
 	// all output has been parsed. The returned ExitCode is overwritten with exitCode. If nil,
 	// the Result is {ExitCode, IsError: exitCode != 0}.
@@ -61,6 +77,12 @@ type ProcSpec struct {
 	RunID string
 	// Shim, when set, starts the process behind a per-run shim instead of as a direct child.
 	Shim *ShimOptions
+	// QuietEvery, when positive, logs a system note each time the process has produced no output
+	// for that long. An agent backing off a rate limit writes nothing, so without the note the run
+	// looks hung. QuietActive says whether silence is unusual right now (a conversation's process
+	// is quiet between turns); nil means always.
+	QuietEvery  time.Duration
+	QuietActive func() bool
 }
 
 // Proc is a running child process. It implements Session.
@@ -94,6 +116,11 @@ type Proc struct {
 	tailMu sync.Mutex
 	tail   []string
 
+	// lastOut and lastNote are unix nanoseconds: the last output of the process, and the last
+	// quiet note. Only the quiet watch reads them.
+	lastOut  atomic.Int64
+	lastNote atomic.Int64
+
 	// detach lets go of a shim's agent without stopping it; nil for a direct child.
 	detach   func()
 	detached atomic.Bool
@@ -101,11 +128,48 @@ type Proc struct {
 
 var _ Session = (*Proc)(nil)
 
+// lineFunc is the per-line callback readStdout and readShim use: ParseLine, or Respond with its
+// reply written to proc. proc is nil during ReplayProcessLog.
+type lineFunc func(line string, replay bool) []Event
+
+// lineFunc returns nil when neither ParseLine nor Respond is set, so the readers skip parsing.
+func (p ProcSpec) lineFunc(proc *Proc) lineFunc {
+	if p.Respond == nil {
+		if p.ParseLine == nil {
+			return nil
+		}
+		return func(l string, _ bool) []Event { return p.ParseLine(l) }
+	}
+	return func(l string, replay bool) []Event {
+		evs, reply := p.Respond(l, replay)
+		if !replay && proc != nil && len(reply) > 0 {
+			// ErrInputClosed means the process is going away; its events still matter.
+			_ = proc.WriteStdin(reply)
+		}
+		return evs
+	}
+}
+
+// validateParser rejects a ProcSpec that sets both line callbacks, or Respond without a stdin to
+// answer on.
+func (p ProcSpec) validateParser() error {
+	if p.ParseLine != nil && p.Respond != nil {
+		return errors.New("ProcSpec: ParseLine and Respond are both set")
+	}
+	if p.Respond != nil && !p.KeepStdinOpen {
+		return errors.New("ProcSpec: Respond needs KeepStdinOpen")
+	}
+	return nil
+}
+
 // StartProcess starts p.Command in its own process group and streams its output. If ctx is
 // cancelled before the process exits, the process is cancelled.
 func StartProcess(ctx context.Context, p ProcSpec) (*Proc, error) {
 	if len(p.Command) == 0 {
 		return nil, errors.New("start process: empty command")
+	}
+	if err := p.validateParser(); err != nil {
+		return nil, fmt.Errorf("start %s: %w", p.Command[0], err)
 	}
 	if p.Shim != nil {
 		return startShimProcess(ctx, p)
@@ -164,8 +228,9 @@ func StartProcess(ctx context.Context, p ProcSpec) (*Proc, error) {
 	}
 
 	proc.readers.Add(2)
-	go proc.readStdout(outR, p.ParseLine)
+	go proc.readStdout(outR, p.lineFunc(proc))
 	go proc.readStderr(errR)
+	proc.watchQuiet(p)
 	go func() {
 		waitErr := cmd.Wait()
 		if cmd.ProcessState != nil {
@@ -215,7 +280,7 @@ func closeAll(files ...*os.File) {
 	}
 }
 
-func (p *Proc) readStdout(r *os.File, parse func(string) []Event) {
+func (p *Proc) readStdout(r *os.File, parse lineFunc) {
 	defer p.readers.Done()
 	defer r.Close()
 	br := bufio.NewReaderSize(r, 64<<10)
@@ -224,7 +289,7 @@ func (p *Proc) readStdout(r *os.File, parse func(string) []Event) {
 		if len(line) > 0 && parse != nil {
 			text := strings.TrimRight(line, "\r\n")
 			if text != "" {
-				for _, ev := range parse(text) {
+				for _, ev := range parse(text, false) {
 					p.emit(ev)
 				}
 			}
@@ -258,13 +323,20 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 	}
 }
 
+// ansiRE matches ANSI CSI escape sequences such as ESC[31m.
+var ansiRE = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]`)
+
+// stripANSI removes colour escapes from an agent's stderr line: Codex's tracing writes them even
+// when stderr is not a terminal, and in the log they read as noise.
+func stripANSI(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
 func (p *Proc) readStderr(r *os.File) {
 	defer p.readers.Done()
 	defer r.Close()
 	br := bufio.NewReaderSize(r, 64<<10)
 	for {
 		line, err := readLine(br, procMaxLine)
-		text := strings.TrimRight(line, "\r\n")
+		text := stripANSI(strings.TrimRight(line, "\r\n"))
 		if text != "" {
 			p.tailMu.Lock()
 			p.tail = append(p.tail, text)
@@ -284,7 +356,39 @@ func (p *Proc) emit(ev Event) {
 	if ev.Time.IsZero() {
 		ev.Time = time.Now()
 	}
+	p.lastOut.Store(time.Now().UnixNano())
 	p.events <- ev
+}
+
+// watchQuiet starts the quiet-note goroutine when spec asks for it. The goroutine counts as a
+// reader, so Events does not close under it, and it ends when the process exits.
+func (p *Proc) watchQuiet(spec ProcSpec) {
+	every := spec.QuietEvery
+	if every <= 0 {
+		return
+	}
+	p.lastOut.Store(time.Now().UnixNano())
+	p.readers.Add(1)
+	go func() {
+		defer p.readers.Done()
+		tick := time.NewTicker(every / 4)
+		defer tick.Stop()
+		for {
+			select {
+			case <-p.exited:
+				return
+			case now := <-tick.C:
+				since := time.Unix(0, max(p.lastOut.Load(), p.lastNote.Load()))
+				if now.Sub(since) < every || (spec.QuietActive != nil && !spec.QuietActive()) {
+					continue
+				}
+				quiet := now.Sub(time.Unix(0, p.lastOut.Load())).Round(time.Second)
+				p.lastNote.Store(now.UnixNano())
+				p.events <- Event{Kind: domain.LogSystem, Time: now, Synthetic: true,
+					Text: fmt.Sprintf("no output from the agent for %s; it may be waiting out a rate limit or on a slow model call, and the stall timeout still applies", quiet)}
+			}
+		}
+	}()
 }
 
 // Events returns the output stream. It is closed after the process has exited and all of its

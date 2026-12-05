@@ -10,6 +10,7 @@ import { PageHeader } from '../components/PageHeader';
 import { ProjectSelect } from '../components/ProjectSelect';
 import { RelTime } from '../components/RelTime';
 import { StatusPill } from '../components/StatusPill';
+import { runDisplayStatus } from '../lib/runEnding';
 import { Table, type Column } from '../components/Table';
 import { ErrorLine } from '../components/ErrorLine';
 import { formatCost } from '../lib/format';
@@ -87,7 +88,7 @@ export function Runs() {
   );
 
   const columns: Column<Run>[] = [
-    { key: 'status', header: 'Status', cell: (r) => <StatusPill kind="run" status={r.status} /> },
+    { key: 'status', header: 'Status', cell: (r) => <StatusPill kind="run" status={runDisplayStatus(r)} /> },
     { key: 'task', header: 'Task', wide: true, cell: (r) => <TaskCell run={r} /> },
     { key: 'role', header: 'Role', cell: (r) => agentLabel(r.role) },
     {

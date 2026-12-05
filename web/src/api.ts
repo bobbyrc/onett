@@ -79,7 +79,7 @@ function withQuery(path: string, query: Record<string, QueryValue>): string {
 async function request<T>(
   method: string,
   path: string,
-  options: { body?: unknown; auth?: boolean } = {},
+  options: { body?: unknown; auth?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const auth = options.auth ?? true;
   const headers: Record<string, string> = {};
@@ -92,6 +92,7 @@ async function request<T>(
     // Never answer from the browser's cache: a stored sign-in state replayed after a browser
     // restart showed the setup page to an instance that already had its owner.
     cache: 'no-store',
+    signal: options.signal,
   });
 
   if (!res.ok) {
@@ -112,7 +113,7 @@ async function request<T>(
 
 // ---- accounts and sessions ----
 
-export const getAuthState = () => request<AuthStateResponse>('GET', '/auth/state', { auth: false });
+export const getAuthState = (signal?: AbortSignal) => request<AuthStateResponse>('GET', '/auth/state', { auth: false, signal });
 
 export const setupOwner = (username: string, password: string, code: string) =>
   request<User>('POST', '/auth/setup', { body: { username, password, code }, auth: false });
@@ -375,6 +376,9 @@ export const editMessage = (id: string, text: string) =>
   request<ChatMessage>('PATCH', `/messages/${encodeURIComponent(id)}`, { body: { text } });
 
 export const cancelMessage = (id: string) => request<void>('DELETE', `/messages/${encodeURIComponent(id)}`);
+
+export const retryConversation = (id: string) =>
+  request<void>('POST', `/conversations/${encodeURIComponent(id)}/retry`);
 
 export const flushConversation = (id: string) =>
   request<void>('POST', `/conversations/${encodeURIComponent(id)}/flush`);

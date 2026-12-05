@@ -397,6 +397,15 @@ export function useCancelMessage() {
   });
 }
 
+export function useRetryTurn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (conversationId: string) => api.retryConversation(conversationId),
+    // 409 when the turn was already retried elsewhere: show the new state either way.
+    onSettled: () => invalidateChat(qc),
+  });
+}
+
 export function useFlushQueued() {
   const qc = useQueryClient();
   return useMutation({

@@ -45,24 +45,104 @@ func rolloutWindow(r io.Reader) int64 {
 	return window
 }
 
-// sessionContextWindow finds the rollout file of thread sessionID under codexHome (default
-// ~/.codex) and returns the context window it records, or 0.
-func sessionContextWindow(codexHome, sessionID string) int64 {
+// tokenCounts is one total_token_usage or last_token_usage object in a token_count event.
+type tokenCounts struct {
+	Input      int64 `json:"input_tokens"`
+	Cached     int64 `json:"cached_input_tokens"`
+	CacheWrite int64 `json:"cache_write_input_tokens"`
+	Output     int64 `json:"output_tokens"`
+}
+
+func (a tokenCounts) minus(b tokenCounts) tokenCounts {
+	return tokenCounts{a.Input - b.Input, a.Cached - b.Cached, a.CacheWrite - b.CacheWrite, a.Output - b.Output}
+}
+
+// rolloutUsage is what the rollout says about the last turn in it.
+type rolloutUsage struct {
+	// Turn is this turn's own usage: the thread's running total at the end minus the total
+	// when the turn started, so a resumed thread's earlier turns are not counted again.
+	Turn tokenCounts
+	// Context is the last model request's prompt size (last_token_usage.input_tokens).
+	Context int64
+}
+
+// rolloutTurnUsage reads token_count events from a rollout stream. stdout's turn.completed
+// usage is the thread's running total, not the turn's, so the rollout is the only place that
+// has the per-request prompt size and the total before the turn. ok is false when the stream
+// holds no token_count with usage.
+func rolloutTurnUsage(r io.Reader) (u rolloutUsage, ok bool) {
+	var total, base tokenCounts
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := sc.Bytes()
+		if !bytes.Contains(line, []byte(`"token_count"`)) && !bytes.Contains(line, []byte(`"task_started"`)) && !bytes.Contains(line, []byte(`"turn_started"`)) {
+			continue
+		}
+		var l struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Type string `json:"type"`
+				Info *struct {
+					Total *tokenCounts `json:"total_token_usage"`
+					Last  *tokenCounts `json:"last_token_usage"`
+				} `json:"info"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(line, &l) != nil || l.Type != "event_msg" {
+			continue
+		}
+		switch l.Payload.Type {
+		case "task_started", "turn_started":
+			base = total // a new turn: what the thread had used so far is not this turn's
+		case "token_count":
+			if l.Payload.Info == nil || l.Payload.Info.Total == nil {
+				continue
+			}
+			total, ok = *l.Payload.Info.Total, true
+			if l.Payload.Info.Last != nil {
+				u.Context = l.Payload.Info.Last.Input
+			}
+		}
+	}
+	u.Turn = total.minus(base)
+	return u, ok
+}
+
+// rolloutPath finds the rollout file of thread sessionID under codexHome (default ~/.codex),
+// or returns "".
+func rolloutPath(codexHome, sessionID string) string {
 	if sessionID == "" || strings.ContainsAny(sessionID, `/\*?[`) {
-		return 0
+		return ""
 	}
 	if codexHome == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return 0
+			return ""
 		}
 		codexHome = filepath.Join(home, ".codex")
 	}
 	matches, err := filepath.Glob(filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*-"+sessionID+".jsonl"))
 	if err != nil || len(matches) == 0 {
-		return 0
+		return ""
 	}
-	f, err := os.Open(matches[len(matches)-1])
+	return matches[len(matches)-1]
+}
+
+// sessionRolloutUsage reads the usage of the last turn of thread sessionID from its rollout.
+func sessionRolloutUsage(codexHome, sessionID string) (rolloutUsage, bool) {
+	f, err := os.Open(rolloutPath(codexHome, sessionID))
+	if err != nil {
+		return rolloutUsage{}, false
+	}
+	defer f.Close()
+	return rolloutTurnUsage(f)
+}
+
+// sessionContextWindow finds the rollout file of thread sessionID under codexHome (default
+// ~/.codex) and returns the context window it records, or 0.
+func sessionContextWindow(codexHome, sessionID string) int64 {
+	f, err := os.Open(rolloutPath(codexHome, sessionID))
 	if err != nil {
 		return 0
 	}

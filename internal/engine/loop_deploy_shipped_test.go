@@ -79,3 +79,51 @@ func TestLoopDeployHealthyReleaseResolvesShippedBlockedTasks(t *testing.T) {
 		t.Fatalf("task blocked for another reason = %s reason %q, want unchanged", got.Status, got.BlockedReason)
 	}
 }
+
+func TestLoopDeployHealthyReleaseDoesNotResolveArchivedTaskAfterNameReuse(t *testing.T) {
+	r := lpNewRepo(t)
+	env := lpNewEngine(t, lpRepoDoc(t, r, "    deploy:\n      type: test\n      verify_for: 10m\n", ""))
+
+	oldIdentity, err := env.st.GetProjectIdentity(env.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTask, err := env.st.CreateTask(env.ctx, domain.Task{
+		Project: "demo", ProjectID: oldIdentity.ID, Kind: domain.KindFeature, Role: "implementer",
+		Title: "Archived failed release", Status: domain.TaskBlocked,
+		BlockedReason: "release failed: health check failing", MergeSHA: lpShippedCommit(t, r, "old.txt"),
+		MaxAttempts: 3, Source: "api",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.st.ReconcileProjects(env.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	p := env.e.Config().Projects["demo"]
+	if err := env.st.ReconcileProjects(env.ctx, []domain.ProjectIdentity{{Name: p.Name, Repo: p.Repo, Path: p.Path}}); err != nil {
+		t.Fatal(err)
+	}
+	newIdentity, err := env.st.GetProjectIdentity(env.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newIdentity.ID == oldIdentity.ID {
+		t.Fatal("re-added project reused archived identity")
+	}
+
+	released := lpShippedCommit(t, r, "new.txt")
+	merged := lpMergedTask(t, env, "Ship replacement project", released)
+	env.run(loopDeployWatch)
+	env.dep.status = deploy.Status{State: deploy.StateReady, URL: "https://demo.example"}
+	env.run(loopDeployWatch)
+	env.now = env.now.Add(11 * time.Minute)
+	env.run(loopDeployWatch)
+
+	if got := env.task(merged.ID); got.Status != domain.TaskDone {
+		t.Fatalf("replacement task = %s, want done", got.Status)
+	}
+	if got := env.task(oldTask.ID); got.Status != domain.TaskBlocked || got.ProjectID != oldIdentity.ID {
+		t.Fatalf("archived task = %s with project ID %q, want blocked under %q", got.Status, got.ProjectID, oldIdentity.ID)
+	}
+}

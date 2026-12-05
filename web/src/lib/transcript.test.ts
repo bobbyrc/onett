@@ -207,23 +207,33 @@ describe('why a run ended', () => {
   const conv = (runs: Run[]) =>
     ({ task: { id: 't', title: 'T', body: 'body' } as Task, tasks: [], runs, messages: [], can_send: true }) as TaskConversation;
 
-  it('shows why a stopped run ended', () => {
-    const e = taskEntries(conv([run('r1', 'stalled', 'no output for 10m')]), { r1: [line('text', 'a', undefined, 'r1')] });
-    expect(e[e.length - 1]).toMatchObject({ kind: 'system', runId: 'r1', text: 'Run ended: stalled: no output for 10m' });
+  it('shows one note, not a Run ended line, for a run that stopped', () => {
+    const e = taskEntries(conv([run('r1', 'stalled', 'no output for 10m')]), { r1: [line('text', 'a', undefined, 'r1')] }, 'senior engineer');
+    expect(e[e.length - 1]).toMatchObject({
+      kind: 'turn_error', runId: 'r1', cause: 'stalled', text: 'no output for 10m', agent: 'senior engineer', taskId: 't',
+    });
     const plain = taskEntries(conv([run('r1', 'denied')]), { r1: [line('text', 'a', undefined, 'r1')] });
-    expect(plain[plain.length - 1]).toMatchObject({ kind: 'system', text: 'Run ended: denied' });
+    expect(plain[plain.length - 1]).toMatchObject({ kind: 'turn_error', cause: 'denied' });
+    expect(e.concat(plain).some((x) => x.kind === 'system')).toBe(false);
 
     const o = orchestratorEntries(
       [msg({ id: 'm1', role: 'user', text: 'go', run_id: 'r1' }), msg({ id: 'm2', role: 'assistant', text: 'partial', run_id: 'r1' })],
       { r1: [line('text', 'working', undefined, 'r1')] },
       { r1: { status: 'timed_out', error: 'timed out after 1h' } },
     );
-    expect(o.map((x) => x.kind)).toEqual(['owner', 'text', 'system']);
-    expect(o[2]).toMatchObject({ text: 'Run ended: timed_out: timed out after 1h' });
+    expect(o.map((x) => x.kind)).toEqual(['owner', 'text', 'turn_error']);
+    expect(o[2]).toMatchObject({ cause: 'timed_out', agent: 'orchestrator', text: 'timed out after 1h' });
+  });
+  it('shows no note for a run a person cancelled, and a rate-limited cancel gets one', () => {
+    const logs = { r1: [line('text', 'a', undefined, 'r1')] };
+    const cancelled = taskEntries(conv([run('r1', 'cancelled')]), logs);
+    expect(cancelled.some((x) => x.kind === 'turn_error' || x.kind === 'system')).toBe(false);
+    const limited = taskEntries(conv([run('r1', 'cancelled', 'rate limited: claude held')]), logs);
+    expect(limited[limited.length - 1]).toMatchObject({ kind: 'turn_error', cause: 'rate_limited' });
   });
   it('adds nothing for a succeeded run', () => {
     const e = taskEntries(conv([run('r1', 'succeeded')]), { r1: [line('text', 'a', undefined, 'r1')] });
-    expect(e.some((x) => x.kind === 'system')).toBe(false);
+    expect(e.some((x) => x.kind === 'system' || x.kind === 'turn_error')).toBe(false);
     const live = taskEntries(conv([run('r1', 'running')]), { r1: [line('text', 'a', undefined, 'r1')] });
     expect(live.some((x) => x.kind === 'system')).toBe(false);
     const o = orchestratorEntries([msg({ id: 'm1', role: 'user', text: 'go', run_id: 'r1' })], { r1: [line('text', 'ok', undefined, 'r1')] }, {

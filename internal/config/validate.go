@@ -39,6 +39,9 @@ func (c *Config) Validate() error {
 		if h.Codex != nil && h.Type != "codex" {
 			add("harnesses.%s.codex: only valid when type is codex", name)
 		}
+		if h.Agy != nil && h.Type != "agy" {
+			add("harnesses.%s.agy: only valid when type is agy", name)
+		}
 		switch h.Billing {
 		case "", "auto", "metered", "subscription":
 		default:

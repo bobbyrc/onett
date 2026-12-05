@@ -156,6 +156,7 @@ export const goals: Goal[] = [
     stalled_turns: 1,
     last_turn_at: NOW,
     summary: LONG_TITLE,
+    created_by_run: RUN_ID,
     created_at: EARLIER,
     updated_at: NOW,
   },
@@ -238,6 +239,7 @@ export const deployments: Deployment[] = (['healthy', 'failed', 'verifying', 'ro
   id: id(60 + n),
   project: 'onett',
   task_id: tasks[n].id,
+  incident_task_id: state === 'failed' || state === 'rolled_back' ? tasks[5].id : undefined,
   ref: SHA,
   provider_id: `provider-${'long-'.repeat(10)}${n}`,
   url: `https://staging.example.com/${'very-long-path/'.repeat(6)}`,
@@ -434,7 +436,7 @@ export const chatMessages: ChatMessage[] = [
 ];
 
 export const agentConversations: AgentConversation[] = [
-  { task_id: CHAT_TASK_ID, title: LONG_TITLE, project: 'onett', role: 'implementer', task_status: 'running', live: true, closed: false, updated_at: NOW },
+  { task_id: CHAT_TASK_ID, title: LONG_TITLE, project: 'onett', role: 'implementer', task_status: 'awaiting_approval', live: false, closed: false, updated_at: NOW },
 ];
 
 export const taskConversation: TaskConversation = {

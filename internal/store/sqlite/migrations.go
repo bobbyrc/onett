@@ -200,6 +200,93 @@ var migrations = []string{
 		data TEXT NOT NULL
 	);
 	CREATE INDEX trigger_firings_trigger ON trigger_firings (trigger_id, at);`,
+
+	// Find the run that produced a chat session without reading the transcript.
+	`CREATE INDEX runs_conversation_session ON runs (
+		json_extract(data, '$.conversation_id'), json_extract(data, '$.session_id'),
+		started_at DESC, id DESC
+	) WHERE json_extract(data, '$.conversation_id') IS NOT NULL;`,
+
+	// Project identity is kept apart from YAML's editable repository configuration. The partial
+	// unique index permits archived historical names while enforcing one active project per name.
+	`CREATE TABLE project_identities (
+		id TEXT PRIMARY KEY,
+		name TEXT NOT NULL,
+		repo TEXT NOT NULL DEFAULT '',
+		path TEXT NOT NULL DEFAULT '',
+		archived INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE UNIQUE INDEX project_identities_active_name ON project_identities (name) WHERE archived = 0;
+	CREATE INDEX project_identities_name ON project_identities (name);`,
+
+	// A client retrying the first send for one scoped conversation reuses its original conversation
+	// and accepted message. The project ID prevents a key from crossing project boundaries.
+	`CREATE TABLE conversation_first_messages (
+		project_id TEXT NOT NULL,
+		request_key TEXT NOT NULL,
+		conversation_id TEXT NOT NULL,
+		message_id TEXT NOT NULL,
+		PRIMARY KEY (project_id, request_key)
+	);`,
+
+	// Scoped conversation turns filter the entity JSON by immutable project identity. These indexes
+	// keep those reads efficient without changing the older project-name indexes used by Factory.
+	`CREATE INDEX tasks_project_id_created ON tasks (json_extract(data, '$.project_id'), created_at DESC);
+	CREATE INDEX goals_project_id_created ON goals (json_extract(data, '$.project_id'), created_at DESC);
+	CREATE INDEX runs_project_id_started ON runs (json_extract(data, '$.project_id'), started_at DESC);
+	CREATE INDEX deployments_project_id_started ON deployments (json_extract(data, '$.project_id'), started_at DESC);
+	CREATE INDEX signals_project_id_updated ON signals (json_extract(data, '$.project_id'), updated_at DESC);
+	CREATE INDEX friction_project_id_updated ON friction (json_extract(data, '$.project_id'), updated_at DESC);`,
+
+	// Keep the immutable scope in indexed columns as well as the entity JSON. Signals and friction
+	// are rebuilt so their deduplication keys distinguish projects that reuse a configured name.
+	`ALTER TABLE tasks ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE goals ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE deployments ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
+
+	ALTER TABLE signals RENAME TO signals_legacy_scope;
+	CREATE TABLE signals (
+		id TEXT PRIMARY KEY,
+		project TEXT NOT NULL,
+		project_id TEXT NOT NULL DEFAULT '',
+		source TEXT NOT NULL,
+		fingerprint TEXT NOT NULL,
+		updated_at INTEGER NOT NULL,
+		data TEXT NOT NULL,
+		UNIQUE (project, project_id, source, fingerprint)
+	);
+	INSERT INTO signals (id, project, project_id, source, fingerprint, updated_at, data)
+		SELECT id, project, COALESCE(json_extract(data, '$.project_id'), ''), source, fingerprint, updated_at, data FROM signals_legacy_scope;
+	DROP TABLE signals_legacy_scope;
+	CREATE INDEX signals_project_updated ON signals (project, updated_at);
+
+	ALTER TABLE friction RENAME TO friction_legacy_scope;
+	CREATE TABLE friction (
+		id TEXT PRIMARY KEY,
+		project TEXT NOT NULL,
+		project_id TEXT NOT NULL DEFAULT '',
+		fingerprint TEXT NOT NULL,
+		updated_at INTEGER NOT NULL,
+		data TEXT NOT NULL,
+		UNIQUE (project, project_id, fingerprint)
+	);
+	INSERT INTO friction (id, project, project_id, fingerprint, updated_at, data)
+		SELECT id, project, COALESCE(json_extract(data, '$.project_id'), ''), fingerprint, updated_at, data FROM friction_legacy_scope;
+	DROP TABLE friction_legacy_scope;
+	CREATE INDEX friction_project_updated ON friction (project, updated_at);
+
+	DROP INDEX tasks_project_id_created;
+	DROP INDEX goals_project_id_created;
+	DROP INDEX runs_project_id_started;
+	DROP INDEX deployments_project_id_started;
+	CREATE INDEX tasks_project_id_created ON tasks (project_id, created_at DESC);
+	CREATE INDEX goals_project_id_created ON goals (project_id, created_at DESC);
+	CREATE INDEX runs_project_id_started ON runs (project_id, started_at DESC);
+	CREATE INDEX deployments_project_id_started ON deployments (project_id, started_at DESC);
+	CREATE INDEX signals_project_id_updated ON signals (project_id, updated_at DESC);
+	CREATE INDEX friction_project_id_updated ON friction (project_id, updated_at DESC);`,
+	`ALTER TABLE project_identities ADD COLUMN pending_rename_to TEXT NOT NULL DEFAULT '';`,
 }
 
 // migrate applies every migration whose version is not yet recorded, each in its own transaction.

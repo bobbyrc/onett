@@ -14,6 +14,7 @@ import (
 	"github.com/bobbyrc/onett/internal/client"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/harness"
+	"github.com/bobbyrc/onett/internal/harness/codex"
 )
 
 // doctor collects one line per check and counts the failures.
@@ -157,7 +158,7 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 				"use one of: "+strings.Join(known, ", "))
 			continue
 		}
-		if h.Type == "claude-code" && h.ClaudeFullAccess() || h.Type == "codex" && h.CodexFullAccess() {
+		if h.Type == "claude-code" && h.ClaudeFullAccess() || h.Type == "codex" && h.CodexFullAccess() || h.Type == "agy" && h.AgyFullAccess() {
 			d.warn(fmt.Sprintf("harness %s runs with full access: no sandbox, no permission prompts", name),
 				"set harnesses."+name+"."+providerSection(h.Type)+".full_access to false to restore the default")
 		}
@@ -170,6 +171,9 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 			out, runErr = runExternal(cli, "--version")
 		case "codex":
 			cli = "codex"
+			out, runErr = runExternal(cli, "--version")
+		case "agy":
+			cli = "agy"
 			out, runErr = runExternal(cli, "--version")
 		case "exec":
 			if len(h.Command) == 0 {
@@ -192,6 +196,39 @@ func (d *doctor) checkHarnesses(cfg *config.Config) {
 			continue
 		}
 		d.ok(fmt.Sprintf("harness %s: %s (%s)", name, cli, firstLine(out, nil)))
+		if h.Type == "agy" {
+			d.checkAgyLogin(name)
+		}
+		if h.Type == "codex" && h.CodexAppServer() {
+			d.checkCodexAppServer(name, out)
+		}
+	}
+}
+
+// checkCodexAppServer reports whether the installed codex release is on the app-server allow-list
+// (internal/harness/codex/appserver_version.go). An unverified release is a warning, not a
+// failure: runs fall back to `codex exec`, so nothing breaks.
+func (d *doctor) checkCodexAppServer(name, versionOut string) {
+	if codex.AppServerSupported(versionOut) {
+		d.ok(fmt.Sprintf("harness %s: codex app-server: supported", name))
+		return
+	}
+	v := firstLine(versionOut, nil)
+	if f := strings.Fields(v); len(f) > 0 {
+		v = f[len(f)-1] // "codex-cli 0.173.0" -> "0.173.0"
+	}
+	d.warn(fmt.Sprintf("harness %s: codex app-server: not verified (%s)", name, v),
+		"runs fall back to `codex exec` until this release is verified: see supportedAppServer in internal/harness/codex/appserver_version.go")
+}
+
+// checkAgyLogin warns when agy has no login. agy has no `login status`, so this runs the cheap,
+// read-only `agy usage`, which a logged-out agy answers with "Please sign in to view account
+// usage". Any other outcome (a quota table, a network error) is not read as logged out.
+func (d *doctor) checkAgyLogin(name string) {
+	out, _ := runExternal("agy", "usage")
+	if strings.Contains(strings.ToLower(out), "please sign in") {
+		d.warn(fmt.Sprintf("harness %s: agy is not logged in", name),
+			"run `agy` once in a terminal as the same user and sign in")
 	}
 }
 

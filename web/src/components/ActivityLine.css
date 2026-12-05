@@ -37,8 +37,39 @@
 }
 
 .chat-page .activity-waiting .activity-lamp,
-.chat-page .activity-blocked .activity-lamp {
+.chat-page .activity-blocked .activity-lamp,
+.chat-page .activity-limited .activity-lamp,
+.chat-page .activity-lost .activity-lamp {
   animation: none;
+}
+
+/* Lost contact: Idle Grey and still, since nothing is known to be running. */
+.chat-page .activity-lost .activity-lamp {
+  background: var(--chat-fg-faint);
+}
+
+/* A rate-limited run: Call Yellow, like the hold it waits on; the words keep the normal colour. */
+.chat-page .activity-limited .activity-lamp {
+  background: var(--chat-warning);
+}
+
+/* The blocked reason is one line: it clips, and the link after it stays visible. */
+.chat-page .activity-blocked {
+  flex-wrap: nowrap;
+}
+
+.chat-page .activity-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-page .activity-blocked .activity-link,
+.chat-page .activity-waiting .activity-link {
+  flex: none;
+  white-space: pre;
+  color: var(--chat-fg-faint);
 }
 
 .chat-page .activity-waiting .activity-lamp {

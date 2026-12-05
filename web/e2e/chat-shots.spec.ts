@@ -5,8 +5,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
-import type { ChatMessage, Conversation, LogLine, TaskConversation } from '../src/types';
-import { CHAT_TASK_ID, CONV_ID, RUN_ID, tasks, runs } from './fixtures';
+import type { AgentConversation, ChatMessage, Conversation, LogLine, TaskConversation } from '../src/types';
+import { CHAT_TASK_ID, CONV_ID, RUN_ID, tasks, runs, stats } from './fixtures';
 import { mockBackend } from './mock';
 
 const OUT = 'e2e-results/chat-shots';
@@ -166,6 +166,37 @@ const taskConv: TaskConversation = {
   can_send: true,
 };
 
+// One orchestrator row per state of the list (see conversationRowState), then one agent per
+// lamp. A quiet row has no lamp; the daemon-started rows carry their muted origin word.
+const lastTurn = (status: string, rate_limited = false) => ({ run_id: RUN_ID, status, rate_limited });
+const LIST_STATES: Conversation[] = [
+  conv({ id: 'ls-1', title: 'Why does the shepherd retry?', busy: true, active_run_id: RUN_ID, updated_at: T3 }),
+  conv({ id: 'ls-2', title: 'Summarise last night\'s deploys', last_turn: lastTurn('failed', true), updated_at: '2026-11-05T11:58:00Z' }),
+  conv({ id: 'ls-3', title: 'Fix the flaky merge test', last_turn: lastTurn('stalled'), updated_at: '2026-11-05T11:55:00Z' }),
+  conv({ id: 'ls-4', title: 'Draft the release notes', queued: 2, updated_at: '2026-11-05T11:50:00Z' }),
+  conv({ id: 'ls-5', title: 'Cap the shepherd backoff', goal_id: 'ls-goal', updated_at: '2026-11-05T11:07:00Z' }),
+  conv({ id: 'ls-6', title: 'Trigger: new issue on bobbyrc/onett', kind: 'trigger', updated_at: '2026-11-05T11:40:00Z' }),
+  conv({ id: 'ls-7', title: 'Heartbeat', kind: 'operations', updated_at: '2026-11-05T11:30:00Z' }),
+  conv({ id: 'ls-8', title: 'How do I add a project?', last_turn: lastTurn('succeeded'), updated_at: '2026-11-05T10:05:00Z' }),
+];
+const agent = (n: number, task_status: AgentConversation['task_status'], over: Partial<AgentConversation>): AgentConversation => ({
+  task_id: `shot-agent-${n}`,
+  title: `Task ${n}: cap the backoff`,
+  project: 'onett',
+  role: 'implementer',
+  task_status,
+  live: false,
+  closed: false,
+  updated_at: T3,
+  ...over,
+});
+const LIST_AGENTS: AgentConversation[] = [
+  agent(1, 'running', { live: true }),
+  agent(2, 'awaiting_approval', {}),
+  agent(3, 'blocked', { role: 'reviewer' }),
+  agent(4, 'done', { closed: true }),
+];
+
 const json = (page: Page, glob: string, body: unknown) =>
   page.route(glob, (route) =>
     route.request().method() === 'GET'
@@ -173,7 +204,7 @@ const json = (page: Page, glob: string, body: unknown) =>
       : route.fallback(),
   );
 
-type Scene = { name: string; path: string; setup: (page: Page) => Promise<void>; ready: string; /** Scroll up before the shot, so the Jump to latest pill shows. */ away?: boolean; /** Open every "Worked for" fold and the first tool run, so the quiet tool lines show. */ open?: boolean; /** Click the button with this name prefix before the shot. */ pick?: string; /** Focus the composer: 'click' clicks into the field and types, 'key' then tabs to the next control (keyboard focus). */ focus?: 'click' | 'key' };
+type Scene = { name: string; path: string; setup: (page: Page) => Promise<void>; ready: string; /** Scroll up before the shot, so the Jump to latest pill shows. */ away?: boolean; /** Open every "Worked for" fold and the first tool run, so the quiet tool lines show. */ open?: boolean; /** Click the button with this name prefix before the shot. */ pick?: string; /** Take the shot from the top of the page, whole page, instead of scrolled to the bottom. */ top?: boolean; /** Focus the composer: 'click' clicks into the field and types, 'key' then tabs to the next control (keyboard focus). */ focus?: 'click' | 'key' };
 
 const SCENES: Scene[] = [
   {
@@ -221,6 +252,47 @@ const SCENES: Scene[] = [
     },
   },
   {
+    // A turn cut short by a rate limit: the note, the yellow "Rate limited after" line, a disabled
+    // Try again that names the reset time, and the line above the composer. No "Run ended:" line.
+    name: 'chat-ratelimited',
+    path: `/chat/${CONV_ID}`,
+    ready: '.tr-turn-error',
+    setup: async (page) => {
+      const until = '2026-11-05T13:00:00Z';
+      const stopped = {
+        ...msg(30, CONV_ID, 'assistant', '_(The claude harness hit its rate limit: claude held: rate limit, resets 13:00 (55m left). Send your message again after that.)_', T2, RUN_ID),
+        kind: 'turn_error',
+        hold_until: until,
+      };
+      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [{ ...THREAD[0], run_id: RUN_ID }, stopped] });
+      await json(page, '**/api/v1/runs/*/logs*', THREAD_LOGS.slice(0, 2));
+      await json(page, '**/api/v1/runs/*', {
+        ...runs[0], harness: 'claude', status: 'cancelled', ended_at: '2026-11-05T11:50:40Z', started_at: T1,
+        error: 'rate limited: claude held: rate limit, resets 13:00 (55m left)',
+      });
+      await json(page, '**/api/v1/stats', { ...stats, holds: [{ harness: 'claude', until, hits: 1 }] });
+    },
+  },
+  {
+    // A run that failed: the note with Details closed, and an enabled Try again.
+    name: 'chat-failed',
+    path: `/chat/${CONV_ID}`,
+    ready: '.tr-turn-error',
+    setup: async (page) => {
+      const stopped = {
+        ...msg(30, CONV_ID, 'assistant', "_(The orchestrator run ended: failed: agent exited with code 1)_", T2, RUN_ID),
+        kind: 'turn_error',
+      };
+      await json(page, '**/api/v1/conversations/*', { conversation: conv({}), messages: [{ ...THREAD[0], run_id: RUN_ID }, stopped] });
+      await json(page, '**/api/v1/runs/*/logs*', THREAD_LOGS.slice(0, 2));
+      await json(page, '**/api/v1/runs/*', {
+        ...runs[0], harness: 'claude', status: 'failed', ended_at: '2026-11-05T11:50:40Z', started_at: T1,
+        error: 'agent exited with code 1',
+      });
+      await json(page, '**/api/v1/stats', { ...stats, holds: [] });
+    },
+  },
+  {
     name: 'chat-running',
     path: `/chat/${CONV_ID}`,
     ready: '.composer',
@@ -229,6 +301,41 @@ const SCENES: Scene[] = [
       await json(page, '**/api/v1/conversations', [live]);
       await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });
       await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
+    },
+  },
+  {
+    // The stream is down and POSTs fail while the cached conversation says a turn is running: the
+    // line says it lost contact instead of ticking Working.
+    name: 'chat-offline',
+    path: `/chat/${CONV_ID}`,
+    ready: '.activity-lost',
+    setup: async (page) => {
+      const live = conv({ busy: true, active_run_id: RUN_ID });
+      await json(page, '**/api/v1/conversations', [live]);
+      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });
+      await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
+      await page.route('**/api/v1/**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
+    },
+  },
+  {
+    // The conversation request itself cannot reach onett: the "Cannot reach onett" state with Retry.
+    name: 'chat-offline-load',
+    path: `/chat/${CONV_ID}`,
+    ready: '.chat-state',
+    setup: async (page) => {
+      await page.route('**/api/v1/conversations/*', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+    },
+  },
+  {
+    // Every state a row in the list can show, orchestrator rows first, then agents.
+    name: 'chat-list-states',
+    path: '/chat',
+    ready: '.conv-item',
+    top: true,
+    setup: async (page) => {
+      await json(page, '**/api/v1/conversations', LIST_STATES);
+      await json(page, '**/api/v1/agent-conversations', LIST_AGENTS);
     },
   },
   {
@@ -388,8 +495,16 @@ for (const v of VARIANTS) {
           });
           await page.locator('.jump-latest').waitFor();
         }
+        if (scene.top) {
+          // The phone list is a capped scroll box; lift the cap so every row is in the shot.
+          await page.addStyleTag({ content: '.chat-page .conv-list { max-height: none !important; overflow: visible !important; } .chat-page .thread { display: none !important; }' });
+          await page.evaluate(() => {
+            for (const el of document.querySelectorAll<HTMLElement>('*')) el.scrollTop = 0;
+            window.scrollTo(0, 0);
+          });
+        }
         mkdirSync(OUT, { recursive: true });
-        await page.screenshot({ path: `${OUT}/${scene.name}-${v.name}.png`, animations: 'disabled' });
+        await page.screenshot({ path: `${OUT}/${scene.name}-${v.name}.png`, animations: 'disabled', fullPage: !!scene.top });
       });
     }
   });

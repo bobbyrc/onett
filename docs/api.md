@@ -20,7 +20,10 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
   `/flush`, and `POST /tasks/{id}/retry` or `/messages` for a task that a denial stopped. The
   owner can lift two groups in `onett.yaml`, both off by default: `chat.agent_may_approve_merges`
   lifts the refusal of `/approvals/{id}/decide`, and `chat.agent_may_resume` lifts those of
-  `/control/resume`, `/projects/{name}/resume` and the paused-goal routes. Neither
+  `/control/resume`, `/projects/{name}/resume` and the paused-goal routes. The **worker
+  token** is what worker agents are given, derived from the owner token under its own label. It
+  can only `GET /tasks`, `/tasks/{id}`, `/goals`, `/goals/{id}` and `/deployments`; every other
+  route answers 403. No
   token can **ever** edit the config file or manage users. A token is read only from the
   `Authorization` header, never from the URL.
 - **A signed-in person** uses the session cookie (`onett_session_<port>`, named after the port
@@ -86,9 +89,9 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /users/{name}/password` | `{"password"}` | 204 (owner); ends that user's sessions; 403 for your own account: change it with `POST /auth/password`, which asks for the current password |
 | `DELETE /users/{name}` | | 204 (owner); 409 last owner |
 | `GET /config/file` | | `{"path","version","text"}` (owner) |
-| `PUT /config/file` | `{"version","text"}` | `ConfigSaved` (owner); 409 stale version; 422 `problems` |
-| `GET /config/document` | | `{"path","version","document","schema","default_routing"}` (owner); `default_routing` maps each task kind to its built-in agent |
-| `PATCH /config/document` | `{"version","changes":[{"op":"set"\|"delete","path":[...],"value"}]}` | `ConfigSaved` (owner); keeps comments |
+| `PUT /config/file` | `{"version","text"}` | `ConfigSaved` (owner); 409 stale version; 422 `problems`. A 500 saying the config was applied means its file and runtime project identities remain updated, but a reload hook failed |
+| `GET /config/document` | | `{"path","version","document","schema","default_routing","harness_choices"}` (owner); `default_routing` maps each task kind to its built-in agent; `harness_choices` maps each harness type (`claude-code`, `codex`, `agy`) to the `{"models","efforts","permission_modes"}` its adapter offers, the lists the Agents editor shows |
+| `PATCH /config/document` | `{"version","changes":[{"op":"set"\|"delete","path":[...],"value"}]}` | `ConfigSaved` (owner); keeps comments. A 500 saying the config was applied means its file and runtime project identities remain updated, but a reload hook failed |
 | `GET /events` | `?after=<id>` | SSE stream (below) |
 | `GET /ws` | `?after=<id>` | WebSocket stream for the web UI (below) |
 | `GET /events/history` | `?after=&project=&task_id=&limit=` (default 500) | `[]Event` |
@@ -97,9 +100,10 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /control` | | `{"paused":bool,"pause":PauseView\|null}` |
 | `POST /control/pause` | | `{"paused":bool,"pause":PauseView\|null}` |
 | `POST /control/resume` | | `{"paused":false,"pause":null}`; clears the reason |
-| `GET /projects` | | `[]ProjectView` |
+| `GET /projects` | | `[]ProjectView`, including each project's immutable `project_id` for creating fixed-scope chat |
 | `POST /projects` | `{"repo","name"?,"branch"?,"policy"?,"instructions"?,"setup"?,"checks"?}`; `setup` and `checks` are lists of `{"name","run"}` | `ProjectView` plus `ConfigSaved` fields (owner); same insertion as `onett project add`, comments kept. `repo` must have been checked first (`POST /projects/inspect`): 409 otherwise, with `check the repository first: POST /projects/inspect`. `name` defaults to the repository's name and `branch` to the checked default branch. `policy` defaults to `supervised` when it is left out; an existing config block that sets no policy keeps `default`, the loader's default, and is not rewritten. `path` is an unknown field (400). No copy is made here; 409 name taken, or a copy already sits at `<data_dir>/repos/<name>` for a different name; 422 `problems` |
 | `DELETE /projects/{name}` | `?force=true` | `ConfigSaved` (owner); removes the block from `onett.yaml` and reloads; 409 while the project has queued or running tasks (unless `force`); 404 unknown; deletes no files |
+| `POST /projects/{name}/rename` | `{"name":"new-name"}` | `{id,name,repo,path,archived,version,restart_required}` (owner); rewrites the YAML project key and preserves its SQLite ID. Direct edits to the YAML key are treated as removal plus a new identity |
 | `GET /github/repos` | | `{"gh":GhStatus,"repos":[]GitHubRepo}` (owner session only). The 100 repositories most recently pushed to, as the GitHub CLI (`gh`) on this machine lists them for its signed-in account. `gh` not signed in is a 200 with `gh.signed_in` false, `gh.fix` `"gh auth login"` and no repositories. A list that failed is a 200 with `gh.error` set. `project` names the configured project that uses the repository, or is null |
 | `POST /projects/inspect` | `{"repo":"…"}`: `owner/name`, a GitHub link or an absolute path | NDJSON stream of one check (owner session only; see below). Before the stream starts: 400 for an empty or unreadable repository text, 409 when a project already has the derived name or works on that repository, 409 `already being checked` when another check of the same name is running, 501 when adding projects is not set up |
 | `DELETE /projects/inspect/{name}` | | 204 (owner session only): discards the copy an unsaved check made under that name. 404 when there is no such copy; 409 while a project uses the name |
@@ -116,7 +120,7 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `POST /tasks/{id}/cancel` | | 204; also closes the task agent's conversation (by `owner:<username>` or `orchestrator`) |
 | `POST /tasks/{id}/retry` | `{"note":"…"}` (optional) | 204; 403 for the agent token when a denial stopped the task or its review |
 | `GET /goals` | `?project=&status=active,blocked&limit=` | `[]Goal` |
-| `POST /goals` | `{"project","title","body"}` | `Goal` (201): active, with its own orchestrator conversation (`conversation_id`) |
+| `POST /goals` | `{"project","title","body"}` | `Goal` (201): active, with its own orchestrator conversation (`conversation_id`); with the API token, `created_by_run` is taken from the `X-Onett-Run-ID` header, as for `POST /tasks` |
 | `GET /goals/{id}` | | `{"goal":Goal,"tasks":[]Task}`: the tasks created with this `goal_id`, newest first |
 | `POST /goals/{id}/pause`, `POST /goals/{id}/resume` | | `Goal`; 409 unless the goal is active (pause) or paused or blocked (resume); resuming a blocked goal resets its turn count so a goal that hit `max_goal_turns` gets a fresh budget, except with the agent token, which resumes it with the count it has |
 | `POST /goals/{id}/done` | `{"summary":"…"}` (required) | `Goal`; notifies the owner (normal priority); 409 when already done |
@@ -133,9 +137,10 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /runs/{id}` | | `Run` |
 | `GET /runs/{id}/logs` | `?after=<seq>&limit=` (default 1000) | `[]LogLine` |
 | `POST /runs/{id}/cancel` | | 204 |
-| `GET /approvals` | `?status=pending` (default), `approved`, `rejected` or `all` | `[]Approval` |
-| `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` |
-| `GET /deployments` | `?project=&limit=` | `[]Deployment` |
+| `GET /approvals` | `?status=pending` (default), `approved`, `rejected`, `deciding`, `expired`, `invalidated` or `all` | `[]Approval` (pending command rows appear only with a live, unexpired reply handle) |
+| `POST /approvals/{id}/decide` | `{"approve":bool,"note":"…"}` (`approve` is required) | `Approval` (merge/unblock rows only; command rows return 404) |
+| `POST /approvals/{id}/command-decision` | `{"decision":"approve"}` or `{"decision":"decline"}` | `Approval` (signed-in owner session only) |
+| `GET /deployments` | `?project=&limit=` | `[]Deployment`; failed and rolled-back deployments may include `incident_task_id`, resolved from the task's exact `deploy:<deployment id>` source reference in the same project |
 | `GET /signals` | `?project=&limit=` | `[]Signal` |
 | `GET /friction` | `?project=&limit=` | `[]Friction` |
 | `GET /loops` | | `[]LoopView` |
@@ -143,8 +148,10 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /agents` | `?project=` (that project's merged view; an unknown project is 400) | `[]AgentView` |
 | `GET /config` | | `Config` with secrets replaced by `"***"`: every `env` value (projects and harnesses), every deploy, observer, notifier or channel option whose key contains `token`, `secret`, `password` or `key`, the ntfy `topic`, every value of six characters or more substituted for a `${NAME}` reference, and credentials written as literals in the commands and URLs of harnesses, loops, notifiers, channels and a project's deploy, observers, setup, checks and intake. The last is best effort: it finds the user and password of a URL, the value after a name that contains one of those four words, `Authorization` and bearer values, a `-u user:password` pair, and tokens with a well-known prefix such as `ghp_`. Agent `args` and prose (instructions, prompts, descriptions) are not scanned for literals |
 | `POST /config/reload` | | 204 |
-| `GET /conversations` | | `[]Conversation` |
-| `POST /conversations` | `{"title":"…","project":"…"}` | `Conversation` (201) |
+| `GET /conversations` | | `[]ConversationListItem`: each `Conversation` plus `last_turn` (`{run_id,status,rate_limited}`, the run of its newest message that has one, absent before any turn; `rate_limited` is true when the run's error starts `rate limited:`) and `queued` (the number of owner messages held until the agent's current run finishes) |
+| `POST /conversations` | `{"title":"…","project":"…"}` | `Conversation` (201); legacy request, where `project` remains a default for delegated work and does not fix the conversation's scope |
+| `POST /conversations` | `{"title":"…","project":"…","project_id":"…"}` | `Conversation` (201), with immutable `project_id` bound to the selected project identity |
+| `POST /conversations` | `{"title":"…","project":"…","project_id":"…","first_message":"…","idempotency_key":"…"}` | `{"conversation":Conversation,"message":ChatMessage,"created":true}` (201); a signed-in owner atomically creates the scoped conversation and queues its first message. Retrying the same project/key returns the same rows (200, `created:false`). `first_message` requires `project_id` and `idempotency_key`; API tokens and non-owner sessions receive 403 |
 | `GET /conversations/{id}` | | 404 for a task agent's conversation (use `/tasks/{id}/conversation`). `{"conversation":Conversation,"messages":[]ChatMessage}` |
 | `POST /conversations/{id}/attachments` | multipart, one file in the field `file` | `{id,name,mime,size}` (201). Type is sniffed from the bytes; over `chat.attachments.max_size` is 413. 404 for a task agent's conversation. A signed-in person only (the API token gets 403) |
 | `GET /conversations/{id}/attachments/{aid}` | | The file. Images and PDFs inline, anything else as a download, always `nosniff`. 404 for another conversation's attachment or an expired one. A signed-in person only |
@@ -153,13 +160,89 @@ Two kinds of caller, told apart by how they authenticate. Base path `/api/v1`.
 | `GET /new-conversation/settings` | | The same view for a conversation not created yet (the chat start screen): the orchestrator's defaults and choices, with empty `settings`. The client creates the conversation, then `PUT`s the chosen settings, then sends |
 | `PUT /conversations/{id}/settings` | `{"model":"","effort":"","permission_mode":"","confirm_dangerous":false}` | The same view. Applies from the next turn; an empty field resets to the role's default; a value outside `choices` is 400; a `dangerous` permission mode that is not already set needs `confirm_dangerous: true`. A signed-in person only (the API token gets 403). Each run records the `model`, `effort` and `permission_mode` it used. A trigger's conversation has `"kind": "trigger"`: settings saved there are stored but not applied, since every turn in it runs with the orchestrator role's defaults, so the UI should disable this control. The server accepts and stores such settings today; it does not apply them. |
 | `POST /conversations/{id}/flush` | | 202; sends the queued messages now (no-op when empty or busy) |
+| `POST /conversations/{id}/retry` | | 202; starts a new turn carrying the owner messages of the last turn, which did not succeed. No message rows are added: the same messages are stamped with the new run. 409 `The last turn succeeded`, 409 `A turn is running`, 409 `There is nothing to retry`; 404 for a task agent's conversation. If the last turn never got a run (the harness was held), its queued messages are sent as `/flush` does. A signed-in person only (the API token gets 403) |
 | `PATCH /messages/{id}` | `{"text":"…"}` | `ChatMessage`; 409 once delivered. A signed-in person only (the API token gets 403) |
 | `DELETE /messages/{id}` | | 204; 409 once delivered. A signed-in person only (the API token gets 403) |
+
+For a conversation created with `project_id`, the orchestrator token is bound to that project ID
+and conversation ID. Its reads and task or goal creation are limited to that project; cross-project,
+factory-wide and unsupported requests return 403 with a direction to Factory chat. The binding
+survives an explicit `POST /projects/{name}/rename`. Removing a project archives its identity:
+existing history remains readable to an authorised archive reader, but the scoped token cannot
+send or create work. Re-adding the same name creates a new identity. Changing a configured
+repository or clone path under the same name also creates a new identity; it does not carry scoped
+conversations or queued work into the replacement. Legacy conversations created without
+`project_id` keep their existing Factory authority and project default behavior.
+Command approvals are one-time decisions for an already-running command request. The approval row
+contains only the safe display fields (`project`, `run_id`, optional `task_id`, `title`, `command`,
+`cwd`, `reason`, `created_at`, `expires_at`, `status`, decision time/actor, and the requested
+`decision` once claimed); it never contains
+the protocol request ID or reply transport. The command-decision route requires an owner session
+and same-origin browser request checks. It returns 404 for an unknown ID or an approval of another
+kind, and 409 when the request expired, settled, or no longer has a live reply handle. The generic
+merge decision route cannot decide command approvals. The broker emits no command approval
+events; clients discover requests by polling `GET /approvals`, which is authoritative, and the
+durable approval row is the audit record. Configured Telegram and Discord approval channels never
+receive command display text or offer unusable generic buttons.
+The broker claims a pending row as
+`deciding` before one bounded transport write; a write or settlement fault fails closed and is
+never retried. The future Codex integration must call `RecoverCommandApprovals` during startup and
+wait for it to finish before serving decisions or exposing pending rows. This invalidates
+unresolved command rows because reply handles are process-local. Integration code must separately
+prove affirmative eligibility, keep hard denials terminal, and apply the existing sandbox policy
+before calling `RegisterCommandApproval`. It must also call `ExpireCommandApprovals` periodically
+so unattended requests are settled locally at expiry; stopping the command turn remains the
+integration's responsibility. The
+broker replaces the title and reason with fixed text and refuses registration if redaction would
+alter the command or working directory so the displayed operation always matches the live request.
+The broker initially accepts only the exact source-defined command literal
+`echo onett-approval-check`, with the source-defined working directory `/repo`; every other
+command form is ineligible until an integration can prove an exact safe display. It rejects
+oversized or ambiguous fields and any
+command or working directory containing a supplied secret, including short values, keeping
+unsupported arguments and untrusted reason text out of rows and events. Callers must still supply
+the run's secret environment for this check. If invalidation cannot be persisted, the daemon keeps
+the reply revoked and hides that pending row from approval lists, task details, and pending counts
+until expiry or recovery reconciles it.
 
 `ChatMessage.kind` is `"internal"` on a prompt onett wrote to the orchestrator itself (the follow-up
 after delegated tasks settle, a goal check-in; `role` is `system`). It is omitted on every other
 message. The web UI hides internal messages and the Telegram and Discord channels never forward
 them; other `system` messages (errors, denials) stay visible. Clients that ignore `kind` still work.
+
+`ChatMessage.kind` is `"turn_error"` on a reply onett wrote itself because an orchestrator turn did
+not finish: it could not start, the run ended (failed, stalled, timed out, denied, cancelled), or
+the harness hit its rate limit. Clients show it as a note about the turn rather than as agent
+prose; the Telegram and Discord channels forward it as before. When a rate limit caused it,
+`hold_until` (RFC 3339) is when the hold lifts and a new turn can start; `POST
+/conversations/{id}/retry` then starts one.
+
+Project chat sends a server-issued token bound to both the conversation ID and the immutable
+SQLite project ID. With that token, `GET /conversations` lists only the bound conversation, and
+project task/goal/run/deployment/signal/friction reads and task/goal creation or steering are
+checked against the same project ID, including parent, waiting-on and goal references. A scoped
+task may link back only to its authenticated conversation; cancellation is refused when it would
+also cancel a task from another project through child or waiting-on relationships. Unsupported
+factory-wide or cross-project requests return 403 and direct the agent to Factory chat. The scoped
+token cannot create another chat, change configuration, inspect approvals, events, triggers or
+other projects. The normal agent token and Factory chat retain their existing permissions. Old
+conversations keep their IDs and content and continue to use the old token rules.
+
+Task agents delegated from a project chat receive a separate read-only worker token bound to the
+same immutable project ID. It can read tasks, goals and deployments in that project only; it cannot
+read another project or use any write route. Scoped chat can read or steer only task conversations
+whose task is marked as scoped and whose source names that exact chat; project ownership alone
+does not grant conversation authority. Factory-delegated workers keep the existing factory-wide
+read-only worker token.
+
+Project IDs are issued by SQLite. Reconciliation keeps an ID only while both the configured
+repository and clone path stay the same; an explicit project rename keeps the ID, while removal
+archives it and a later add gets a new one, even under the same name. Archived conversations and
+their messages retain their IDs for authorised history reads, but their scoped tokens cannot read
+or send as an active project. The UI creates scoped conversations by sending the `project_id`
+returned by `GET /projects`; it must retain the returned conversation ID for message sends and
+links. First-send retries use the same `idempotency_key` and return the same conversation/message
+pair.
 
 Which role may call each route: every `GET` needs `viewer` or better (the token included). Every
 `POST` that acts on work (tasks, approvals, pause, loops, chat, `config/reload`, projects) needs
@@ -307,8 +390,12 @@ agent runs with, resolved from `prompt` or the inline text; when a file cannot b
 `prompt_error` says why and `prompt_text` is empty. `prompt_updates` is true when the agent runs
 the built-in prompt of its own name. For an `edited` built-in, `builtin_prompt_text` holds that
 built-in prompt so the two can be compared. Anyone who can read this route sees these prompts in
-full, because every run is given them verbatim, so a prompt must never hold a secret. `title` is the
-role's job title (such as "Senior Engineer"); `context` lists files the agent reads first and
+full, because every run is given them verbatim, so a prompt must never hold a secret.
+`harness_command_check` is one of `found`, `missing`, `not_required` or `unavailable`; it never
+contains adapter or command values. `harness_cli_found` remains for older clients and is omitted
+when the daemon cannot determine whether the command is available, including worktree-relative
+commands whose run directory is unknown. `title` is the role's job title
+(such as "Senior Engineer"); `context` lists files the agent reads first and
 `tools` the tool permission rules its runs are pre-approved for. Each is omitted when unset. The
 built-in names are `chief-of-staff`, `senior-engineer`, `code-reviewer`, `tech-lead`, `sre` and
 `platform-engineer`; the old names (`orchestrator`, `implementer`, `reviewer`, `triager`,

@@ -53,7 +53,8 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
   queued and cancelled off; running (blinking), review, merged and deploying run green;
   awaiting_approval call yellow; done done-green; blocked and failed stop red. Runs:
   starting/running run (blinking), succeeded done, failed/stalled/timed_out/denied stop,
-  cancelled off, interrupted (onett restarted; the task resumes) call yellow. Deployments: pending/deploying/verifying run, healthy done, failed/rolled_back
+  cancelled off, interrupted (onett restarted; the task resumes) call yellow, rate limited (a
+  cancelled run that hit its harness's rate limit) call yellow. Deployments: pending/deploying/verifying run, healthy done, failed/rolled_back
   stop. The tone names in `src/lib/status.ts` are unchanged; the stylesheet maps them to lamps.
 - **RiskBadge**: condensed caps on one fixed ramp, the same everywhere: low outlined, medium on
   call yellow, high on stop red, unrated as quiet muted text.
@@ -131,10 +132,22 @@ Until someone signs in, the page shows one sheet on the charcoal board. If onett
 accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
 (at least 12 characters) and "Create account". That first account is the owner. The form shows
 only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says to run `onett open` on the machine that runs onett.
+`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
+prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
+Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
+replacement link into the open tab clears that error and says: “Setup link received. Select Create
+account to continue.” The setup code is removed from the address after it is read. The setup code
+and typed password stay only in the open form; neither is saved in browser storage.
 Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.
+
+While the browser checks its session, the page says it is connecting. After five seconds or a
+connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
+retry. Account creation and sign-in show a waiting message after five seconds. If the connection
+drops during account creation, the form stays locked until the browser checks whether setup or a
+signed-in session now exists; if it finds an existing account without a session, it switches to
+sign-in. A dropped sign-in response asks the person to check the connection and try again.
 
 Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
 it. The browser sends it with every request and with the live event stream. Nothing is kept
@@ -195,13 +208,27 @@ as a fallback.
 
 **Overview** (`/`): the board says where to start, then one lane per project.
 - **The sentence on the board** (`BoardVerdict`, words from `src/lib/verdict.ts`): a charcoal band
-  with a lamp, a headline and one sentence that names the most urgent thing and how many more
-  follow: "Work is stopped on widgets. 7 tasks on widgets are blocked: workspace setup failed. Start
-  there. 4 more things follow." With nothing waiting it says "Nothing needs you" and whether runs
+  with a lamp, a headline and one sentence that names the most urgent thing and what follows it:
+  "Work is stopped on widgets. 7 tasks on widgets are blocked: workspace setup failed. Start there.
+  Then: 2 loops failing on widgets · Goal blocked on widgets · Blocked on onett · Merge approval on
+  onett." The needs after the first are up to four underlined links, in the order of the page; each
+  scrolls its row into view and puts focus on the row's title link. More than four end with "… and
+  2 more." A single need has no "Then:". With nothing waiting it says "Nothing needs you" and whether runs
   are active or the line is paused; with no project, "Not set up yet". It waits for both lists
   (problems and approvals) before it says anything. If one of them cannot be loaded it says
-  "Cannot tell what needs you" instead of guessing. At its right end is the line window: "Line
-  running" or "Line paused", active runs, queued tasks and cost today.
+  "Cannot tell what needs you" instead of guessing. If onett does not answer at all (the projects
+  list failed, or another list failed on the network or a 5xx) it says "Cannot reach onett" with a
+  grey lamp, and the page shows nothing but that sentence: no lanes, setup steps, orchestrator,
+  activity or per-section errors. When data is already on screen and only a refetch failed, an info
+  note under the sentence says "Not updated since 14:02. onett is not answering; this is what it
+  last said." (the oldest update time of projects, problems and approvals). At its right end is the
+  line window: "Line running" or "Line paused", active runs, queued tasks and cost today. When the
+  line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
+  anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the
+  running line has no Pause button here, the rail keeps it). When the line is paused and things
+  need you, the sentence ends "The line is paused: no new runs start." (after the links). Until
+  `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
+  not 0.
 - **What needs you** (`src/lib/needs.ts`): problems from `GET /problems` and pending approvals
   from `GET /approvals`, in one order: problems first (blocked tasks with the most tasks first,
   then failing loops, then blocked goals, each oldest first), then approvals, oldest first. The
@@ -235,7 +262,11 @@ as a fallback.
     "told you 10:40" or "not told yet", the error, **Open Loops**. A blocked goal:
     "Goal blocked: title", its reason, **Open goal**. An approval: "Merge approval: title", the
     risk badge, the PR number, "asked 12m ago", the risk reasons and **Review**, which opens the
-    task page; approving happens there, where the risk and the commit are shown in full. "told
+    task page; approving happens there, where the risk and the commit are shown in full. The
+    evidence is clamped so one row cannot push the next project off the screen: an error to two
+    lines with **Show full error** / **Hide error** under it, a reason to three with **Show
+    more** / **Show less**. The toggle appears only when the text really overflows (measured, as
+    in `BlockedReason`) and carries `aria-expanded`. "told
     you" is the time onett last notified the owner after the problem stayed open (the
     heartbeat's escalation or the loop alert). A lane with nothing says "Nothing needs you
     here." The retry buttons need the operate action.
@@ -250,10 +281,16 @@ as a fallback.
     link to the Projects page, where an owner adds one (anyone else is told an owner can).
   - On a phone a lane stacks: the window as a bar with the lamp at its side, then the rows with
     their actions under the text, then In flight.
-- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
+- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. With a
+  successfully loaded empty project list, the verdict says "No projects yet" and prompts the owner
+  to add a repository; the board says project activity appears after a project is added. The line
+  summary says "Line ready" while the daemon is running and preserves "Line paused" when paused.
+  If the checklist is dismissed, the empty board keeps the **Add a project** action. A viewer is
+  told to ask an owner. A failed project read uses the disconnected state and does not claim there
+  are no projects. The setup heading is visible above the stations. The checklist
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agents ready (at least
-  one enabled agent; `/config?section=agents`), Choose a policy (a project with no policy uses
+  project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
+  no external command; `/config?section=agents`), Choose a policy (a project with no policy uses
   the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
   `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
   `/secrets`; `/config?mode=secrets`). With no project they are a row of five stations between
@@ -358,6 +395,17 @@ Sending creates a conversation, stores the chosen settings on it, opens it, uplo
 only then sends the message, so the first turn runs with what you picked. If storing the settings
 fails the draft stays and a retry reuses the conversation just created.
 
+**The conversation list.** Each orchestrator row has a title and a meta line: a lamp, a word, then
+how long ago. The first rule that matches wins: busy is a blinking Run Green lamp and "working"
+(no time, it is live); a last turn that hit a rate limit is Call Yellow "rate limited"; a last turn
+that failed, was denied, stalled or timed out is Stop Red "stopped with an error"; queued owner
+messages are Call Yellow "{n} waiting to send". Otherwise there is no lamp, only the time. A
+conversation the daemon started carries a muted word first: "goal", "trigger" or "heartbeat". The
+meta line stays on one line and ends in an ellipsis. The data is `last_turn`, `queued`, `goal_id`
+and `kind` from `GET /conversations`; the rules are `conversationRowState` in `lib/chatState.ts`.
+In the Agents section a task awaiting approval is Call Yellow "waiting for you" and a failed one
+is Stop Red "failed"; the other states are unchanged. A lamp never appears without its word.
+
 **Composer.** The field grows with what you type up to 40% of the screen height (`40dvh`, so the
 phone keyboard is counted), then scrolls inside itself, and shrinks again after a send. Below it,
 a 44px button reads **Send**; while a turn is running and the field is empty it reads **Stop**
@@ -380,7 +428,10 @@ named in the agents config); a pick is saved at once and applies from the next t
 permission mode that skips safety checks (Claude's `bypassPermissions`, Codex's
 `dangerously-bypass-approvals-and-sandbox`) asks for confirmation first, once per conversation. The
 ring is the last run's context size (the prompt of its final model request, not the input tokens summed over the run) over the model's context window (turns amber at 70% and red at
-90%); it is hidden when the window is unknown. On a phone the permission picker shows only its icon.
+90%); it is hidden when the window is unknown. The window is the one the CLI reported for the run
+(Claude's `modelUsage`, Codex's `model_context_window`); a run still in progress has not reported
+it yet and borrows the window an earlier run of the same model reported, and only a conversation
+with no such run falls back to a guess from the model's name. On a phone the permission picker shows only its icon.
 In a task agent's thread the same pickers appear once the task has a conversation, next to the
 agent's role; before that, and for people who cannot operate, the footer shows the role, model,
 effort and permission mode read-only, from its last run. Only people who can operate see the pickers.
@@ -421,7 +472,15 @@ cut with an ellipsis on one line.
 The header names who you are talking to ("Orchestrator", or the role such as "Implementer"), with
 harness · model (from the latest run) and the conversation title, or for a task agent its task as
 a link, its branch and status. On the right sit Close (task agents, operators, while open) and the
-**Conversation / Terminal** switch; the choice is remembered in the browser. The transcript is the
+**Conversation / Terminal** switch; the choice is remembered in the browser. Under 760px, with a
+thread open, the page's "Chat" heading is hidden from sight (it stays the page's h1 for screen
+readers) and the header folds into two 44px rows, so the transcript starts at most 180px from the
+top of the screen. The first row is the back bar above, with Close at its right end in a task
+thread. The second is one muted 13.5px line, "Orchestrator · harness · model" or, for a task agent,
+"Implementer · awaiting approval · task ›" where "task ›" links to the task page, beside a compact
+switch (36px segments that take a 44px tap). The conversation title and the branch are not
+repeated there; when the line is too long the middle part is cut first and the task link never is.
+While the thread loads or fails to, the list's own back bar stands in for the first row. The transcript is the
 same one the stored run logs give: owner messages as right-aligned sheets, agent prose as Markdown
 under the agent's name, each tool call as one row (name, main argument, `+n −m` for edits) that
 opens to its input and result, and a "Denied" line in the danger colour for a refused call. Tool
@@ -438,21 +497,70 @@ click it to open the work. A live turn is always open. Denials and errors stay v
 line per entry with a time gutter, `›` for owner and prompt, `●` for prose and tool calls and `⎿` for
 results clipped to three lines with "show more". A task agent's view shows each run in order, with a
 divider ("New session") where a retry started a new session; a run with no recorded prompt starts with the task body
-labelled "Task (prompt not recorded)". A run that did not succeed ends with a system line,
-"Run ended: <status>" and the error when there is one, because a stalled or denied run has no last
-words of its own. Lines of the live run arrive as `run.log` events, so tool
+labelled "Task (prompt not recorded)". A run that did not succeed ends with a "turn stopped" note
+(below), because a stalled or denied run has no last words of its own. Lines of the live run arrive as `run.log` events, so tool
 rows appear as they happen. When an orchestrator turn created tasks, a chip under that turn shows
-each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links.
+each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links. A turn
+that created a goal gets a goal chip beside them: the lamp, "Goal: {title}", the status word, and
+"open goal" (`/goals/:id`) and "conversation" (`/chat/:conversation_id`) links. It matches the goal's
+`created_by_run` to the turn's run. Active is a green lamp that does not blink, paused a grey one,
+blocked red and done the grey of finished work. A goal's own thread adds "goal {title}" to its
+header sub line, linked to the goal (on a phone, the second row ends in "goal ›"). The divider for a
+turn the daemon started names its source: "Goal check-in", "Heartbeat check" (the operations
+conversation), "Trigger fired", or "Automatic follow-up: tasks finished" for an ordinary chat.
+
+A chat on a Codex harness with `codex.app_server: true` looks the same, and was checked against codex-cli 0.172.0
+on a throwaway daemon. Its tool rows come in pairs (a command's start and its result share an id, so the row says
+"completed · 2s · 123.6k tokens"). The context ring moves during a turn, not only at its end, because the app-server
+reports each model request's prompt size. A message sent while a turn runs a long command reaches that turn
+at once (Codex's `turn/steer`), and the reply follows the new instruction. A model and effort picked in the
+composer apply to the next turn on the same process. A command the sandbox refuses ends the run as "Denied", exactly
+as for Claude: the row of the refused command closes as "declined (not run)", the process is stopped, and the next
+message resumes the same thread in a new process. An image attached to the message reaches Codex as an image, not just as a path
+in the prompt. Codex's own diagnostics (stderr) show in the transcript without colour codes.
 
 While a run is live a line shows "Working · 3m 41s · output 2s ago" with a link to the run and a
-**Stop** button (Esc in the field does the same); both cancel the live run. The composer stays
+**Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has
+not been live for 5 seconds, the cached "working" state may be stale, so the line becomes a still Idle
+Grey lamp and "Lost contact with onett. Reconnecting…", with no timer and no run link; when the stream
+returns, everything refetches and the line shows the real state. A send, Stop or conversation load that
+cannot reach onett says so ("Cannot reach onett. Your message is still in the box; send it again when
+onett is back.", "Cannot reach onett, so the turn was not stopped.", a "Cannot reach onett" state with
+Retry) instead of the browser's "Failed to fetch"; a refusal with a server reason keeps that reason. The composer stays
 enabled: a message sent mid-run reaches a Claude agent at once (the orchestrator, or a task agent
 whose harness takes input), and is queued only for a harness that cannot take input. Queued messages show at the end in a dashed box, "Queued · sends when the agent
 finishes this run", with edit and cancel (no longer possible once delivered). When messages are
 queued and no run is live, for example after a failed run, **Send now** starts the follow-up.
+A run that did not succeed ends with one **turn stopped note**; it replaces the old "Run ended: …" line and
+the `turn_error` reply onett wrote for the same run (`kind` `turn_error`, never drawn as agent prose). The note
+is a row: a 10px lamp with its word, one plain sentence, a **Details** disclosure holding the raw error in
+mono, and an action on the right (under the sentence on a phone, 44px tall).
 
-A task agent's view adds a yellow note above the box, "You're talking directly to this task's agent.
-For anything beyond this task, ask the orchestrator." (the last words link to `/chat`). Close asks
+| Cause | Lamp and word | Sentence |
+|---|---|---|
+| rate limited (error starts `rate limited:`, or `hold_until`) | Call Yellow, "Rate limited" | "{harness} hit its rate limit. onett can start a new turn at 15:04 (in 37m)." Without a reset time: "… Try again later." Once the time has passed: "… onett can start a new turn now." |
+| failed | Stop Red, "Failed" | "The {agent} stopped with an error." |
+| stalled | Stop Red, "Stalled" | "The {agent} stopped answering, so onett ended the turn." |
+| timed out | Stop Red, "Timed out" | "The turn ran past its time limit, so onett ended it." |
+| denied | Stop Red, "Denied" | "A tool call was denied, so the turn stopped." |
+| cancelled, not a rate limit | none | no note: the activity line, "Stopped after 40s", says it |
+
+`{agent}` is "orchestrator", or the task agent's role in lower case. A rate-limited run's activity line reads
+"Rate limited after 40s" with a Call Yellow lamp.
+
+In an orchestrator thread, when the note explains the newest turn and no run is live, a signed-in operator
+sees **Try again**, which calls `POST /conversations/{id}/retry`. While a hold in `stats.holds` covers the
+last run's harness it reads "Try again at 15:04" and is disabled, enabling itself when the clock passes the
+time; while the request runs it reads "Starting…"; if the server refuses, its reason shows in the note. The
+same hold puts a muted line above the composer, "claude is rate limited until 15:04, so the orchestrator can't
+reply before then."; Send stays enabled. A task thread's note has an **Open task** link (`/tasks/:id`)
+instead: retrying a task stays on the task. The task thread's last line gives the next step too: "Waiting for
+your approval · **Review**" and "Blocked: {first line of the reason} · **Open task**" (one line, the full reason in
+its tooltip), both linking to `/tasks/:id`.
+
+A task agent's view adds a muted 13px line above the box, with no fill or border, "You're talking
+directly to this task's agent. For anything beyond this task, ask the orchestrator." (the last words
+link to `/chat`); on a phone it wraps to two lines. Close asks
 for a reason. A closed conversation replaces the composer with "Closed by <who>: <reason>", shown as
 plain text, and a **Reopen** button for operators and owners. When the server refuses a message (a
 409) the composer shows its reason. Retrying a cancelled task does not reopen its conversation: the
@@ -484,10 +592,14 @@ button. `goal.updated` events refresh both.
 **Tasks** (`/tasks`) — filter bar: project select, status chips (multi-select; default
 "active" = queued, running, review, awaiting_approval, merged, deploying, blocked), kind
 select, an Order select (Pickup order, the default, or Newest created), text search (client-side
-over title). In pickup order the table is split into sections: Running now (oldest start first);
-In review, CI or deploy; Queued, in the order they will start, each with its place beside the
+over title). In pickup order the table is split into sections: Needs you (N), first, with blocked
+tasks and then tasks awaiting approval, each in the server's order; Running now (oldest start
+first); In review, CI or deploy (review, merged and deploying); Queued, in the order they will start, each with its place beside the
 status ("#1 next", "#2", plus "#N in project" when the project's own count differs); Waiting on
-other tasks (says what for); Blocked; and Finished, collapsed. "New task" opens a modal: project, kind,
+other tasks (says what for); and Finished, collapsed. A blocked or awaiting-approval row, in any
+order, has a line under the kind and source saying why: the blocked cause, else the first line
+of the blocked reason ("No reason was recorded." when there is neither), or "Waiting for your
+merge approval." A queued task that waits on others says "Waits for {title} to merge." (title linked, cut to 60 characters; "and N more" for several; "task {id chip}" when that task is not in the loaded rows). A review task's source reads "review of parent task" (linked) and "at {7-character sha}". It is one line with an ellipsis on a desktop and two at most on a phone. When onett does not answer (no reply or a 5xx), the page says so instead of the browser's "Failed to fetch": with nothing loaded yet, "Cannot reach onett. Tasks will appear when it answers." (and no "Loading tasks…"); with the list already loaded, the sections stay and a muted line above them reads "Cannot reach onett. Showing the list from {time}." The Task page does the same ("Cannot reach onett. This task will load when it answers." / "Cannot reach onett. Showing this task as of {time}." under the header), and Retry and Cancel say "Cannot reach onett, so nothing changed." A refusal (4xx) still shows the server's text and a 404 still shows Not found; the notice goes away when the next request succeeds. Scenes `tasks_down` and `task_down` in `npm run shots` show the first-load lines. "New task" opens a modal: project, kind,
 title, body (textarea, Markdown), role (optional; lists agents), priority (number). Table
 columns: status, title (with kind tag and source muted under it), project, role, risk, PR
 (#123 link), attempts (`1/3`), updated.
@@ -502,33 +614,63 @@ give up their letter-spacing so all seven fit. Passed stations show the done lam
 its tone (running blinks); a stop is red and its label reads Blocked, Failed or Cancelled; skipped
 stations are hollow; stations not yet reached are dim. From 960px the page has two columns: the
 main column, and a 300px spec sheet that stays in view. The sheet lists risk with its reasons,
-pull request and branch, attempts, project, kind, role, source, parent, created, updated and ID.
+pull request and branch, attempts (a task still in flight on its final try reads "3 of 3 · last attempt"), project, kind, role, source, parent, created, updated and ID.
 Under 960px it is one column, with the sheet directly after "Needs you". The main column, top to
-bottom: Needs you (only when something waits: the blocked reason with Retry and Cancel, a note
-that the project is paused, and pending approvals with their decide controls); Summary and Body
-(Markdown, when present); Runs (# is the attempt number in start order, then status, harness ·
-model, started, duration, cost and link); Subtasks (when there are any); Decided approvals (one
+bottom: Needs you (only when something waits: a callout titled "Blocked 8h ago" with the reason
+and, under it, the underlying error in monospace clamped to three lines with Show full error / Hide
+error, then Retry and Cancel; a note that the project is paused; and pending approvals with their
+decide controls. A viewer sees "Waiting on an operator" and a line saying only an operator can
+retry or cancel, with no buttons); Stopped (a cancelled or failed task: a muted "Cancelled" callout
+with the cancel reason, or a "Failed" callout with the newest run error; "No reason was recorded."
+when there is none); Summary; Attempt notes (N) (when onett appended any: lines that read exactly
+`## Attempt N: why` or `## Note from the owner` / `orchestrator` are split out of the body, one
+disclosure each, newest first with the newest open, such as "Attempt 2 · reviewer requested
+changes", and the content renders as Markdown); Body (the text before the first note, when present); Runs (# is the attempt number in start order, then status, harness ·
+model, started, duration, cost and link; a task that is not queued and has no runs says "No agent ran this task."); Subtasks (when there are any); Decided approvals (one
 compact row each: decision, title, time and note).
 An ID the server does not know (deleted, or a wrong link) shows "Task not found", one line saying
 why, and a Back to tasks button instead.
 
 **Run detail** (`/runs/:id`) — header: "role · project" with the StatusPill, and Cancel run on
 the right while the run is active (operators only). Under it, muted: harness · model, then the
-task title as a link and "Open conversation" (`/chat/task/:taskId`). Then the time strip, the run's bar on its own axis: the same bar as the
+task title as a link and "Open conversation" (`/chat/task/:taskId`). Then, when the run has ended, the ending note (below), and the time strip, the run's bar on its own axis: the same bar as the
 Overview's live runs, drawn to the run's elapsed time, green up to the last output and yellow
 after 5 minutes without output. The axis ticks sit above it, and at the right of the ticks the
 elapsed time with "output 4s ago" or "quiet for 7m". A finished run is one solid bar and no
 yellow: grey when it succeeded, red when it stopped itself (failed, stalled, timed out, denied),
-light grey when cancelled. Under the strip, a row of facts (label above value): branch, cost,
+light grey when cancelled, yellow when it was rate limited or interrupted. Under the strip, a row of facts (label above value): branch, cost,
 tokens, started, duration, and exit code once the run has ended. "More" expands workdir, session
-ID and run ID. A run's error shows in a red callout above the log. The log takes the rest of the
+ID and run ID. The log takes the rest of the
 screen (at least 360px on a desktop; 60% of the screen height on a phone). Its toolbar has "Log",
-the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Log
+the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Follow
+comes from where you scroll: within 24px of the end it is on, and scrolling up from the end turns
+it off (the box unticks), so a new line never pulls you away from what you are reading. Opening
+"show more" on a row also turns it off, and scrolling back to the end (or pressing End in the log
+box, which takes keyboard focus) turns it on again. While you are away from the end, a "Jump to
+latest" pill floats 12px above the bottom of the log box, with "N new" when lines have arrived
+since Follow turned off (heartbeats not counted); it jumps to the end at once and turns Follow on.
+Ticking Follow does the same. The pill is at least 44px tall on a phone. Log
 lines: `text` plain; `tool_use` with a green drawn chevron before it; `tool_result` muted,
 collapsed to 3 lines with "show more"; `denial` on a red-tinted line with a "DENIED" tag before
 the text; `prompt` (what onett gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner) a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter is 64px (52px on a
 phone). Logs load from `/runs/:id/logs` and then append `run.log` events for this run,
 deduplicated by `seq`.
+The ending note sits directly under the header, above the time strip, and says why the run ended
+in a plain sentence: a 10px lamp, the word in the section-label face, then the sentence (no
+"Error." callout). Failed, stalled, timed out and denied are stop red; rate limited and
+interrupted call yellow; cancelled grey; succeeded done-green, where the sentence is the run's
+summary, clamped to 3 lines (a succeeded run with no summary has no note). A rate-limited run
+(the server stores it as `cancelled` with a `rate limited:` error; the pill and bar say "rate
+limited") names the harness and, while onett holds it, when a new run can start. Under the
+sentence the raw error shows in mono, clamped to 3 lines with "Show full error" / "Show less"
+(not for an interrupted or succeeded run). The wording comes from `src/lib/runEnding.ts`, which
+the Runs list shares for its pill. Actions sit on the right, and under the text on a phone, in
+this order: **Show in log** (when the log has an `error` or `denial` line) scrolls the log to
+the last one, turns Follow off, marks the line with a 2px stop-red left rule that stays until
+you jump to the latest line, and moves focus to it; **Retry**, the Task detail control with its
+optional note, when the run has a task whose status is blocked, failed or cancelled and you can
+operate; **Newest run**, in place of Retry, when the task already holds a run that started after
+this one; **Open task**; and **Open conversation** for a chat run.
 An ID the server does not know shows "Run not found", one line saying why, and a Back to runs
 button instead.
 
@@ -547,9 +689,12 @@ On a phone the status is the card's title row and the task comes second, because
 table always takes the first column as the title. With no runs at all the page says
 "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.
 
-**Deploys** (`/deploys`) — table: project, ref (short SHA mono), state (the deploy's notes sit
-under it in muted text), URL, task, started, updated and Log (a View button that opens the
-release's log in a dialog; a dash when there is none). Filter: project.
+**Deploys** (`/deploys`) — table: project, ref (short SHA mono), Outcome (status pill, recorded
+reason and release/task destinations together), URL, started and updated. Failure and rollback
+rows without notes explain that no failure details were recorded; rows without either destination
+say that no linked task or release log was recorded. Release logs open in a wide dialog named
+`Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
+time details. Filter: project.
 
 **Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
 seen, task link.
@@ -648,7 +793,15 @@ table when it refuses a change, such as demoting or removing the last owner.
 
 **Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
 (`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), the description, its **Context** files and **Tools** rules when set, the harness and its type, the model, effort and permission mode (each "harness default" when unset), and **Used for**:
+off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
+("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
+command-based adapters, "No external command required" for the fake adapter, or "Command check
+unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
+the harness command on the daemon host; this lookup does not prove provider or model readiness.
+Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
+the error under "Show details". Role details are collapsed by default; they contain the
+description, **Context** files and **Tools** rules when set, effort and permission mode (each
+"harness default" when unset), **Used for**:
 one line per task kind or route that uses the agent, with the project when one is named. The prompt
 shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
 receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside
@@ -658,7 +811,13 @@ before Remove which routes go with it and which agent each kind then uses; Remov
 in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
 "New agent", which opens a sheet with name (refused when taken), description, harness (the
 configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
-`builtin:triager` or a path, or text written here. "Start from" copies another agent's settings
+`builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
+words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
+box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
+other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
+a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
+harness of another type clears the three, since the old harness's values mean nothing to the new
+one (Codex has no `opus`). "Start from" copies another agent's settings
 into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
 switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
 for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,
@@ -677,13 +836,25 @@ or in two. The active group's settings are on the right. A setting
 with a built-in default shows it as the input's placeholder ("default: 15m") while unset, and once
 it is set a "Reset to default" link removes the key again. A number, text or duration setting is an input; a
 checkbox is "On", with a "Default: on" note while unset when leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text with
-a note that onett reads that environment variable. A map is one card per entry, with Rename and
+a note that onett reads that environment variable. On phones, the group list becomes a **Settings
+group** select. In Projects, each project starts as a closed row with its repository, branch,
+deployer and check count. **Edit** opens Basics first; the other subsections can be opened
+independently. Validation problems open the subsection that contains them. The nine subsections are
+Basics, Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and
+routing for this project, Loop overrides, and Advanced. Loop overrides show only configured
+overrides; adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy
+field and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
+checkout and what Git settings, the origin remote and branch checkout may change. A map is one card per entry, with Rename and
 Remove (Remove asks first), and a form at the end to add one. The projects map is the exception:
 it has no add form. Its place holds a muted line that links to the Add project dialog on the
 Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
 with Remove, and an Add button. A setting with fixed choices, such as a notifier's `type`, is a
 dropdown. The `options` of a notifier, channel, deploy block or observer show the fields of the
-selected `type`. A setting that names an environment variable for a secret is a picker: a box that
+selected `type`. A harness shows only the provider section of its own type: `claude` on a
+`claude-code` harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one,
+none on `exec` or before a type is picked. A section of another type that the file already holds
+stays visible, so the owner can clear it (the server refuses it). The table is
+`web/src/lib/harnessSections.ts`. A setting that names an environment variable for a secret is a picker: a box that
 suggests the known names (marked set or not set), accepts a new name written in capitals, and offers
 a suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace) stores
 the secret through the Secrets API, with the same write-only rules. That is separate from the config
@@ -699,10 +870,11 @@ opens that group and scrolls to the `onett` card, which gets an `--info` outline
 Edit settings uses it). **Send test** sends one clearly labelled test notification (a notifier) or message (a chat
 channel) through the saved entry and shows the result beside the button; a failure shows the reason
 without any secret. It is disabled with "Save first" while that entry has unsaved edits, because the
-daemon tests what is saved. The **Setup** tab (`?mode=setup`) is a guided flow for Telegram,
-Discord and ntfy: it explains how to get the bot token and your user ID, takes the token in a
-password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`, `DISCORD_BOT_TOKEN`
-or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
+daemon tests what is saved. In the **Channels & notifiers** group, an **Open Setup** link takes the
+owner to the guided flow for Telegram, Discord and ntfy. The **Setup** tab (`?mode=setup`) is a
+guided flow for Telegram, Discord and ntfy: it explains how to get the bot token and your user ID,
+takes the token in a password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
+`DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
 writes, and has a test button. The token is sent once, the field is emptied at once, and nothing
 shows it again. An existing entry of that type is edited instead of duplicated, and the server's
 validation problems are listed under the Save button. The **YAML** tab edits the raw text of the file, with the same bar
@@ -738,11 +910,12 @@ scripts/pr-shots.sh after
 ```
 
 `npm run shots:chat` builds the UI and runs `web/e2e/chat-shots.spec.ts` against `vite preview`
-with the same in-browser mock as the mobile check, so no daemon is needed. It captures fifteen
-scenes (among them `chat-thread`, `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
-`chat-loading`, and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
+with the same in-browser mock as the mobile check, so no daemon is needed. It captures eighteen
+scenes (among them `chat-thread`, `chat-list-states` (one list row per state), `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
+`chat-loading`, `chat-offline` and `chat-offline-load` (the event stream is down, so a running turn
+reads "Lost contact with onett" and a conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
 `chat-empty-focus`, which click into the composer and type, or Tab to its first control) in four
-variants each (desktop 1280x800 and iPhone 390x844, light and dark): 60 PNGs in
+variants each (desktop 1280x800 and iPhone 390x844, light and dark): 68 PNGs in
 `web/e2e-results/chat-shots/<scene>-<variant>.png`. The clock is frozen and animations are off, so
 two runs of the same code give the same pixels. It is not part of `npm run test:mobile`.
 
@@ -771,7 +944,9 @@ table. It signs in as an owner, so Agents, Config and Users show data. Each page
 (1440x900) and phone (390x844), dark and light, into
 `web/e2e-results/shots/<route>-<desktop|phone>-<dark|light>.png`; `/` is `overview`, and a detail
 route carries its id, for example `tasks_<id>-phone-light.png`. Extra shots show an empty Tasks and
-Runs page (`tasks_empty`, `runs_empty`), an Overview with one project (`overview_one_project`), a
+Runs page (`tasks_empty`, `runs_empty`), an Overview with one project (`overview_one_project`), an Overview whose daemon does not answer
+(`overview_down`: every GET but the sign-in state aborts) and one still waiting for its lists
+(`overview_loading`; the only scene allowed to show "Loading…"), a
 chat run with no task (`runs_<id>`) and a goal check-in conversation (`chat_<id>`). For Triggers
 there are an empty page (`triggers_empty`), the read-only list and trigger page a viewer sees
 (`triggers_readonly`, `trigger_readonly`), the phone's Firings tab (`triggers_firings`), the dialog
@@ -809,10 +984,43 @@ to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>
 `raw.githubusercontent.com` image links to the PR description. This needs a GitHub project
 (`repo: owner/name`); a failure is logged and does not fail the run.
 
-A worker that needs a second checkout (the base, for before shots) puts it under
-`$ONETT_SCRATCH`, a directory onett makes for each run outside the worktree and deletes once the
-run has ended. The worker never deletes it itself: some agent CLIs refuse `rm -rf`, and a refused
-command blocks the task.
+#### Capture and export the baseline
+
+From the repository root, use the run's base ref (`ONETT_BASE_REF`) to extract a disposable
+checkout into a fresh directory under `$ONETT_SCRATCH`, outside the task checkout. This keeps the task branch
+and its edits available for the after shots. Run the steps in the same Bash or Zsh shell.
+
+```sh
+scratch=$(mktemp -d "${ONETT_SCRATCH:?}/shots.XXXXXXXX") &&
+  (set -o pipefail; git archive "${ONETT_BASE_REF:?set the base ref}" | tar -xf - -C "$scratch")
+```
+
+After extraction succeeds, install dependencies from the base's lockfile and capture in the
+foreground. Use `npm run shots:chat` for Chat and `npm run shots` for other pages. If both are
+touched, run both.
+
+```sh
+(cd "$scratch/web" && npm ci && npm run shots)
+```
+
+Once capture succeeds, export the touched pages' PNGs in a separate step. For example, these
+commands export Overview at both widths and in both colour schemes:
+
+```sh
+mkdir -p "$ONETT_OUTBOX/shots/before" &&
+  cp "$scratch/web/e2e-results/shots"/overview-{desktop,phone}-{dark,light}.png \
+    "$ONETT_OUTBOX/shots/before/"
+```
+
+For Chat, select the relevant PNGs from `web/e2e-results/chat-shots/` in the scratch checkout.
+Capture after shots from the task checkout and export them to `$ONETT_OUTBOX/shots/after/`.
+Open the exported images and check them before reporting.
+
+Leave the scratch checkout in place. `$ONETT_SCRATCH` is a directory onett makes for each run
+outside the worktree and deletes once the run has ended. Never delete it yourself: some agent
+CLIs refuse `rm -rf`, and a refused command blocks the task. The usual rule still applies to
+every command: if a tool denies it, stop and report the denial without retrying or working
+around it.
 
 ### Real-app shots: `scripts/shoot-live.mjs`
 

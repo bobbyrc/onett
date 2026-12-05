@@ -68,6 +68,7 @@ func TestOtherRefusalsIgnoreTheSettings(t *testing.T) {
 	assertPersonOnly(t, x.authReq(t, http.MethodPost, "/api/v1/loops/heartbeat/run", "", withToken(agentTok)), "owner's decision")
 	assertPersonOnly(t, x.authReq(t, http.MethodPost, "/api/v1/conversations/some-id/messages", `{"text":"hi"}`, withToken(agentTok)), "only the owner")
 	assertPersonOnly(t, x.authReq(t, http.MethodPost, "/api/v1/conversations/some-id/flush", "", withToken(agentTok)), "only the owner")
+	assertPersonOnly(t, x.authReq(t, http.MethodPost, "/api/v1/conversations/some-id/retry", "", withToken(agentTok)), "only the owner")
 }
 
 func TestSettingChangeAppliesWithoutRestart(t *testing.T) {

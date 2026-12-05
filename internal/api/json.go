@@ -73,6 +73,39 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	return nil
 }
 
+// readCommandDecision enforces the exact one-property shape of the command decision contract.
+// encoding/json's struct decoder otherwise accepts case-insensitive keys and duplicate fields.
+func readCommandDecision(w http.ResponseWriter, r *http.Request) (string, error) {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return "", invalidf("expected an object with one decision field")
+	}
+	var decision string
+	if !dec.More() {
+		return "", invalidf("decision is required")
+	}
+	tok, err = dec.Token()
+	key, ok := tok.(string)
+	if err != nil || !ok || key != "decision" {
+		return "", invalidf("only the exact decision field is allowed")
+	}
+	if err := dec.Decode(&decision); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+	if dec.More() {
+		return "", invalidf("only one decision field is allowed")
+	}
+	tok, err = dec.Token()
+	if err != nil || tok != json.Delim('}') {
+		return "", invalidf("expected end of decision object")
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return "", invalidf("unexpected data after the JSON value")
+	}
+	return decision, nil
+}
+
 // invalidf returns an ErrInvalid error with a formatted message.
 func invalidf(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, a...))

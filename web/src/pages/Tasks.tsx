@@ -19,6 +19,9 @@ import { cx, safeHref } from '../lib/format';
 import { groupTasks, queueLabel } from '../lib/taskGroups';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
+import { IdChip } from '../components/IdChip';
+import { clipTitle, taskWhy, waitsFor } from '../lib/taskWhy';
+import { isUnreachable } from '../lib/verdict';
 
 /** The statuses shown by default: everything the factory is still moving. */
 const ACTIVE = ['queued', 'running', 'review', 'awaiting_approval', 'merged', 'deploying', 'blocked'];
@@ -26,7 +29,7 @@ const STATUSES = [...ACTIVE, 'done', 'failed', 'cancelled'];
 const KINDS: TaskKind[] = ['feature', 'bugfix', 'issue', 'incident', 'review', 'chore', 'improve', 'question'];
 
 /** Queued work in a paused project is not started, so the table says why next to the status. */
-function makeColumns(paused: string[]): Column<Task>[] {
+function makeColumns(paused: string[], titles: ReadonlyMap<string, string>): Column<Task>[] {
   // Every section is its own table; the set widths make their columns line up down the page.
   return [
     {
@@ -37,9 +40,6 @@ function makeColumns(paused: string[]): Column<Task>[] {
         <>
           <StatusPill status={t.status} />
           {t.status === 'queued' && queueLabel(t) ? <span className="small"> {queueLabel(t)}</span> : null}
-          {t.status === 'queued' && (t.waiting_on?.length ?? 0) > 0 ? (
-            <span className="muted small"> waiting for {t.waiting_on?.join(', ')}</span>
-          ) : null}
           {t.status === 'queued' && paused.includes(t.project) ? <span className="muted small"> project paused</span> : null}
         </>
       ),
@@ -50,6 +50,8 @@ function makeColumns(paused: string[]): Column<Task>[] {
       wide: true,
       cell: (t) => {
         const source = taskSourceLabel(t);
+        const why = taskWhy(t);
+        const waits = waitsFor(t, titles);
         return (
           <div className="cell-stack">
             <Link to={`/tasks/${t.id}`}>{t.title}</Link>
@@ -57,6 +59,26 @@ function makeColumns(paused: string[]): Column<Task>[] {
               <span className="tag">{t.kind}</span> {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
               {source.ref ? ` · ${source.ref}` : ''}
             </div>
+            {why ? (
+              <div className="task-why" title={why}>
+                {why}
+              </div>
+            ) : null}
+            {waits ? (
+              <div className="task-why">
+                Waits for{' '}
+                {waits.title ? (
+                  <Link to={`/tasks/${waits.id}`} title={waits.title}>
+                    {clipTitle(waits.title)}
+                  </Link>
+                ) : (
+                  <>
+                    task <IdChip id={waits.id} />
+                  </>
+                )}
+                {waits.more > 0 ? ` and ${waits.more} more` : ''} to merge.
+              </div>
+            ) : null}
           </div>
         );
       },
@@ -114,7 +136,6 @@ export function Tasks() {
 
   // Exactly the active set means the "active" preset is on; only that chip is then highlighted.
   const paused = usePausedProjects();
-  const columns = useMemo(() => makeColumns(paused), [paused]);
 
   const tasks = useTasks({
     project,
@@ -129,7 +150,14 @@ export function Tasks() {
     return (tasks.data ?? []).filter((t) => needle === '' || t.title.toLowerCase().includes(needle));
   }, [tasks.data, search]);
 
+  // Titles of the loaded rows, to name the task a waiting row waits for.
+  const titles = useMemo(() => new Map((tasks.data ?? []).map((t) => [t.id, t.title])), [tasks.data]);
+  const columns = useMemo(() => makeColumns(paused, titles), [paused, titles]);
+
   const groups = useMemo(() => (sort === 'created' ? [] : groupTasks(rows)), [rows, sort]);
+  // onett did not answer: no reply or a 5xx. Data from an earlier fetch stays on screen.
+  const down = tasks.isError && isUnreachable(tasks.error);
+  const loaded = tasks.data !== undefined;
   const empty = 'No tasks match these filters. Clear a filter, or create a task with New task.';
 
   return (
@@ -175,13 +203,25 @@ export function Tasks() {
           );
         })}
       </div>
-      <ErrorLine error={tasks.error} />
+      {down ? (
+        <p className="muted">
+          {loaded ? (
+            <>
+              Cannot reach onett. Showing the list from <RelTime value={new Date(tasks.dataUpdatedAt).toISOString()} />.
+            </>
+          ) : (
+            'Cannot reach onett. Tasks will appear when it answers.'
+          )}
+        </p>
+      ) : (
+        <ErrorLine error={tasks.error} />
+      )}
       {tasks.isPending ? <p className="muted">Loading tasks…</p> : null}
-      {tasks.isSuccess && sort === 'created' ? (
+      {loaded && sort === 'created' ? (
         <Table columns={columns} rows={rows} rowKey={(t) => t.id} empty={empty} />
       ) : null}
-      {tasks.isSuccess && sort !== 'created' && groups.length === 0 ? <Empty>{empty}</Empty> : null}
-      {tasks.isSuccess && sort !== 'created'
+      {loaded && sort !== 'created' && groups.length === 0 ? <Empty>{empty}</Empty> : null}
+      {loaded && sort !== 'created'
         ? groups.map((g) =>
             g.key === 'finished' ? (
               <details key={g.key} className="section">

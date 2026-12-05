@@ -1,7 +1,7 @@
 # onett
 
 Onett is a personal software factory. It is a local daemon (a background program that keeps
-running) that hands work to coding agents: Claude Code and Codex today, and any other agent CLI
+running) that hands work to coding agents: Claude Code, Codex and Google Antigravity (`agy`) today, and any other agent CLI
 through a plugin. For each piece of work it runs the agent in its own git checkout, opens a pull
 request, waits for CI and an agent review, and applies a risk policy that decides whether the change
 may merge. After a merge it can deploy, check the deploy, and roll back if the check fails. It also
@@ -109,8 +109,10 @@ human, or when it has used up `max_attempts`. Retry it with a note, or cancel it
 
 - **Agents judge, code gates.** Agents write code, review diffs and triage issues. Deterministic Go
   code does everything that leaves the machine: commits, pushes, PRs, merges, deploys and rollbacks.
-- **Agents cannot approve their own work.** Worker agents get no API token: inside an agent run
-  the `onett` CLI never reads your token file, so a worker has nothing to call the API with. The
+- **Agents cannot approve their own work.** Worker agents get only a **read-only worker
+  token**: inside an agent run the `onett` CLI never reads your token file, and the worker token
+  can read tasks, goals and deployments (`onett task list`, `onett goal show`, `onett deploys`)
+  and nothing else, so a worker has nothing to act on onett with. The
   chief of staff gets a lesser **agent token**, derived from yours, and uses the CLI with it. That
   token can queue, retry, cancel and pause, but a person's decisions are refused: approving or
   rejecting a merge, resuming the factory or a project, changing a goal you paused, running a loop
@@ -191,6 +193,14 @@ human, or when it has used up `max_attempts`. Retry it with a note, or cancel it
   subscription, set that harness's `billing: subscription` too: the mode is otherwise detected only when a run ends.
   Codex reports no cost, so it counts only if its
   harness has a `price` (per-million-token rates), which gives an estimate shown as `~$0.42`.
+  A Codex harness also accepts `codex.app_server: true` (default false) to drive `codex app-server`
+  instead of one `codex exec` process per turn, for chat and for one-shot task runs. A run falls back to
+  `codex exec` (and says why in its log) while `isolate` is on or the installed Codex is not a version onett has verified.
+  Checked end to end against codex-cli 0.172.0 (a chat that runs `onett status`; one process reused across messages,
+  and adopted again after the daemon restarts; a message steering a running command; model and effort changed between
+  turns; a sandbox refusal ending the run as a denial; image attachments; a one-shot task that finishes with usage and
+  context numbers). Codex retries a rate-limited (429) request silently for minutes, so a chat can look idle then;
+  the run's stall timeout still applies.
 - **Risk only goes up.** Final risk is the highest of the rules the diff matches, the agent's own
   rating and the reviewer's. An agent cannot lower it: a rating recorded for a pull request stays
   when a later run reports a lower one.
@@ -250,9 +260,8 @@ mise exec -- scripts/build.sh
 
 Then finish setup in the web UI:
 
-1. **Open the link `serve` prints.** With no config file, `serve` writes a starter one and, until
-   an owner account exists, prints `No owner account yet: open http://127.0.0.1:7777/ ...`. Create
-   the owner account on that page. (`./onett open` opens the UI later.)
+1. **Open the setup link.** Leave `./onett serve` running. In another terminal on the same
+   machine, run `./onett open`. If it prints a link, open that link in your browser.
 2. **Follow the "Finish setting up onett" card** on the **Overview** page. It has one live check per
    step and links to where each is done:
    - **Add a project**: the **Projects** page, **Add project**. Pick one of your GitHub repositories
@@ -470,7 +479,7 @@ internal/domain/  shared types: Task, Run, Event, Approval, Deployment, Signal, 
 internal/config/  onett.yaml schema, loading, defaults, validation
 internal/store/   Store interface; store/sqlite implementation (SQLite, no cgo)
 internal/events/  event bus: stores events and fans them out to SSE and WebSocket subscribers
-internal/harness/ Harness interface and registry; claude/, codex/, exec/, fake/
+internal/harness/ Harness interface and registry; agy/, claude/, codex/, exec/, fake/
 internal/workspace/ git worktrees, diff stats, commit, push
 internal/scm/     SCM interface; scm/github uses the gh CLI
 internal/policy/  risk evaluation

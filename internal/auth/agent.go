@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // AgentToken returns the token handed to the orchestrator agent. It is derived from the owner
@@ -15,6 +17,91 @@ import (
 // gives an empty agent token, which never matches a request.
 func AgentToken(ownerToken string) string {
 	return deriveFromToken(ownerToken, "onett agent token v1")
+}
+
+// ProjectConversationToken returns an agent token bound to one immutable project identity and
+// one conversation. The base is the regular derived agent token, never the owner's token.
+func ProjectConversationToken(baseAgentToken, projectID, conversationID string) string {
+	if baseAgentToken == "" || projectID == "" || conversationID == "" {
+		return ""
+	}
+	claims := base64.RawURLEncoding.EncodeToString([]byte(projectID)) + "." +
+		base64.RawURLEncoding.EncodeToString([]byte(conversationID))
+	mac := hmac.New(sha256.New, []byte(baseAgentToken))
+	mac.Write([]byte("onett project conversation token v1\x00" + claims))
+	return "pc1." + claims + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// ProjectWorkerToken returns a read-only worker token limited to one project identity.
+func ProjectWorkerToken(baseWorkerToken, projectID string) string {
+	if baseWorkerToken == "" || projectID == "" {
+		return ""
+	}
+	claim := base64.RawURLEncoding.EncodeToString([]byte(projectID))
+	mac := hmac.New(sha256.New, []byte(baseWorkerToken))
+	mac.Write([]byte("onett project worker token v1\x00" + claim))
+	return "pw1." + claim + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// ParseProjectWorkerToken authenticates a worker token bound to one project identity.
+func ParseProjectWorkerToken(token, baseWorkerToken string) (projectID string, ok bool) {
+	parts := strings.Split(token, ".")
+	if baseWorkerToken == "" || len(parts) != 3 || parts[0] != "pw1" {
+		return "", false
+	}
+	project, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(project) == 0 {
+		return "", false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return "", false
+	}
+	mac := hmac.New(sha256.New, []byte(baseWorkerToken))
+	mac.Write([]byte("onett project worker token v1\x00" + parts[1]))
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return "", false
+	}
+	return string(project), true
+}
+
+// ParseProjectConversationToken authenticates and returns the project and conversation claims
+// carried by a scoped token.
+func ParseProjectConversationToken(token, baseAgentToken string) (projectID, conversationID string, ok bool) {
+	if baseAgentToken == "" {
+		return "", "", false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 4 || parts[0] != "pc1" {
+		return "", "", false
+	}
+	project, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || len(project) == 0 {
+		return "", "", false
+	}
+	conversation, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil || len(conversation) == 0 {
+		return "", "", false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(parts[3])
+	if err != nil {
+		return "", "", false
+	}
+	claims := parts[1] + "." + parts[2]
+	mac := hmac.New(sha256.New, []byte(baseAgentToken))
+	mac.Write([]byte("onett project conversation token v1\x00" + claims))
+	if !hmac.Equal(got, mac.Sum(nil)) {
+		return "", "", false
+	}
+	return string(project), string(conversation), true
+}
+
+// WorkerToken returns the token handed to worker agents (the ones that implement, review and plan
+// tasks). It is derived like AgentToken, under its own label, so it is a different value and the
+// agent token does not reveal it. The API lets it read only the routes marked readWorker (tasks,
+// goals, deployments); every other route refuses it.
+func WorkerToken(ownerToken string) string {
+	return deriveFromToken(ownerToken, "onett worker token v1")
 }
 
 // SetupCode returns the code that proves the first account is being created by the operator:

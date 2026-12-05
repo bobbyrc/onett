@@ -505,6 +505,59 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /projects/{name}/rename:
+    post:
+      operationId: renameProject
+      tags: [projects]
+      summary: Rename one project without changing its identity.
+      description: >-
+        Owner only. Rewrites the project key in the config file and preserves the SQLite project
+        ID and references. A direct YAML rename is reconciled as removal plus a new project ID.
+      security:
+        - session: []
+      parameters:
+        - $ref: '#/components/parameters/ProjectName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Renamed and reloaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  name: {type: string}
+                  repo: {type: string}
+                  path: {type: string}
+                  archived: {type: boolean}
+                  version: {type: string}
+                  restart_required:
+                    type: array
+                    items: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ProblemsError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /projects/{name}/pause:
     post:
       operationId: pauseProject
@@ -1437,10 +1490,10 @@ paths:
         - name: status
           in: query
           required: false
-          description: Filter by approval status. `all` returns every approval. The server accepts `approved` and `rejected` too, which the web UI does not use.
+          description: Filter by approval status. `all` returns every durable approval row, except pending command approvals without a live, unexpired reply binding; those rows are hidden because they cannot be decided. Terminal and in-progress command statuses may also be selected.
           schema:
             type: string
-            enum: [pending, approved, rejected, all]
+            enum: [pending, approved, rejected, deciding, expired, invalidated, all]
             default: pending
       responses:
         '200':
@@ -1490,12 +1543,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /approvals/{id}/command-decision:
+    post:
+      security:
+        - session: []
+      operationId: decideCommandApproval
+      tags: [approvals]
+      summary: Approve or decline one live command request.
+      description: Requires a signed-in owner session and same-origin protection. A decision is claimed before one bounded reply write and cannot be retried. Wrong-kind or unknown IDs return 404; expired or settled requests return 409.
+      parameters:
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecideCommandApprovalRequest'
+      responses:
+        '200':
+          description: The settled command approval.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /deployments:
     get:
       operationId: listDeployments
       tags: [deployments]
       summary: List deployments.
-      description: Newest first. The default limit is 200.
+      description: Newest first. The default limit is 200. Failed and rolled-back releases may include incident_task_id when a matching deploy:<deployment id> source reference exists in the same project.
       parameters:
         - name: project
           in: query
@@ -1706,7 +1795,9 @@ paths:
       operationId: listConversations
       tags: [conversations]
       summary: List chat conversations.
-      description: Returns up to 200 conversations, newest first.
+      description: >-
+        Returns up to 200 conversations, newest first. Each carries `last_turn` and `queued`, so a
+        list can show which ones need the owner without opening them.
       responses:
         '200':
           description: Conversations.
@@ -1715,7 +1806,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Conversation'
+                  $ref: '#/components/schemas/ConversationListItem'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -1724,7 +1815,12 @@ paths:
       operationId: createConversation
       tags: [conversations]
       summary: Start a conversation.
-      description: If `project` is set, it must name a configured project.
+      description: >-
+        `project` without `project_id` keeps legacy default-project behavior. Supplying `project_id`
+        binds the conversation to that immutable project identity. `first_message` is accepted only
+        with `project_id` and `idempotency_key`; the conversation and first queued message are stored
+        atomically, and a retry with the same key returns the existing rows. Starting project chat
+        with `first_message` requires a signed-in owner; API tokens and non-owner sessions receive 403.
       requestBody:
         required: true
         content:
@@ -1732,16 +1828,26 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateConversationRequest'
       responses:
-        '201':
-          description: The new conversation.
+        '200':
+          description: A first-send retry; returns the original conversation and message with created=false.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Conversation'
+                $ref: '#/components/schemas/CreateConversationResponse'
+        '201':
+          description: The new conversation, or the first scoped conversation and queued message.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Conversation'
+                  - $ref: '#/components/schemas/CreateConversationResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -1903,6 +2009,34 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /conversations/{id}/retry:
+    post:
+      operationId: retryConversation
+      tags: [conversations]
+      summary: Run the last turn again.
+      description: |
+        Starts a new orchestrator turn that carries the owner messages of the last turn, which did
+        not succeed. No message is added: the same messages are stamped with the new run. If the
+        last turn never got a run (the harness was held), its queued messages are sent as flush
+        does. Answers 409 when the last turn succeeded, when a turn is running, or when there is
+        nothing to retry. A task agent's conversation is not found here (404). A signed-in person
+        only: the API token is refused (403).
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '202':
+          description: Accepted. The reply arrives on the event stream.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -2933,6 +3067,27 @@ components:
         schema:
           type: object
           description: Every setting, with its key, type, help text, fields (sections) or item (maps and lists).
+        harness_choices:
+          type: object
+          description: >-
+            For each harness type (`claude-code`, `codex`, `agy`), the models, efforts and
+            permission modes its adapter offers. A type that offers none (`exec`) is left out.
+          additionalProperties:
+            type: object
+            required: [models, efforts, permission_modes]
+            properties:
+              models:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              efforts:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
+              permission_modes:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingsChoice'
 
     PutConfigFileRequest:
       type: object
@@ -3381,7 +3536,8 @@ components:
       type: string
       description: |
         The event type, which is the SSE `event:` name. The server may add types later, so
-        clients must map unknown values to a fallback instead of failing.
+        clients must map unknown values to a fallback instead of failing. Command approval
+        changes emit no events; clients discover them through GET /approvals.
       enum:
         - task.created
         - task.updated
@@ -3405,7 +3561,7 @@ components:
 
     ApprovalStatus:
       type: string
-      enum: [pending, approved, rejected]
+      enum: [pending, deciding, approved, rejected, expired, invalidated]
 
     DeployState:
       type: string
@@ -3420,6 +3576,12 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
+        scoped:
+          type: boolean
+          description: True when the task was created with project-chat authority; ownership alone does not grant it.
         parent_id:
           type: string
         kind:
@@ -3521,6 +3683,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         role:
           type: string
         harness:
@@ -3662,17 +3827,35 @@ components:
     Approval:
       type: object
       description: A decision onett is waiting for a human to make.
-      required: [id, task_id, project, kind, title, reason, status, created_at]
+      required: [id, project, kind, title, reason, status, created_at]
       properties:
         id:
           type: string
         task_id:
           type: string
+          description: Present for task-associated approvals; omitted for chat-only requests.
+        run_id:
+          type: string
+          description: Required for command approvals.
+        command:
+          type: string
+          description: Safe, literal display text for command approvals.
+        cwd:
+          type: string
+          description: Safe working directory for command approvals.
+        expires_at:
+          type: string
+          format: date-time
+        decided_by:
+          type: string
+        decision:
+          type: string
+          description: The owner's attempted command decision, retained even when delivery is uncertain.
         project:
           type: string
         kind:
           type: string
-          description: "`merge` or `unblock`."
+          description: "`merge`, `unblock` or the one-time `command` kind."
         title:
           type: string
         reason:
@@ -3691,6 +3874,15 @@ components:
           type: string
           format: date-time
 
+    DecideCommandApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approve, decline]
+
     Deployment:
       type: object
       description: onett's record of one release of a project.
@@ -3700,8 +3892,15 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         task_id:
           type: string
+          description: Task that was merged to produce the release.
+        incident_task_id:
+          type: string
+          description: Matching incident task for a failed or rolled-back release, looked up by exact deploy:<deployment id> source reference in the same project.
         ref:
           type: string
           description: Commit SHA.
@@ -3737,6 +3936,9 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         source:
           type: string
           description: The observer that reported it.
@@ -3781,6 +3983,9 @@ components:
         project:
           type: string
           description: The project whose repository should get the issue.
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
         run_id:
           type: string
         title:
@@ -3859,6 +4064,30 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/SettingsChoice'
+    ConversationListItem:
+      description: A conversation as `GET /conversations` lists it.
+      allOf:
+        - $ref: '#/components/schemas/Conversation'
+        - type: object
+          required: [queued]
+          properties:
+            last_turn:
+              type: object
+              description: >-
+                The run of the conversation's newest message that has one. Absent when no turn has
+                run.
+              required: [run_id, status, rate_limited]
+              properties:
+                run_id:
+                  type: string
+                status:
+                  $ref: '#/components/schemas/RunStatus'
+                rate_limited:
+                  type: boolean
+                  description: True when the run's error starts `rate limited:`.
+            queued:
+              type: integer
+              description: Owner messages held until the agent's current run finishes.
     Conversation:
       type: object
       description: One chat thread with the orchestrator agent.
@@ -3871,6 +4100,9 @@ components:
         project:
           type: string
           description: Default project for delegated work.
+        project_id:
+          type: string
+          description: Immutable SQLite project identity for fixed-scope project chat; absent on legacy conversations.
         session_id:
           type: string
         busy:
@@ -3890,6 +4122,9 @@ components:
           description: "`agent`, `orchestrator` or `owner:<username>`."
         closed_reason:
           type: string
+        goal_id:
+          type: string
+          description: The goal this conversation runs, when it is a goal's conversation.
         kind:
           type: string
           description: >-
@@ -3930,7 +4165,11 @@ components:
             $ref: '#/components/schemas/Attachment'
         kind:
           type: string
-          description: "`internal` on a prompt onett wrote to the orchestrator itself (follow-up or goal check-in); clients hide it. Omitted otherwise."
+          description: "`internal` on a prompt onett wrote to the orchestrator itself (follow-up or goal check-in); clients hide it. `turn_error` on a reply onett wrote because a turn did not finish; clients show it as a note, not as agent prose. Omitted otherwise."
+        hold_until:
+          type: string
+          format: date-time
+          description: On a `turn_error` message caused by a rate limit, when the harness's hold lifts and a new turn can start.
         author:
           type: string
           description: "`orchestrator` on a message the API token sent to a task agent. Omitted on the owner's own messages."
@@ -4033,6 +4272,12 @@ components:
           type: string
         project:
           type: string
+        project_id:
+          type: string
+          description: Immutable project identity that scopes this record.
+        scoped:
+          type: boolean
+          description: True when the goal's orchestrator conversation is bound to its project; ownership alone does not grant it.
         title:
           type: string
         body:
@@ -4054,6 +4299,9 @@ components:
         summary:
           type: string
           description: Why the goal is done or blocked.
+        created_by_run:
+          type: string
+          description: The run that created this goal, when an agent created it through the CLI with the API token. Set from the `X-Onett-Run-ID` request header; ignored for a signed-in user.
         created_at:
           type: string
           format: date-time
@@ -4130,8 +4378,11 @@ components:
       allOf:
         - $ref: '#/components/schemas/Project'
         - type: object
-          required: [observe, deploy, paused, paused_by, counts]
+          required: [project_id, observe, deploy, paused, paused_by, counts]
           properties:
+            project_id:
+              type: string
+              description: Immutable SQLite identity used to create fixed-scope project chat.
             paused:
               type: boolean
               description: Effective pause state. True when paused_by is set, whether in onett.yaml or through the API.
@@ -4161,7 +4412,7 @@ components:
         One agent role. Anyone who can read it sees `prompt_text` and `builtin_prompt_text` in
         full, since every run is given its instructions verbatim, so prompts must never hold
         secrets.
-      required: [name, origin, disabled, harness, harness_type, harness_cli_found, model, prompt,
+      required: [name, origin, disabled, harness, harness_type, model, prompt,
         prompt_text, prompt_updates, description, args, kinds, uses]
       properties:
         name:
@@ -4184,9 +4435,13 @@ components:
         harness_cli_found:
           type: boolean
           description: >-
-            False when the harness's CLI (`claude`, `codex` or an exec command) is not on onett's
-            PATH, so a run on this agent would fail to start. True for a harness with no
-            external program.
+            Whether the daemon can find the configured command. Omitted when the check cannot
+            be determined, including worktree-relative commands whose run directory is unknown.
+        harness_command_check:
+          type: string
+          enum: [found, missing, not_required, unavailable]
+          description: >-
+            Redacted command diagnostic. It never contains the adapter or command value.
         model:
           type: string
         effort:
@@ -4380,7 +4635,27 @@ components:
           type: string
         project:
           type: string
-          description: Must name a configured project when set.
+          description: Must name a configured project when set. Without project_id this is legacy default-project behavior.
+        project_id:
+          type: string
+          description: Immutable SQLite project identity. Required for fixed-scope project chat.
+        first_message:
+          type: string
+          description: First owner message, atomically queued with the new scoped conversation.
+        idempotency_key:
+          type: string
+          description: Required with first_message; retries with this project/key return the original rows.
+
+    CreateConversationResponse:
+      type: object
+      required: [conversation, message, created]
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        message:
+          $ref: '#/components/schemas/ChatMessage'
+        created:
+          type: boolean
 
     SendMessageRequest:
       type: object

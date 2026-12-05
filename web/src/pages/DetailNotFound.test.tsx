@@ -16,6 +16,7 @@ vi.mock('../queries', async (importOriginal) => ({
   useTask: () => state.result,
   useRun: () => state.result,
   useGoal: () => state.result,
+  useStats: () => ({ data: undefined }),
   usePausedProjects: () => [],
   useCancelRun: () => ({ mutate: () => {}, isPending: false }),
 }));
@@ -49,7 +50,7 @@ describe('detail pages with an unknown ID', () => {
   });
 
   it.each(pages)('%s: any other error still shows the error line', (_what, path, route, element, heading) => {
-    state.result = failed(new ApiError(500, 'boom'));
+    state.result = failed(new ApiError(403, 'boom'));
     show(path, route, element);
     expect(screen.getByRole('alert').textContent).toContain('boom');
     expect(screen.queryByRole('heading', { name: heading })).toBeNull();

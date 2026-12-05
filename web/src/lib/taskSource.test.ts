@@ -32,4 +32,18 @@ describe('taskSourceLabel', () => {
     const l = taskSourceLabel({ source: `chat:${CHAT}`, source_ref: `chat:${CHAT}` });
     expect(JSON.stringify(l).replace(l.href ?? '', '')).not.toContain(CHAT);
   });
+  it('names a review task and links to the task under review', () => {
+    expect(taskSourceLabel({ source: 'shepherd', parent_id: 'p1', source_ref: 'review:p1:9f3c1a7e5b2d4086' })).toEqual({
+      text: 'review of parent task',
+      href: '/tasks/p1',
+      ref: 'at 9f3c1a7',
+    });
+  });
+  it('shows no "at" part for a review ref with no sha', () => {
+    expect(taskSourceLabel({ source: 'shepherd', parent_id: 'p1', source_ref: 'review:p1' }).ref).toBe('');
+    expect(taskSourceLabel({ source: 'shepherd', parent_id: 'p1', source_ref: 'review:p1:' }).ref).toBe('');
+  });
+  it('falls back to the parent id in the ref when parent_id is missing', () => {
+    expect(taskSourceLabel({ source: 'shepherd', source_ref: 'review:p9:abc1234' }).href).toBe('/tasks/p9');
+  });
 });

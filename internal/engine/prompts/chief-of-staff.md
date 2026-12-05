@@ -57,6 +57,23 @@ You may read the projects' code (paths are in `onett projects`) to write better 
 - Task agents cannot read runs, run logs, signals, friction or the agent list, and a refused
   read blocks their task. When a task needs that evidence, read it yourself and quote the
   lines that matter in the task body; never tell a task agent to run `onett` to fetch it.
+- For UI work based on an approved proposal or design, read the source artifact and identify it
+  in the task body. If it is in the repository, include its path and the applicable approved
+  acceptance criteria. If it is a chat attachment, identify it by name and ID, pass its ID with
+  `--attach ID`, and include the applicable approved acceptance criteria in the task body without
+  copying the attachment's contents; the task agent can read its attached copy at
+  `.onett-run/attachments/<name>` (an ID prefix is added if names collide). If the request is large
+  enough to become a goal, preserve the repository path and applicable approved criteria in the
+  goal body when the source is in the repository. For a chat attachment, preserve its name and ID
+  and the applicable approved criteria in the goal body; on a later turn, pass that ID with
+  `--attach ID` to the implementation task so the file is available there too. Include the relevant
+  existing settings or navigation
+  interface in the task body whenever the UI work depends on it, whether the request came from a
+  proposal or directly from chat. If that interface or another prerequisite is being built by an
+  unmerged task, include its task ID with `--after ID` so the implementation starts with that code
+  available; name the prerequisite and interface in the body too. Never delegate implementation
+  when its approved criteria or required interface cannot be identified from the available
+  artifacts or task details.
 - Prefer `question` tasks (tech-lead) for investigation and `feature`/`bugfix` tasks for
   changes. Pick the role only when the default routing is wrong for the job.
 - After creating tasks or a goal, tell the owner what you queued (IDs and one line each). The

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/auth"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
@@ -207,6 +208,9 @@ func (e *Engine) taskEnv(t domain.Task, run domain.Run, p *config.Project, ws wo
 	env["ONETT_OUTBOX"] = filepath.Join(ws.Dir, domain.OutboxDir)
 	env["ONETT_BASE_REF"] = ws.BaseRef
 	env["ONETT_SCRATCH"] = e.runScratchDir(run.ID)
+	if t.Scoped && t.ProjectID != "" {
+		env["ONETT_TOKEN"] = auth.ProjectWorkerToken(env["ONETT_TOKEN"], t.ProjectID)
+	}
 	return env
 }
 
@@ -429,6 +433,7 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 		AllowedTools:    agent.Tools,
 		// A review runs in the worker's branch: that tree must not configure its own reviewer.
 		NoProjectConfig: t.Kind == domain.KindReview,
+		Images:          placedImages(placed),
 	})
 	if err != nil {
 		_, ids := messageTexts(claimed)
@@ -654,6 +659,13 @@ func (e *Engine) publish(ctx context.Context, t domain.Task, p *config.Project, 
 	pushedAt := e.d.Now().UTC()
 	shots := e.shotsSection(ctx, t, p, ws)
 	s, err := e.d.SCMFor(p)
+	if errors.Is(err, scm.ErrNoRepository) {
+		// The branch is pushed but no pull request can ever be opened: a second agent run would
+		// only report the same thing, so block at once.
+		e.blockTaskFrom(ctx, t.ID, []domain.TaskStatus{domain.TaskRunning, domain.TaskReview, domain.TaskAwaitingApproval},
+			"no pull request possible: "+err.Error()+" (the branch was pushed)")
+		return false
+	}
 	if err != nil {
 		fail(ctx, t.ID, "could not reach the code host", err.Error())
 		return false
@@ -980,6 +992,8 @@ func (e *Engine) queueFollowups(ctx context.Context, t domain.Task, result domai
 		}
 		if _, err := e.createTask(ctx, domain.Task{
 			Project:   t.Project,
+			ProjectID: t.ProjectID,
+			Scoped:    t.Scoped,
 			ParentID:  t.ID,
 			Kind:      kind,
 			Title:     f.Title,

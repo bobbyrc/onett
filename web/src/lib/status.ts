@@ -27,6 +27,8 @@ const TONES: Record<PillKind, Record<string, Tone>> = {
     denied: 'danger',
     cancelled: 'muted',
     interrupted: 'warn',
+    // A display state: a cancelled run whose error says the harness hit its rate limit.
+    rate_limited: 'warn',
   },
   deploy: {
     pending: 'info',

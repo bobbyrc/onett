@@ -78,6 +78,10 @@
   background: var(--lamp-stop);
 }
 
+.run-detail .run-time--call .run-flow {
+  background: var(--lamp-call);
+}
+
 .run-detail .run-time--off .run-flow {
   background: var(--lamp-off-light);
 }
@@ -254,4 +258,18 @@
     font-size: 11px;
     letter-spacing: -0.03em;
   }
+}
+
+/* The line "Show in log" jumped to: a 2px stop-red rule on its left, until the reader returns to the latest line. */
+.run-detail .log-line.is-marked {
+  box-shadow: inset 2px 0 0 var(--lamp-stop);
+}
+
+.run-detail .log-line:focus {
+  outline: none;
+}
+
+.run-detail .log-line:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }

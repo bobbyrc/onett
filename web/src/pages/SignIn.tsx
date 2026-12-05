@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
-import { setUp, signIn } from '../auth';
+import { checkAuthState, setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -26,16 +26,34 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [uncertainCreate, setUncertainCreate] = useState(false);
+  const [checkingCreate, setCheckingCreate] = useState(false);
+  const [checkTimedOut, setCheckTimedOut] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const checkID = useRef(0);
   const creating = mode === 'setup';
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
   // `onett open` puts the setup code after # in the address. It is read once, then removed
   // from the address bar so it does not stay in the page's address.
   const [code, setCode] = useState(() => setupCodeFromHash(window.location.hash));
+  // A receipt is a distinct attempt even when the same code is pasted again.
+  const receiptID = useRef(0);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   useEffect(() => {
     // A link pasted into a page that is already open changes only the hash, with no reload.
     const onHashChange = () => {
       const pasted = setupCodeFromHash(window.location.hash);
-      if (pasted) setCode(pasted);
+      if (pasted) {
+        // Clear every received fragment immediately, even if it repeats the current code.
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        if (modeRef.current !== 'setup') return;
+        receiptID.current++;
+        setCode(pasted);
+        setError(null);
+        setNotice('Setup link received. Select Create account to continue.');
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -45,28 +63,93 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   }, [code]);
   const needsLink = creating && !code;
 
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => {
+      setSlow(true);
+      setStatusMessage('Still waiting for onett. Check your connection.');
+    }, 5_000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
+  const checkCreate = async () => {
+    if (checkingCreate && !checkTimedOut) return;
+    const id = ++checkID.current;
+    setCheckTimedOut(false);
+    setSlow(false);
+    setStatusMessage('');
+    setCheckingCreate(true);
+    const timer = setTimeout(() => setCheckTimedOut(true), 5_000);
+    try {
+      const current = await checkAuthState();
+      if (id !== checkID.current) return;
+      setUncertainCreate(false);
+      setError(null);
+      setCheckingCreate(false);
+      if (current.status === 'signed-out') {
+        setMode('signin');
+        setPassword('');
+        setConfirm('');
+      }
+    } catch {
+      if (id !== checkID.current) return;
+      setError('Couldn’t check the connection. Try again.');
+    } finally {
+      clearTimeout(timer);
+      if (id === checkID.current) setCheckingCreate(false);
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setStatusMessage('');
+    setNotice(null);
     if (creating) {
       if (password !== confirm) return setError('The passwords do not match.');
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
     }
+    if (busy) return;
+    setSlow(false);
     setBusy(true);
+    const submittedReceiptID = receiptID.current;
     try {
       if (creating) await setUp(username, password, code);
       else await signIn(username, password);
       // On success the App switches to the signed-in screen and this sheet unmounts.
     } catch (err) {
+      const ownerAlreadyExists =
+        err instanceof ApiError && creating && modeRef.current === 'setup' && err.status === 409;
+      // A 409 is authoritative even if a replacement link arrived while the request was pending:
+      // the server has confirmed that setup is complete, so this tab must offer sign-in.
       setBusy(false);
-      if (err instanceof ApiError && creating && err.status === 409) {
+      setSlow(false);
+      setStatusMessage('');
+      // A replaced link does not cancel the request. Once it settles, ignore errors tied to
+      // that old receipt unless the server has authoritatively confirmed setup is complete.
+      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) {
+        if (!(err instanceof ApiError) || err.status >= 500) {
+          setUncertainCreate(true);
+          setError('Couldn’t confirm that the account was created.');
+          setNotice(null);
+        }
+        return;
+      }
+      if (creating && (!(err instanceof ApiError) || err.status >= 500)) {
+        setUncertainCreate(true);
+        setError('Couldn’t confirm that the account was created.');
+      } else if (!creating && (!(err instanceof ApiError) || err.status >= 500)) {
+        setError('Couldn’t finish signing in. Check your connection and try again.');
+      } else if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
+        modeRef.current = 'signin';
         setMode('signin');
+        setError(null);
         setNotice('An owner account already exists. Sign in.');
         setPassword('');
         setConfirm('');
       } else if (err instanceof ApiError && creating && err.status === 403) {
-        setError('This setup link is not valid. Run onett open again.');
+        setError('This setup link didn’t work.');
       } else if (err instanceof ApiError && !creating && err.status === 401) {
         setError('Wrong username or password.');
       } else if (err instanceof ApiError && !creating && err.status === 429) {
@@ -79,7 +162,9 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   return (
     <div className="connect">
-      <form className="card connect-card auth-card" onSubmit={(event) => void submit(event)}>
+      <div className="card connect-card auth-card">
+        <p className="muted pending-status" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+        <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
         <span className="auth-wordmark">
           <BrandMark />
           onett
@@ -88,8 +173,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
         {needsLink ? (
           <p className="muted">
-            To create the first account, run <code>onett open</code> in a terminal on the machine that runs onett. It
-            opens this page with a setup link.
+            On the machine running onett, run <code>onett open</code>. If it prints a link, open that link in this
+            browser.
           </p>
         ) : (
           <>
@@ -101,7 +186,6 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             ) : null}
             {!creating && expired ? <p className="muted">Your session ended. Sign in again.</p> : null}
             {notice ? <p className="muted">{notice}</p> : null}
-
             <Field
               label="Username"
               hint={creating ? 'Lowercase letters, digits, dots, dashes and underscores.' : undefined}
@@ -141,15 +225,23 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
             {error ? (
               <p className="error-line" role="alert">
-                {error}
+                {error === 'This setup link didn’t work.' ? (
+                  <>This setup link didn’t work. Run <code>onett open</code> on the machine running onett, then open the link it gives you.</>
+                ) : error}
               </p>
             ) : null}
-            <Button type="submit" variant="primary" disabled={busy}>
-              {creating ? 'Create account' : 'Sign in'}
+            {uncertainCreate || (checkingCreate && slow) ? (
+              <Button type="button" variant="secondary" disabled={checkingCreate && !checkTimedOut} onClick={() => void checkCreate()}>
+                Check connection
+              </Button>
+            ) : null}
+            <Button type="submit" variant="primary" disabled={busy || uncertainCreate}>
+              {busy ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'}
             </Button>
           </>
         )}
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

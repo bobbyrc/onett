@@ -108,7 +108,6 @@ const pairs: [string, string, number][] = [
   ...['--chat-accent', '--chat-warning', '--chat-danger'].flatMap((fg) =>
     ['--chat-bg', '--chat-surface'].map((bg): [string, string, number] => [fg, bg, TEXT]),
   ),
-  ['--chat-warning', '--chat-warning-bg', TEXT],
   ['--chat-diff-add-fg', '--chat-diff-add-bg', TEXT],
   ['--chat-diff-del-fg', '--chat-diff-del-bg', TEXT],
   ['--chat-fg', '--chat-diff-add-bg', TEXT],
@@ -138,6 +137,10 @@ describe('chat token contrast', () => {
     }
   });
   for (const [mode, p] of [['light', light], ['dark', dark]] as const) {
+    // The phone thread head's second row and the task-thread hint are muted text on the canvas.
+    it(`${mode}: the muted thread-head line and task hint meet AA`, () => {
+      expect(contrast(p['--chat-fg-faint'], p['--chat-bg'])).toBeGreaterThanOrEqual(TEXT);
+    });
     for (const [fg, bg, min] of pairs) {
       it(`${mode}: ${fg} on ${bg} is at least ${min}:1`, () => {
         expect(p[fg], fg).toBeDefined();

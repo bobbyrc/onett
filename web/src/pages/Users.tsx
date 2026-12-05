@@ -10,6 +10,16 @@ import { useCreateUser, useDeleteUser, useSetUserPassword, useSetUserRole, useUs
 import type { Role, User } from '../types';
 
 const ROLES: Role[] = ['viewer', 'operator', 'owner'];
+const ROLE_NAMES: Record<Role, string> = {
+  viewer: 'Viewer',
+  operator: 'Operator',
+  owner: 'Owner',
+};
+const ROLE_LABELS: Record<Role, string> = {
+  viewer: 'Viewer — reads operational data and can change their own password',
+  operator: 'Operator — also approves merges, retries and cancels tasks, chats',
+  owner: 'Owner — also changes settings, users and triggers',
+};
 
 /** The server refuses to remove the only owner, so that row gets no Remove button. */
 export function canRemove(user: User, users: User[]): boolean {
@@ -202,7 +212,7 @@ export function Users() {
                 onChange={(event) => setNewName(event.target.value)}
               />
             </Field>
-            <Field label="Password">
+            <Field label="Password" hint="At least 12 characters.">
               <input
                 type="password"
                 name="password"
@@ -212,11 +222,11 @@ export function Users() {
                 onChange={(event) => setNewPassword(event.target.value)}
               />
             </Field>
-            <Field label="Role">
+            <Field label="Role" hint={ROLE_LABELS[newRole]}>
               <select value={newRole} onChange={(event) => setNewRole(event.target.value as Role)}>
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
-                    {role}
+                    {ROLE_NAMES[role]}
                   </option>
                 ))}
               </select>

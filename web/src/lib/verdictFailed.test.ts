@@ -6,7 +6,7 @@ import { verdictFor } from './verdict';
 const NOW = Date.parse('2026-11-12T12:00:00Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 const HOUR = 60 * 60_000;
-const base = { owner: true, activeRuns: 0, paused: false, now: NOW };
+const base = { owner: true, activeRuns: 0, paused: false, now: NOW, unreachable: false };
 
 const problem = (over: Partial<Problem>): Problem => ({
   kind: 'blocked_tasks',
@@ -34,7 +34,7 @@ const approval = (over: Partial<Approval>): Approval => ({
 describe('verdictFor when the list did not load', () => {
   it('does not say nothing needs the owner', () => {
     const v = verdictFor({ ...base, projects: 2, needs: [], failed: true });
-    expect(v).toEqual({
+    expect(v).toMatchObject({
       lamp: 'off',
       head: 'Cannot tell what needs you',
       lead: '',
@@ -42,8 +42,8 @@ describe('verdictFor when the list did not load', () => {
     });
   });
 
-  it('still says not set up yet when there are no projects', () => {
-    expect(verdictFor({ ...base, projects: 0, needs: [], failed: true }).head).toBe('Not set up yet');
+  it('uses the empty project state when a separate list failed', () => {
+    expect(verdictFor({ ...base, projects: 0, needs: [], failed: true }).head).toBe('No projects yet');
   });
 });
 

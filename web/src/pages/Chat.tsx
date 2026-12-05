@@ -4,13 +4,14 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, putConversationSettings } from '../api';
 import { useCan } from '../auth';
 import { cx, errorMessage } from '../lib/format';
-import { agentLamp, composerState, taskLamp, type ChatLampState } from '../lib/chatState';
+import { clockTime } from '../lib/stopNote';
+import { agentLamp, composerState, conversationRowState, goalLamp, taskLamp, type ChatLampState } from '../lib/chatState';
 import { formatRelative, parseTime } from '../lib/time';
 import { useNow } from '../lib/clock';
 import { orchestratorEntries, taskEntries } from '../lib/transcript';
 import { readTranscriptView, writeTranscriptView, type TranscriptView } from '../lib/transcriptView';
 import { useRunLogsMap } from '../runLogs';
-import type { AgentConversation, ChatMessage, ConversationSettings, LogLine, Run, Task } from '../types';
+import type { AgentConversation, ChatMessage, Conversation, ConversationSettings, Goal, HarnessHold, LogLine, Run, Task } from '../types';
 import {
   useAgentConversations,
   useCancelMessage,
@@ -21,13 +22,16 @@ import {
   useCreateConversation,
   useEditMessage,
   useFlushQueued,
+  useRetryTurn,
   useReopenTaskConversation,
   useRun,
   useRunsMap,
   useSendMessage,
   useSendTaskMessage,
+  useStats,
   useStopRun,
   useTaskConversation,
+  useGoals,
   useTasks,
 } from '../queries';
 import { ActivityLine, attentionFor, type Attention } from '../components/ActivityLine';
@@ -46,6 +50,7 @@ import { useAttachmentUploads, useLocalAttachments } from '../components/Compose
 import { DEFAULT_MAX_PER_MESSAGE } from '../lib/attachments';
 import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
+import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
@@ -96,7 +101,7 @@ export function Chat() {
       created.current = null;
       navigate(`/chat/${conversationId}`, { state: { message: start.text, files: start.files } });
     } catch (err) {
-      setStartError(errorMessage(err));
+      setStartError(isUnreachable(err) ? CANNOT_REACH : errorMessage(err));
       throw err;
     }
   };
@@ -123,14 +128,14 @@ export function Chat() {
   else if (id) thread = <OrchestratorThread key={id} conversationId={id} view={view} onView={setView} />;
 
   return (
-    <div className="chat-page">
+    <div className={cx('chat-page', open && 'thread-open')}>
       <PageHeader title="Chat" />
       {startError ? (
         <p className="error-line" role="alert">
           {startError}
         </p>
       ) : null}
-      <ErrorLine error={conversations.error} />
+      <ErrorLine error={conversations.error} unreachable={CANNOT_REACH} />
       <div className={cx('chat-layout', !showList && 'no-list')}>
         {showList ? (
           <Sidebar
@@ -167,31 +172,21 @@ function Sidebar({
   canOperate: boolean;
   activeId?: string;
   activeTaskId?: string;
-  orchestrator: { id: string; title: string; busy: boolean; updated_at: string }[];
+  orchestrator: Conversation[];
   agents: AgentConversation[];
   loading: boolean;
 }) {
   // On a phone an open thread replaces the list with a back link and the open conversation's
-  // title (CSS shows this bar only there); the list itself stays for wider screens.
+  // title (CSS shows this bar only there); the list itself stays for wider screens. Once the
+  // thread has loaded, its own header carries that bar instead (with Close in a task thread), so
+  // this one only shows while the thread loads or failed to.
   const activeConversation = orchestrator.find((c) => c.id === activeId);
   const activeTitle = activeTaskId
     ? agents.find((a) => a.task_id === activeTaskId)?.title
     : activeConversation && (activeConversation.title || 'Untitled');
   return (
     <aside className={cx('conv-list', compact && 'compact')} aria-label="Conversations">
-      {compact ? (
-        <div className="conv-crumb">
-          <Link to="/chat" className="btn conv-back">
-            <span className="conv-back-chev" aria-hidden="true" />
-            Conversations
-          </Link>
-          {activeTitle ? (
-            <span className="conv-crumb-title" title={activeTitle}>
-              {activeTitle}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+      {compact ? <ThreadCrumb title={activeTitle} /> : null}
       {canOperate ? (
         <Link to="/chat" className="btn btn-primary conv-new">
           + New conversation
@@ -200,17 +195,28 @@ function Sidebar({
       <h2 className="conv-heading">Orchestrator</h2>
       {loading ? <ChatSkeleton variant="list" label="Loading conversations" /> : null}
       <ul className="conv-group">
-        {orchestrator.map((conversation) => (
+        {orchestrator.map((conversation) => {
+          const row = conversationRowState(conversation);
+          return (
           <li key={conversation.id}>
             <Link to={`/chat/${conversation.id}`} className={cx('conv-item', conversation.id === activeId && 'active')}>
               <span className="conv-title" title={conversation.title || 'Untitled'}>{conversation.title || 'Untitled'}</span>
               <span className="conv-meta muted small">
-                {conversation.busy ? 'working · ' : ''}
-                <ConvTime value={conversation.updated_at} />
+                {row.lamp ? <Lamp state={row.lamp} /> : null}
+                <span className="conv-meta-text">
+                  {[
+                    row.origin ? <span key="o" className="conv-origin">{row.origin}</span> : null,
+                    row.lamp ? <span key="s" className="conv-state">{row.lamp.label}</span> : null,
+                    row.showTime ? <ConvTime key="t" value={conversation.updated_at} /> : null,
+                  ]
+                    .filter(Boolean)
+                    .flatMap((el, i) => (i ? [' · ', el] : [el]))}
+                </span>
               </span>
             </Link>
           </li>
-        ))}
+          );
+        })}
       </ul>
       {agents.length > 0 ? (
         <>
@@ -315,43 +321,87 @@ function StartChat({ starting, onStart }: { starting: boolean; onStart: (start: 
 
 // ---- pieces shared by both kinds of thread ----
 
+const CANNOT_REACH = 'Cannot reach onett.';
+const CANNOT_STOP = 'Cannot reach onett, so the turn was not stopped.';
+
+/** The text under the composer for a failed send: the draft stays, and an unreachable daemon says so. */
+export function sendFailure(err: unknown): string {
+  return isUnreachable(err)
+    ? 'Cannot reach onett. Your message is still in the box; send it again when onett is back.'
+    : errorMessage(err);
+}
+
 function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  const down = isUnreachable(error);
   return (
     <ChatState
       icon="error"
-      title="Couldn't load this conversation"
+      title={down ? 'Cannot reach onett' : "Couldn't load this conversation"}
       action={
         <Button variant="secondary" onClick={onRetry}>
           Retry
         </Button>
       }
     >
-      {errorMessage(error)}
+      {down ? 'This conversation loads when onett answers again.' : errorMessage(error)}
     </ChatState>
   );
 }
 
+/** The phone's back bar: a link to the full list and the open conversation's title, ellipsed. */
+function ThreadCrumb({ title, extra }: { title?: string; extra?: ReactNode }) {
+  return (
+    <div className="conv-crumb">
+      <Link to="/chat" className="btn conv-back">
+        <span className="conv-back-chev" aria-hidden="true" />
+        Conversations
+      </Link>
+      {title ? (
+        <span className="conv-crumb-title" title={title}>
+          {title}
+        </span>
+      ) : null}
+      {extra}
+    </div>
+  );
+}
+
+/**
+ * Who the thread is with, and the view switch. A desktop shows one row: the name over the sub
+ * line, with `extra` (Close) and the switch at the right. Under 760px it folds into two 44px
+ * rows: the back bar with the title and `extra`, then one line beside the switch: the name, the
+ * short `phoneSub` and `phoneLink` (the title and branch are not repeated there). When the line is
+ * too long `phoneSub` gives way first, and `phoneLink` is never cut.
+ */
 function ThreadHead({
   who,
+  title,
   sub,
+  phoneSub,
+  phoneLink,
   extra,
   view,
   onView,
 }: {
   who: string;
+  title: string;
   sub: ReactNode;
+  phoneSub?: string;
+  phoneLink?: ReactNode;
   extra?: ReactNode;
   view: TranscriptView;
   onView: (v: TranscriptView) => void;
 }) {
   return (
     <header className="thread-head">
+      <ThreadCrumb title={title} extra={extra} />
       <div className="thread-who">
         <h2 className="thread-title">{who}</h2>
         <div className="thread-sub muted small">{sub}</div>
+        {phoneSub ? <span className="thread-sub-phone">· {phoneSub}</span> : null}
+        {phoneLink ? <span className="thread-sub-phone thread-sub-link">· {phoneLink}</span> : null}
       </div>
       <div className="thread-tools">
-        {extra}
         <ViewToggle view={view} onChange={onView} />
       </div>
     </header>
@@ -365,15 +415,17 @@ function TurnActivity({
   label,
   lines,
   attention,
+  task,
 }: {
   runId?: string;
   working: boolean;
   label: string;
   lines?: LogLine[];
   attention?: Attention;
+  task?: Task;
 }) {
   const run = useRun(runId ?? '');
-  return <ActivityLine run={run.data} working={working} label={label} lines={lines} attention={attention} />;
+  return <ActivityLine run={run.data} working={working} label={label} lines={lines} attention={attention} task={task} />;
 }
 
 /** Edit and Cancel for one queued message, shown in its note. */
@@ -451,6 +503,53 @@ function TaskChip({ task }: { task: Task }) {
   );
 }
 
+/** Chip under an orchestrator turn that created a goal: its lamp and word, the goal, and the goal's own thread. */
+function GoalChip({ goal }: { goal: Goal }) {
+  const lamp = goalLamp(goal.status);
+  return (
+    <div className="tr-chip">
+      <Lamp state={lamp} />
+      <span>Goal: {goal.title}</span>
+      <span className="tr-chip-status">· {lamp.label}</span>
+      <Link to={`/goals/${goal.id}`}>open goal</Link>
+      <Link to={`/chat/${goal.conversation_id}`}>conversation</Link>
+    </div>
+  );
+}
+
+/** The hold on this harness that has not lifted yet, if any. */
+function activeHold(holds: HarnessHold[] | undefined, harness: string | undefined, now: number): Date | null {
+  if (!harness) return null;
+  const until = parseTime(holds?.find((h) => h.harness === harness)?.until);
+  return until && until.getTime() > now ? until : null;
+}
+
+/**
+ * Try again for a turn that stopped. While the harness is held it is disabled and says when it
+ * can run; it enables itself when the clock passes `until`. A failed request shows the server's reason.
+ */
+function TryAgain({ onClick, pending, until, error }: { onClick: () => void; pending: boolean; until: Date | null; error: unknown }) {
+  const [, tick] = useState(0);
+  const waiting = until !== null && until.getTime() > Date.now();
+  useEffect(() => {
+    if (!until || !waiting) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(until.getTime() - Date.now() + 250, 2 ** 30));
+    return () => clearTimeout(t);
+  }, [until, waiting]);
+  return (
+    <>
+      <Button variant="secondary" disabled={pending || waiting} onClick={onClick}>
+        {pending ? 'Starting…' : waiting && until ? `Try again at ${clockTime(until)}` : 'Try again'}
+      </Button>
+      {error ? (
+        <span className="error-line" role="alert">
+          {errorMessage(error)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function SendNow({ onClick, pending }: { onClick: () => void; pending: boolean }) {
   return (
     <div className="send-now">
@@ -478,8 +577,12 @@ function OrchestratorThread({
   const conversation = useConversation(conversationId);
   const send = useSendMessage(conversationId);
   const flush = useFlushQueued();
+  const retry = useRetryTurn();
   const stop = useStopRun();
+  const stats = useStats();
+  const now = useNow();
   const tasks = useTasks({ limit: 200 });
+  const goals = useGoals({});
   const navigate = useNavigate();
   const location = useLocation();
   const [draft, setDraft, clearDraft] = useDraft(conversationId);
@@ -500,10 +603,19 @@ function OrchestratorThread({
   const logs = useRunLogsMap(runIds, liveRunId);
   const lastRun = useRun(lastRunId ?? '');
   const runs = useRunsMap(runIds);
-  const entries = orchestratorEntries(messages, logs, runs);
+  const entries = orchestratorEntries(messages, logs, runs, conv ?? {});
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const working = !!conv?.busy;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
+  // Try again only belongs on the newest note, and only when the last turn is the one it explains.
+  const lastSettled = [...messages].reverse().find((m) => !m.queued && m.kind !== 'internal');
+  const lastNote = [...entries].reverse().find((e) => e.kind === 'turn_error');
+  const retryableId =
+    !working && lastNote && lastSettled && (lastNote.id === `m:${lastSettled.id}` || (!!lastNote.runId && lastNote.runId === lastSettled.run_id))
+      ? lastNote.id
+      : undefined;
+  // The orchestrator cannot answer while its harness is held, whether or not a note says so.
+  const hold = activeHold(stats.data?.holds, lastRun.data?.harness, now);
 
   const stick = useStickToBottom(entries.length, conversationId);
   // Stop is "Stopping…" from the click until this run ends (liveRunId changes).
@@ -527,7 +639,7 @@ function OrchestratorThread({
       clearDraft();
       attach.clear();
     } catch (err) {
-      setSendError(errorMessage(err));
+      setSendError(sendFailure(err));
     }
   };
 
@@ -581,15 +693,45 @@ function OrchestratorThread({
 
   const state = composerState({ canSend: true, viewer: !canOperate, working, queued });
   const run = lastRun.data;
-  const sub = [run?.harness, run?.model, conv.title || 'Untitled'].filter(Boolean).join(' · ');
+  const title = conv.title || 'Untitled';
+  const runInfo = [run?.harness, run?.model].filter(Boolean).join(' · ');
+  // A goal's own thread links to the goal, like a task thread does to its task.
+  const sub = conv.goal_id ? (
+    <>
+      {runInfo}
+      {runInfo ? ' · ' : ''}goal <Link to={`/goals/${conv.goal_id}`}>{title}</Link>
+    </>
+  ) : (
+    [run?.harness, run?.model, title].filter(Boolean).join(' · ')
+  );
+  const phoneLink = conv.goal_id ? (
+    <Link to={`/goals/${conv.goal_id}`}>
+      goal<span aria-hidden="true"> ›</span>
+    </Link>
+  ) : undefined;
   const createdBy = (runId: string): ReactNode => {
-    const made = (tasks.data ?? []).filter((t) => t.created_by_run === runId);
-    return made.length > 0 ? made.map((t) => <TaskChip key={t.id} task={t} />) : null;
+    const madeTasks = (tasks.data ?? []).filter((t) => t.created_by_run === runId);
+    const madeGoals = (goals.data ?? []).filter((g) => g.created_by_run === runId);
+    if (madeTasks.length === 0 && madeGoals.length === 0) return null;
+    return (
+      <>
+        {madeTasks.map((t) => <TaskChip key={t.id} task={t} />)}
+        {madeGoals.map((g) => <GoalChip key={g.id} goal={g} />)}
+      </>
+    );
   };
 
   return (
     <>
-      <ThreadHead who="Orchestrator" sub={sub} view={view} onView={onView} />
+      <ThreadHead
+        who="Orchestrator"
+        title={title}
+        sub={sub}
+        phoneSub={runInfo}
+        phoneLink={phoneLink}
+        view={view}
+        onView={onView}
+      />
       <div className="messages-scroll">
       <div className="messages" ref={stick.contentRef}>
         {entries.length === 0 && canOperate ? (
@@ -616,6 +758,19 @@ function OrchestratorThread({
           agentLabel="Orchestrator"
           afterRun={createdBy}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
+          turnErrorActions={
+            canOperate
+              ? (note) =>
+                  note.id === retryableId ? (
+                    <TryAgain
+                      pending={retry.isPending}
+                      error={retry.error}
+                      until={hold ?? parseTime(note.holdUntil)}
+                      onClick={() => retry.mutate(conversationId)}
+                    />
+                  ) : null
+              : undefined
+          }
           liveRunId={liveRunId}
           runTokens={tokensByRun(Object.values(runs))}
         />
@@ -630,6 +785,11 @@ function OrchestratorThread({
         ) : null}
       </div>
       </div>
+      {hold ? (
+        <p className="chat-hint chat-held">
+          {lastRun.data?.harness} is rate limited until {clockTime(hold)}, so the orchestrator can&apos;t reply before then.
+        </p>
+      ) : null}
       <ComposerArea
         stick={stick}
         state={state}
@@ -662,7 +822,7 @@ function OrchestratorThread({
           A trigger&apos;s turns always run with the orchestrator&apos;s default model and permissions, so they cannot be changed here.
         </p>
       ) : null}
-      <ErrorLine error={stop.error} />
+      <ErrorLine error={stop.error} unreachable={CANNOT_STOP} />
       <ErrorLine error={flush.error} />
       {sendError ? (
         <p className="error-line" role="alert">
@@ -702,7 +862,7 @@ function TaskThread({
     (conv?.runs ?? []).map((r) => r.id),
     liveRunId,
   );
-  const entries = conv ? taskEntries(conv, logs) : [];
+  const entries = conv ? taskEntries(conv, logs, (agentLabel(conv.task.role) || 'agent').toLowerCase()) : [];
   const messages = conv?.messages ?? [];
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;
   const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
@@ -751,6 +911,11 @@ function TaskThread({
       {taskLamp(task.status).label}
     </>
   );
+  const phoneLink = (
+    <Link to={`/tasks/${task.id}`}>
+      task<span aria-hidden="true"> ›</span>
+    </Link>
+  );
   const state = composerState({
     canSend: conv.can_send,
     reason: conv.reason,
@@ -768,20 +933,29 @@ function TaskThread({
       clearDraft();
     } catch (err) {
       // A 409 carries the reason the agent cannot be messaged.
-      setSendError(errorMessage(err));
+      setSendError(sendFailure(err));
     }
   };
 
   const closeButton =
     canOperate && !closed ? (
-      <Button variant="secondary" onClick={() => setClosing(true)}>
+      <Button variant="secondary" className="thread-close" onClick={() => setClosing(true)}>
         Close
       </Button>
     ) : null;
 
   return (
     <>
-      <ThreadHead who={capitalise(role)} sub={sub} extra={closeButton} view={view} onView={onView} />
+      <ThreadHead
+        who={capitalise(role)}
+        title={task.title}
+        sub={sub}
+        phoneSub={taskLamp(task.status).label}
+        phoneLink={phoneLink}
+        extra={closeButton}
+        view={view}
+        onView={onView}
+      />
       <div className="messages-scroll">
       <div className="messages" ref={stick.contentRef}>
         <Transcript
@@ -789,6 +963,9 @@ function TaskThread({
           view={view}
           agentLabel={capitalise(role)}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
+          turnErrorActions={(note) =>
+            note.taskId ? <Link to={`/tasks/${note.taskId}`}>Open task</Link> : null
+          }
           liveRunId={liveRunId}
           runTokens={tokensByRun(conv?.runs ?? [])}
         />
@@ -798,6 +975,7 @@ function TaskThread({
           label={capitalise(role)}
           lines={liveRunId ? logs[liveRunId] : undefined}
           attention={attentionFor(task.status)}
+          task={task}
         />
         {canOperate && queued > 0 && !liveRunId && !closed ? (
           <SendNow pending={flush.isPending} onClick={() => flush.mutate({ taskId })} />
@@ -853,7 +1031,7 @@ function TaskThread({
         </>
       )}
       <ErrorLine error={reopen.error} />
-      <ErrorLine error={stop.error} />
+      <ErrorLine error={stop.error} unreachable={CANNOT_STOP} />
       <ErrorLine error={flush.error} />
       {sendError ? (
         <p className="error-line" role="alert">

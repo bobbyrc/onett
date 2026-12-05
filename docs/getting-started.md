@@ -511,6 +511,57 @@ the Projects page in the web UI. That takes effect at once and survives restarts
 nothing new starts. The `deploy_watch` and `prod_watch` loops keep running while paused, so a release
 in flight is still checked and rolled back.
 
+## Running roles on Codex
+
+Install the Codex CLI on the machine that runs onett, put `codex` on that user's PATH, and run
+`codex login` as that user. In `onett.yaml`, add a named harness under `harnesses:` and set
+`agents.<role>.harness` to its name. The same setting works for any worker role and for
+`chief-of-staff`, the role you chat with.
+
+```yaml
+harnesses:
+  codex-chat:
+    type: codex
+    codex:
+      app_server: true
+agents:
+  chief-of-staff:
+    harness: codex-chat
+    prompt: builtin:chief-of-staff
+    model: gpt-6.2-sol
+    effort: medium
+  senior-engineer:
+    harness: codex-chat
+    prompt: builtin:senior-engineer
+    model: gpt-6.2-sol
+    effort: high
+```
+
+Merge these entries into the existing sections. A top-level role entry replaces the built-in
+entry, so keep the prompt and any settings you still need. Use a Codex model ID and an effort
+that model supports. Onett offers `minimal`, `low`, `medium`, `high` and `xhigh`. Omit either
+setting to use the harness default. After defining the harness, you can make the same role
+change as an owner on the web UI's **Agents** page. Click **Edit** on the role and pick the
+harness, model and effort there.
+
+Run `./onett doctor` after editing. It runs `codex --version` and prints an `ok` line with the
+version when it can run the CLI. A missing CLI is a failure for a harness used by a role and a
+warning otherwise. With `app_server: true`, a second line shows whether onett has verified that
+version for app-server. Doctor checks the version and leaves sign-in to `codex login`.
+
+With a verified version, app-server lets a chat reuse one Codex process across turns, accept
+steering messages during a turn, and report live context usage and structured tool denials.
+The process can stay alive across an onett restart so the daemon can reattach. Onett uses one
+`codex exec` process per turn when the flag is off (the default) or the installed version is
+unverified. Doctor warns about an unverified version and the run log records the fallback.
+Onett also falls back if it cannot read the version or apply the configured `isolate` settings
+to app-server.
+
+Onett enables network access in Codex's chat sandbox so the onett CLI can reach the daemon
+over loopback. That setting enables network access generally. PDF attachments are passed as
+file paths in the prompt for the agent to open. Codex reports tokens, and onett can estimate the
+run's cost from `harnesses.<name>.price`, in USD per million tokens.
+
 ## 14. Run toolchains under Codex's sandbox
 
 Codex is the agent behind the `senior-engineer` and `platform-engineer` roles. Its default `workspace-write`
@@ -571,6 +622,52 @@ Option 2 is an owner decision with a security trade-off: the agent can then reac
 touch anything your user can, so a prompt-injected or mistaken run can send data out, fetch code
 or damage files outside its worktree. Agents must never enable it themselves; if a task cannot be
 verified without it, report it as blocked.
+
+## Optional: use Google Antigravity (`agy`) as a harness
+
+Onett also runs Google Antigravity's CLI, `agy`. It is not built in: you list it under `harnesses:`
+and point a role at it.
+
+1. **Install `agy` and sign in once.** Run `agy` in a terminal as the user that runs onett and
+   complete the login. The login lives in the OS keyring, so there is no API key to put in the
+   config or a repository, and onett never overrides `HOME` for it. If agy is not signed in, a run
+   blocks with a denial asking for a login; run `agy` once and retry the task.
+2. **List the harness and give a role to it:**
+
+   ```yaml
+   harnesses:
+     agy:
+       type: agy
+       agy:
+         full_access: false   # default; true runs agy with --dangerously-skip-permissions
+   agents:
+     senior-engineer:
+       harness: agy
+       prompt: builtin:senior-engineer
+       model: gemini-4-neon-high   # the ids `agy models` prints; empty = agy's default
+       effort: high                # low, medium, high, xhigh or max; empty = default
+   ```
+
+   An entry under `agents:` that names a built-in role replaces it whole (see step 4), so give it a
+   harness and a prompt. The model ids already carry an effort level in most cases.
+3. **Run `./onett doctor`.** It runs `agy --version` and prints `ok` with the version when the CLI is
+   found. When it is not on `PATH` the line is a `FAIL` if a role uses the harness and a warning if
+   none does. Doctor does not check the login: that shows up only when a run starts. With
+   `full_access: true` it also warns that the harness runs with no sandbox and no prompts.
+
+**Permissions.** By default agy runs with `--sandbox`: the worktree and temp directories are
+writable, and there is no network. `full_access: true` swaps that for `--dangerously-skip-permissions`,
+with the same trade-off as Codex's option in step 14: only the owner should turn it on.
+
+**Known limits:**
+
+- agy reports tokens but no dollar cost, so its billing defaults to `subscription` and its runs
+  do not count against `limits.daily_budget_usd`. Give the harness a `price` (as for Codex) and
+  `billing: metered` to count an estimate.
+- agy gives no rate-limit signal.
+- agy always loads the worktree's `AGENTS.md` and `GEMINI.md` and your own `~/.gemini` config
+  (MCP servers, hooks, skills), and onett cannot turn that off. A change under review could steer
+  it, so do not put agy on the `code-reviewer` role.
 
 ## 15. Back up and restore
 

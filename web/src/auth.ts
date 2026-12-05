@@ -4,18 +4,19 @@
 import { useSyncExternalStore } from 'react';
 import * as api from './api';
 import { can, type Action } from './lib/roles';
-import type { User } from './types';
+import type { AuthStateResponse, User } from './types';
 
 /** Dispatched on window by api.ts when a normal call comes back 401: the session has ended. */
 export const UNAUTHORIZED_EVENT = 'onett:unauthorized';
 
 export type AuthState =
-  | { status: 'loading' }
+  | { status: 'loading'; delayed: boolean }
   | { status: 'setup' }
   | { status: 'signed-out'; expired: boolean }
   | { status: 'signed-in'; user: User };
 
 export type AuthEvent =
+  | { type: 'loading' }
   | { type: 'loaded'; setupRequired: boolean; user: User | null }
   | { type: 'signed-in'; user: User }
   | { type: 'signed-out' }
@@ -28,6 +29,8 @@ export type AuthEvent =
  */
 export function nextState(state: AuthState, event: AuthEvent): AuthState {
   switch (event.type) {
+    case 'loading':
+      return { status: 'loading', delayed: false };
     case 'loaded':
       if (event.setupRequired) return { status: 'setup' };
       if (event.user) return { status: 'signed-in', user: event.user };
@@ -44,10 +47,14 @@ export function nextState(state: AuthState, event: AuthEvent): AuthState {
 }
 
 const RETRY_MS = 2_000;
+const SLOW_MS = 5_000;
 
 const listeners = new Set<() => void>();
-let state: AuthState = { status: 'loading' };
+let state: AuthState = { status: 'loading', delayed: false };
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let slowTimer: ReturnType<typeof setTimeout> | null = null;
+let readID = 0;
+let readController: AbortController | null = null;
 
 function dispatch(event: AuthEvent): void {
   const next = nextState(state, event);
@@ -68,18 +75,63 @@ export function getAuthState(): AuthState {
 }
 
 /** Asks the server who is signed in. Called once at startup, and again after a self role change. */
-export async function loadAuthState(): Promise<void> {
+export async function loadAuthState(automatic = false): Promise<void> {
+  const id = ++readID;
+  readController?.abort();
+  const controller = new AbortController();
+  readController = controller;
   if (retryTimer !== null) {
     clearTimeout(retryTimer);
     retryTimer = null;
   }
+  if (slowTimer !== null) clearTimeout(slowTimer);
+  if (state.status === 'loading' && !automatic) dispatch({ type: 'loading' });
+  slowTimer = setTimeout(() => {
+    if (id === readID && state.status === 'loading' && !state.delayed) {
+      state = { status: 'loading', delayed: true };
+      for (const listener of listeners) listener();
+    }
+  }, SLOW_MS);
   try {
-    const res = await api.getAuthState();
+    const res = await api.getAuthState(controller.signal);
+    if (id !== readID) return;
+    if (slowTimer !== null) clearTimeout(slowTimer);
     dispatch({ type: 'loaded', setupRequired: res.setup_required, user: res.user });
   } catch {
+    if (id !== readID) return;
+    if (slowTimer !== null) clearTimeout(slowTimer);
+    if (state.status === 'loading' && !state.delayed) {
+      state = { status: 'loading', delayed: true };
+      for (const listener of listeners) listener();
+    }
     // The server is unreachable: stay on "loading" and ask again shortly.
-    retryTimer = setTimeout(() => void loadAuthState(), RETRY_MS);
+    retryTimer = setTimeout(() => void loadAuthState(true), RETRY_MS);
   }
+}
+
+/** Reads the current session after a submission whose response may have been lost. */
+export async function checkAuthState(): Promise<AuthState> {
+  const id = ++readID;
+  readController?.abort();
+  const controller = new AbortController();
+  readController = controller;
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  if (slowTimer !== null) clearTimeout(slowTimer);
+  retryTimer = null;
+  slowTimer = null;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let res: AuthStateResponse;
+  try {
+    res = await Promise.race([
+      api.getAuthState(controller.signal),
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => { controller.abort(); reject(new Error('Auth check timed out')); }, SLOW_MS); }),
+    ]);
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
+  }
+  if (id !== readID) return state;
+  dispatch({ type: 'loaded', setupRequired: res.setup_required, user: res.user });
+  return state;
 }
 
 /** Signs in. Rejects with an ApiError (401 wrong credentials, 429 too many attempts). */

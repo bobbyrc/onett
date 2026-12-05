@@ -2,7 +2,7 @@
 // fields on the right. Edits go into a change list; the draft shown is the file with those
 // changes applied. Save sends the list in one request; nothing is written before that.
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSaveConfigDocument } from '../../queries';
 import type { ConfigChange, ConfigDocument, ConfigProblem } from '../../types';
 import { addChange, applyChanges, clearChange, problemsByPath } from '../../lib/configDoc';
@@ -26,13 +26,17 @@ export function ConfigEditor({
   doc,
   refetch,
   onDirtyChange,
+  onOpenSetup,
 }: {
   doc: ConfigDocument;
   /** Refetches the document, so the editor starts again from the file on disk after a save. */
   refetch: () => Promise<{ error: unknown }>;
   onDirtyChange: (dirty: boolean) => void;
+  onOpenSetup: () => void;
 }) {
   const save = useSaveConfigDocument();
+  const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
   const [changes, setChanges] = useState<ConfigChange[]>([]);
   const [problems, setProblems] = useState<ConfigProblem[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -40,8 +44,8 @@ export function ConfigEditor({
   const [saved, setSaved] = useState(false);
   const [reloadFailed, setReloadFailed] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [sectionKey, setSectionKey] = useParamState('section');
-  const [entryKey, setEntryKey] = useParamState('entry');
+  const [sectionKey] = useParamState('section');
+  const [entryKey] = useParamState('entry');
 
   const dirty = changes.length > 0;
   useEffect(() => {
@@ -125,10 +129,30 @@ export function ConfigEditor({
   };
 
   const count = changes.length;
+  const selectGroup = (id: string) => {
+    const group = CONFIG_GROUPS.find((candidate) => candidate.id === id);
+    if (!group) return;
+    if (group.link) {
+      navigate(group.link);
+      return;
+    }
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set('section', group.id);
+      next.delete('entry');
+      return next;
+    }, { replace: true });
+  };
 
   return (
     <div className="config-editor">
       <div className="config-layout">
+        <label className="config-nav-select-label">
+          <span>Settings group</span>
+          <select className="config-input config-nav-select" aria-label="Settings group" value={active.id} onChange={(event) => selectGroup(event.target.value)}>
+            {CONFIG_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
+          </select>
+        </label>
         <nav className="config-nav" aria-label="Config sections">
           {CONFIG_GROUPS.map((group) => {
             if (group.link) {
@@ -149,8 +173,7 @@ export function ConfigEditor({
                 className={cx('config-nav-item', on && 'active')}
                 aria-current={on ? 'true' : undefined}
                 onClick={() => {
-                  setSectionKey(group.id);
-                  if (entryKey) setEntryKey('');
+                  selectGroup(group.id);
                 }}
               >
                 <span>{group.label}</span>
@@ -163,6 +186,12 @@ export function ConfigEditor({
         </nav>
 
         <div className="config-body">
+          {active.id === 'channels' ? (
+            <div className="config-channel-setup">
+              <p>Setting up Telegram, Discord or ntfy? The Setup tab does it step by step, token included.</p>
+              <button type="button" className="link-button" onClick={onOpenSetup}>Open Setup</button>
+            </div>
+          ) : null}
           <ConfigNotes
             state={{ saved, restart, problems, conflict, reloadFailed, error }}
             onDismissRestart={() => setRestart([])}

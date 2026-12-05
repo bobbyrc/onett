@@ -55,6 +55,8 @@ type rtOpts struct {
 	editConfig func(*config.Config)
 	// now, when set, is the engine's clock (Deps.Now), so a test can move time itself.
 	now func() time.Time
+	// noSCM makes SCMFor fail as it does for a project with no GitHub repository.
+	noSCM bool
 }
 
 // rtEnv is a real engine wired to an in-memory store, a shared fake SCM and local bare repos.
@@ -144,7 +146,12 @@ agents:
 		Bus:        events.NewBus(st, logger),
 		Workspaces: workspace.New(filepath.Join(dataDir, "worktrees")),
 		Logger:     logger,
-		SCMFor:     func(*config.Project) (scm.SCM, error) { return env.scm, nil },
+		SCMFor: func(*config.Project) (scm.SCM, error) {
+			if o.noSCM {
+				return nil, fmt.Errorf("project demo has no GitHub repository: %w", scm.ErrNoRepository)
+			}
+			return env.scm, nil
+		},
 		HarnessFor: func(name string, h config.Harness) (harness.Harness, error) {
 			if sc, ok := o.scriptFor[name]; ok {
 				return hfake.New(sc), nil

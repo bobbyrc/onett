@@ -109,7 +109,9 @@ func (e *Engine) supervise(ctx context.Context, run domain.Run, sess harness.Ses
 				continue
 			}
 			now := e.d.Now()
-			lastOutput.Store(now.UnixNano())
+			if !ev.Synthetic { // a harness note about silence is not output, or it would defeat the stall watchdog
+				lastOutput.Store(now.UnixNano())
+			}
 			if ev.Offset > streamed {
 				streamed = ev.Offset
 			}

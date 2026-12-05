@@ -99,6 +99,7 @@ export interface Goal {
   stalled_turns?: number;
   last_turn_at?: string;
   summary?: string;
+  created_by_run?: string;
   created_at: string;
   updated_at: string;
 }
@@ -272,6 +273,7 @@ export interface Deployment {
   id: string;
   project: string;
   task_id?: string;
+  incident_task_id?: string;
   ref: string;
   provider_id: string;
   url?: string;
@@ -329,10 +331,23 @@ export interface Conversation {
   closed_at?: string;
   closed_by?: string;
   closed_reason?: string;
+  /** Set on the conversation a goal runs in. */
+  goal_id?: string;
   /** "operations" for the conversation the heartbeat wakes, "trigger" for a trigger's
    * conversation (its settings are not applied); empty for an ordinary chat. */
   kind?: string;
   settings?: ConversationSettings;
+  /** Only on GET /conversations: the run of the newest message that has one. */
+  last_turn?: ConversationLastTurn;
+  /** Only on GET /conversations: owner messages waiting for the current run to finish. */
+  queued?: number;
+}
+
+export interface ConversationLastTurn {
+  run_id: string;
+  status: string;
+  /** The run's error starts "rate limited:". */
+  rate_limited: boolean;
 }
 
 /** Per-conversation overrides; an empty or missing field means the role's default. */
@@ -354,7 +369,14 @@ export interface ConversationSettingsView {
   settings: ConversationSettings;
   defaults: ConversationSettings;
   harness: string;
-  choices: { models: SettingsChoice[]; efforts: SettingsChoice[]; permission_modes: SettingsChoice[] };
+  choices: HarnessChoices;
+}
+
+/** What one harness type accepts for model, effort and permission mode, as its adapter lists them. */
+export interface HarnessChoices {
+  models: SettingsChoice[];
+  efforts: SettingsChoice[];
+  permission_modes: SettingsChoice[];
 }
 
 export interface ChatMessage {
@@ -367,8 +389,10 @@ export interface ChatMessage {
   queued?: boolean;
   /** Files sent with the message; one that retention deleted is left out. */
   attachments?: Attachment[];
-  /** "internal" marks onett's own prompt to the orchestrator; the UI hides it. */
+  /** "internal" marks onett's own prompt to the orchestrator; the UI hides it. "turn_error" marks a reply onett wrote because a turn did not finish. */
   kind?: string;
+  /** On a turn_error caused by a rate limit: when the harness's hold lifts (RFC 3339). */
+  hold_until?: string;
   /** "orchestrator" on a message the API token sent to a task agent; absent on the owner's own. */
   author?: string;
 }
@@ -483,8 +507,10 @@ export interface AgentView {
   disabled: boolean;
   harness: string;
   harness_type: string;
-  /** False when the harness CLI is not on onett's PATH. */
-  harness_cli_found: boolean;
+  /** Command lookup result; absent when unavailable (including worktree-relative commands). */
+  harness_cli_found?: boolean;
+  /** Redacted command diagnostic; never contains adapter or command values. */
+  harness_command_check?: 'found' | 'missing' | 'not_required' | 'unavailable';
   model: string;
   /** The role's default effort and permission mode; empty is the harness's own. */
   effort?: string;
@@ -642,7 +668,9 @@ export interface Harness {
   /** Options only a claude-code harness has. */
   claude?: { full_access: boolean };
   /** Options only a codex harness has. */
-  codex?: { full_access: boolean };
+  codex?: { full_access: boolean; app_server?: boolean };
+  /** Options only an agy (Google Antigravity) harness has. */
+  agy?: { full_access: boolean };
 }
 
 export interface Agent {
@@ -807,6 +835,8 @@ export interface ConfigDocument {
   schema: SchemaNode;
   /** The built-in agent for each task kind; a kind falls back to it when the file drops its route. */
   default_routing: Record<string, string>;
+  /** The choices of each harness type (claude-code, codex, agy) for the Agents editor; absent from older servers. */
+  harness_choices?: Record<string, HarnessChoices>;
 }
 
 /** GET /config/file: the raw text of the file. */

@@ -1,13 +1,47 @@
 // The agent editor sheet: a new agent, or the settings of an existing one. It saves the whole
 // entry in one config change and stays open with the server's reason when the save is refused.
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useConfig, useSaveConfigDocument } from '../queries';
 import { agentLabel } from '../lib/agentLabel';
 import { blankForm, formFromAgent, formFromEntry, hasEntry, saveChanges, type AgentEntry, type AgentForm } from '../lib/agentChanges';
-import type { AgentView } from '../types';
+import { optionLabel, pickerOptions, switchHarness } from '../lib/agentHarness';
+import type { AgentView, HarnessChoices, SettingsChoice } from '../types';
 import { Button } from './Button';
 import { AgentSaveFailure } from './AgentSaveFailure';
 import { Field } from './Field';
+
+const NO_CHOICES: HarnessChoices = { models: [], efforts: [], permission_modes: [] };
+
+/**
+ * A setting in the harness's words: a dropdown of the harness's choices, or a text field when the
+ * harness lists none (an exec harness, or an older server).
+ */
+function ChoiceInput({
+  list,
+  value,
+  onChange,
+  'aria-describedby': describedBy,
+}: {
+  list: SettingsChoice[];
+  value: string;
+  onChange: (value: string) => void;
+  /** Set by Field, which links its hint to the control. */
+  'aria-describedby'?: string;
+}) {
+  if (list.length === 0) {
+    return <input type="text" aria-describedby={describedBy} value={value} onChange={(event) => onChange(event.target.value)} />;
+  }
+  return (
+    <select aria-describedby={describedBy} value={value} onChange={(event) => onChange(event.target.value)}>
+      <option value="">Harness default</option>
+      {pickerOptions(list, value).map((c) => (
+        <option key={c.value} value={c.value} title={c.hint}>
+          {optionLabel(c)}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 /**
  * The editor. `mode` "new" asks for a name (refusing one already in use) and offers to start
@@ -19,6 +53,7 @@ export function AgentEditor({
   existing,
   fileAgents,
   version,
+  harnessChoices = {},
   onDone,
   onCancel,
   onSaveError,
@@ -32,6 +67,8 @@ export function AgentEditor({
   fileAgents: Record<string, AgentEntry>;
   /** The config document version the save is based on. */
   version: string;
+  /** What each harness type offers for model, effort and permission mode, keyed by type. */
+  harnessChoices?: Record<string, HarnessChoices>;
   onDone: () => void;
   onCancel: () => void;
   /** Called when a save is refused, so the owner of `version` can reload the document. */
@@ -44,6 +81,7 @@ export function AgentEditor({
   const [nameError, setNameError] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const modelListId = useId();
 
   // Opening the sheet brings it into view with the first field focused, so a click on a card
   // far down the page still leaves the owner at the form.
@@ -54,7 +92,11 @@ export function AgentEditor({
     sheet.querySelector<HTMLElement>('input, select, textarea')?.focus();
   }, []);
 
-  const harnessNames = Object.keys(config.data?.harnesses ?? {});
+  const harnesses = config.data?.harnesses ?? {};
+  const harnessNames = Object.keys(harnesses);
+  const typeOf = (name: string): string | undefined => (Object.hasOwn(harnesses, name) ? harnesses[name].type : undefined);
+  const harnessType = typeOf(form.harness);
+  const choices = (harnessType && Object.hasOwn(harnessChoices, harnessType) ? harnessChoices[harnessType] : undefined) ?? NO_CHOICES;
   // An agent may name a harness that is not in the list (a file edited by hand): keep it selectable.
   const harnessOptions = form.harness && !harnessNames.includes(form.harness) ? [form.harness, ...harnessNames] : harnessNames;
 
@@ -135,7 +177,7 @@ export function AgentEditor({
 
       <div className="agent-editor-row">
         <Field label="Harness" hint="Which configured harness runs this agent.">
-          <select required value={form.harness} onChange={(event) => update({ harness: event.target.value })}>
+          <select required value={form.harness} onChange={(event) => setForm((prev) => switchHarness(prev, event.target.value, typeOf))}>
             <option value="">Choose a harness</option>
             {harnessOptions.map((name) => (
               <option key={name} value={name}>
@@ -144,18 +186,33 @@ export function AgentEditor({
             ))}
           </select>
         </Field>
-        <Field label="Model" hint="Leave empty for the harness default.">
-          <input type="text" value={form.model} onChange={(event) => update({ model: event.target.value })} />
-        </Field>
-        <Field label="Effort" hint="Reasoning effort, in the harness's words. Empty for its default.">
-          <input type="text" value={form.effort} onChange={(event) => update({ effort: event.target.value })} />
-        </Field>
-        <Field label="Permission mode" hint="Permission mode or sandbox, in the harness's words. Empty for its default.">
+        <Field
+          label="Model"
+          hint={choices.models.length > 0 ? "Pick one of the harness's models or type another. Empty for its default." : 'Leave empty for the harness default.'}
+        >
           <input
             type="text"
-            value={form.permissionMode}
-            onChange={(event) => update({ permissionMode: event.target.value })}
+            autoComplete="off"
+            list={choices.models.length > 0 ? modelListId : undefined}
+            value={form.model}
+            onChange={(event) => update({ model: event.target.value })}
           />
+        </Field>
+        {choices.models.length > 0 ? (
+          <datalist id={modelListId}>
+            {choices.models.map((c) => (
+              <option key={c.value} value={c.value} label={c.label} />
+            ))}
+          </datalist>
+        ) : null}
+        <Field label="Effort" hint={choices.efforts.length > 0 ? 'Reasoning effort.' : "Reasoning effort, in the harness's words. Empty for its default."}>
+          <ChoiceInput list={choices.efforts} value={form.effort} onChange={(effort) => update({ effort })} />
+        </Field>
+        <Field
+          label="Permission mode"
+          hint={choices.permission_modes.length > 0 ? 'Permission mode or sandbox.' : "Permission mode or sandbox, in the harness's words. Empty for its default."}
+        >
+          <ChoiceInput list={choices.permission_modes} value={form.permissionMode} onChange={(permissionMode) => update({ permissionMode })} />
         </Field>
       </div>
 

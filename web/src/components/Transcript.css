@@ -482,3 +482,95 @@
   cursor: pointer;
   text-decoration: underline;
 }
+
+/* A turn that stopped: lamp, word and sentence on the left, the action on the right. On a phone
+   the action wraps under the sentence. */
+.tr-turn-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--chat-space-2) var(--chat-space-3);
+  font-size: var(--chat-text-sm);
+}
+
+.tr-turn-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.tr-turn-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--chat-space-2);
+  margin: 0;
+}
+
+.tr-turn-lamp {
+  /* A square, like every onett lamp; it is nudged onto the text's middle. */
+  width: 10px;
+  height: 10px;
+  flex: none;
+  align-self: center;
+}
+
+.tr-turn-lamp-limited {
+  background: var(--chat-warning);
+}
+
+.tr-turn-lamp-danger {
+  background: var(--chat-danger);
+}
+
+.tr-turn-word {
+  font-weight: 600;
+  color: var(--chat-fg);
+}
+
+.tr-turn-sentence {
+  color: var(--chat-fg-faint);
+  min-width: 0;
+}
+
+.tr-turn-details summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--chat-fg-faint);
+  text-decoration: underline;
+}
+
+.tr-turn-details summary:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+}
+
+.tr-turn-details pre {
+  margin-top: var(--chat-space-1);
+  padding: var(--chat-space-2);
+  border: 1px solid var(--chat-border);
+  color: var(--chat-fg-faint);
+}
+
+.tr-turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-space-2);
+  color: var(--chat-fg-faint);
+}
+
+.tr-turn-actions a {
+  color: var(--chat-accent);
+  text-decoration: underline;
+}
+
+@media (max-width: 759px), (pointer: coarse) {
+  .tr-turn-actions .btn,
+  .tr-turn-actions a,
+  .tr-turn-details summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

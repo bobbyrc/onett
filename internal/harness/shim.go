@@ -81,6 +81,9 @@ func ReattachProcess(ctx context.Context, p ProcSpec, from int64) (*Proc, error)
 	if p.Shim == nil || p.RunID == "" {
 		return nil, errors.New("reattach: needs a run ID and shim options")
 	}
+	if err := p.validateParser(); err != nil {
+		return nil, fmt.Errorf("reattach %s: %w", p.RunID, err)
+	}
 	// The shim's status file says where its socket is and which process the shim is, so the dial
 	// can refuse another process that answers there. Every shim writes the file before it
 	// listens, so a run without one has no shim to reach.
@@ -126,9 +129,10 @@ func attachShim(ctx context.Context, p ProcSpec, client *runshim.Client, from in
 	}
 
 	proc.readers.Add(1)
+	proc.watchQuiet(p)
 	go func() {
 		defer proc.readers.Done()
-		proc.readShim(stream, client, p.ParseLine, from)
+		proc.readShim(stream, client, p.lineFunc(proc), from)
 	}()
 	go func() {
 		proc.readers.Wait()
@@ -152,7 +156,7 @@ func attachShim(ctx context.Context, p ProcSpec, client *runshim.Client, from in
 // readShim feeds the shim's stream into Events until the agent's exit message, then records the
 // exit and acks the whole log so the shim can stop. A stream that ends without that message
 // means the shim is gone; the process is then reported as failed with exit code -1.
-func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse func(string) []Event, from int64) {
+func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse lineFunc, from int64) {
 	exitCode := -1
 	var exitErr error
 	defer func() {
@@ -163,16 +167,20 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse fu
 			p.CloseStdin()
 		}
 	}()
+	var skipped droppedSession
 	for m := range stream.C {
 		switch m.Type {
 		case runshim.MsgLine:
 			if text := strings.TrimRight(m.Text, "\r\n"); text != "" && parse != nil {
 				// Lines before from were delivered by an earlier process; they are parsed
 				// only to rebuild the parser's state.
-				evs := parse(text)
-				if m.Offset < from {
+				replay := m.Offset < from
+				evs := parse(text, replay)
+				if replay {
+					skipped.note(evs)
 					continue
 				}
+				skipped.carry(evs)
 				for i, ev := range evs {
 					if i == len(evs)-1 {
 						ev.Offset = m.Next
@@ -181,6 +189,7 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse fu
 				}
 			}
 		case runshim.MsgStderr:
+			m.Text = stripANSI(m.Text)
 			p.tailMu.Lock()
 			p.tail = append(p.tail, m.Text)
 			if len(p.tail) > procStderrTail {
@@ -206,9 +215,13 @@ func (p *Proc) readShim(stream *runshim.Stream, client *runshim.Client, parse fu
 // set on the last event of each line as in a live session. A last line without its newline was
 // cut short by the crash and is ignored. A missing log is not an error: there is nothing to replay.
 func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
-	if p.Shim == nil || p.RunID == "" || p.ParseLine == nil {
+	if p.Shim == nil || p.RunID == "" || (p.ParseLine == nil && p.Respond == nil) {
 		return nil, errors.New("replay log: needs a run ID, shim options and a parser")
 	}
+	if p.ParseLine != nil && p.Respond != nil {
+		return nil, errors.New("replay log: ParseLine and Respond are both set")
+	}
+	parse := p.lineFunc(nil)
 	f, err := os.Open(runshim.StreamPath(runshim.RunDir(p.Shim.DataDir, p.RunID)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -220,6 +233,7 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 	br := bufio.NewReaderSize(f, 64<<10)
 	var out []Event
 	var off int64
+	var skipped droppedSession
 	for {
 		line, err := br.ReadString('\n')
 		if err != nil {
@@ -230,8 +244,11 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 		}
 		next := off + int64(len(line))
 		if text := strings.TrimRight(line, "\r\n"); text != "" {
-			evs := p.ParseLine(text)
-			if off >= from {
+			evs := parse(text, true)
+			if off < from {
+				skipped.note(evs)
+			} else {
+				skipped.carry(evs)
 				for i, ev := range evs {
 					if i == len(evs)-1 {
 						ev.Offset = next
@@ -242,4 +259,30 @@ func ReplayProcessLog(p ProcSpec, from int64) ([]Event, error) {
 		}
 		off = next
 	}
+}
+
+// droppedSession keeps a session ID announced by an event that a replay or reattach dropped
+// (it precedes the resume offset), so the first event delivered afterwards announces it
+// instead. Parsers put the ID on one event only, and a consumer that missed it could not
+// resume the session.
+type droppedSession struct{ id string }
+
+// note remembers the session ID of events about to be dropped.
+func (d *droppedSession) note(evs []Event) {
+	for _, ev := range evs {
+		if ev.SessionID != "" {
+			d.id = ev.SessionID
+		}
+	}
+}
+
+// carry puts a remembered ID on the first of evs, once.
+func (d *droppedSession) carry(evs []Event) {
+	if d.id == "" || len(evs) == 0 {
+		return
+	}
+	if evs[0].SessionID == "" {
+		evs[0].SessionID = d.id
+	}
+	d.id = ""
 }

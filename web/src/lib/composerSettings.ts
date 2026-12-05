@@ -55,11 +55,20 @@ export function contextFraction(run: ContextRun | undefined, model?: string): nu
 /**
  * The fill of the newest run that has one. A run in progress reports context_tokens as each
  * model request starts, so the ring follows the live turn; before the first one it keeps the
- * previous run's value instead of going blank.
+ * previous run's value instead of going blank. The CLIs report the window only when a run ends,
+ * so a run without one borrows the window another run of the same model reported (Codex's
+ * model_context_window, Claude's modelUsage) before the name table is asked to guess.
  */
 export function latestContextFraction(runs: Array<ContextRun | undefined>): number | null {
+  const reported = new Map<string, number>();
   for (let i = runs.length - 1; i >= 0; i--) {
-    const f = contextFraction(runs[i]);
+    const r = runs[i];
+    if (r?.model && r.context_window && r.context_window > 0 && !reported.has(r.model)) reported.set(r.model, r.context_window);
+  }
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const r = runs[i];
+    const borrowed = r && !(r.context_window && r.context_window > 0) && r.model ? reported.get(r.model) : undefined;
+    const f = contextFraction(borrowed ? { ...r, context_window: borrowed } : r);
     if (f != null) return f;
   }
   return null;

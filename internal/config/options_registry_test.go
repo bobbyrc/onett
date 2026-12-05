@@ -16,6 +16,7 @@ import (
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/deploy"
 	"github.com/bobbyrc/onett/internal/harness"
+	_ "github.com/bobbyrc/onett/internal/harness/agy"
 	_ "github.com/bobbyrc/onett/internal/harness/claude"
 	_ "github.com/bobbyrc/onett/internal/harness/codex"
 	_ "github.com/bobbyrc/onett/internal/harness/exec"

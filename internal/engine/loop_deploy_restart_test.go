@@ -130,6 +130,50 @@ func TestLoopDeployRestartBeforeCommandStartedFailsWithoutRunningIt(t *testing.T
 	}
 }
 
+func TestLoopDeployDoesNotRollBackToHealthyReleaseFromReusedName(t *testing.T) {
+	env := lpNewEngine(t, lpDeployDoc(t, ""))
+	oldHealthy := lpPreviousHealthy(t, env)
+	p := env.e.Config().Projects["demo"]
+	if err := env.st.ReconcileProjects(env.ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.st.ReconcileProjects(env.ctx, []domain.ProjectIdentity{{Name: p.Name, Repo: p.Repo, Path: p.Path}}); err != nil {
+		t.Fatal(err)
+	}
+	newIdentity, err := env.st.GetProjectIdentity(env.ctx, p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newIdentity.ID == oldHealthy.ProjectID {
+		t.Fatal("re-added project reused archived identity")
+	}
+	merged := lpMergedTask(t, env, "Replacement release", "sha-new")
+	failed, err := env.st.CreateDeployment(env.ctx, domain.Deployment{
+		Project: "demo", ProjectID: newIdentity.ID, TaskID: merged.ID, Ref: "sha-new",
+		State: domain.DeployVerifying, StartedAt: env.now, UpdatedAt: env.now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.failRelease(env.ctx, p, env.dep, failed, "release failed", true); err != nil {
+		t.Fatal(err)
+	}
+
+	if rb := lpRollbacks(env); len(rb) != 0 {
+		t.Fatalf("rollbacks = %v, must not target old project release %s", rb, oldHealthy.ID)
+	}
+	got, err := env.st.GetDeployment(env.ctx, failed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != domain.DeployFailed || !strings.Contains(got.Notes, "no healthy release to roll back to") {
+		t.Fatalf("replacement release = %+v, want failed with no matching healthy release", got)
+	}
+	if got := env.task(merged.ID); got.Status != domain.TaskBlocked {
+		t.Fatalf("replacement task = %s, want blocked", got.Status)
+	}
+}
+
 func TestLoopDeployRestartMidCommandKeepsHealthyRelease(t *testing.T) {
 	health := lpNewHealth(t)
 	env := lpNewEngine(t, lpDeployDoc(t, health.srv.URL))

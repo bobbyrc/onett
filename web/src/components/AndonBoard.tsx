@@ -1,13 +1,15 @@
 import { Fragment } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '../auth';
-import { DEPLOYMENT_LIMIT, useControl, useDeployments, useProjects, useStats } from '../queries';
+import { DEPLOYMENT_LIMIT, useControl, useDeployments, useProjects, useStats, useTogglePause } from '../queries';
 import { formatCost } from '../lib/format';
 import { lampDetail } from '../lib/lamp';
+import { describePause } from '../lib/pause';
 import { boardLanes } from '../lib/lanes';
 import type { Need } from '../lib/needs';
 import { deployStopped, deployWords, latestDeploys } from '../lib/boardDeploy';
 import type { Deployment, ProjectView, Run } from '../types';
+import { Button } from './Button';
 import { ErrorLine } from './ErrorLine';
 import { NeedRow } from './NeedRow';
 import { RelTime } from './RelTime';
@@ -20,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0 }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -33,11 +35,10 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0 }: { need
   if (projects.data.length === 0) {
     return (
       // Only an owner has the Add project button there.
-      <p className="empty ov-lanes-empty">
-        {owner ? 'No projects yet. Add one on the ' : 'No projects yet. An owner can add one on the '}
-        <Link to="/projects">Projects page</Link>
-        {owner ? ' and it appears here.' : '.'}
-      </p>
+      <section className="empty ov-lanes-empty" aria-label="Projects">
+        <p>{owner ? 'Project activity appears here after you add a project.' : 'Project activity appears here after an owner adds a project.'}</p>
+        {owner && showProjectAction ? <Link className="btn btn-primary" to="/projects?add=1">Add a project</Link> : null}
+      </section>
     );
   }
 
@@ -139,21 +140,35 @@ function DeployLine({ project, last, allDeploys }: { project: ProjectView; last:
 export function LineWindow() {
   const control = useControl();
   const stats = useStats();
+  const toggle = useTogglePause();
+  const canOperate = useCan('operate');
+  const projects = useProjects();
   const paused = control.data?.paused ?? false;
   const s = stats.data;
 
   return (
     <div className="board-line">
       <span className="board-line-state">
-        <span className={`lamp ${paused ? 'lamp-stop' : 'lamp-run'}`} aria-hidden="true" />
-        {control.data ? (paused ? 'Line paused' : 'Line running') : 'Line'}
+        <span className={`lamp ${control.data ? (paused ? 'lamp-stop' : 'lamp-run') : 'lamp-off'}`} aria-hidden="true" />
+        {control.data ? (paused ? 'Line paused' : projects.isSuccess && projects.data.length === 0 ? 'Line ready' : 'Line running') : 'Line'}
       </span>
+      {paused ? (
+        <span className="board-line-pause">
+          <span className="board-line-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span>
+          {canOperate ? (
+            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending} onClick={() => toggle.mutate(false)}>
+              Resume
+            </Button>
+          ) : null}
+          <ErrorLine error={toggle.error} />
+        </span>
+      ) : null}
       <span className="board-line-stats">
         <span>
           <b>{s?.active_runs ?? '—'}</b> active
         </span>
         <span>
-          <b>{s?.tasks_by_status.queued ?? 0}</b> queued
+          <b>{s ? (s.tasks_by_status.queued ?? 0) : '—'}</b> queued
         </span>
         <span>
           <b>{s ? formatCost(s.cost_today_usd) : '—'}</b> today

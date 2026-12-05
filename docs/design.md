@@ -29,7 +29,8 @@ Managed, later (do not build these yet, but do not close them off):
   later choice. Keep all state behind `store.Store` so another database can be added.
 - **Auth:** people already sign in with accounts and sessions (roles viewer, operator, owner;
   `docs/proposals/accounts-and-config-editor.md`), and the API tokens are for the CLI (the owner
-  token) and the orchestrator (a lesser agent token, `docs/proposals/token-boundary.md`) only.
+  token) and the orchestrator (a lesser agent token, `docs/proposals/token-boundary.md`) only. Worker
+  agents get a third, read-only worker token that sees tasks, goals and deployments.
   The agent token is refused a person's decisions; the owner can allow two of them in
   `onett.yaml`, both off by default: approving merges (`chat.agent_may_approve_merges`) and
   resuming what is paused (`chat.agent_may_resume`).
@@ -48,6 +49,48 @@ Rule for changes now: prefer the choice that keeps these seams cheap (interfaces
 paths or accounts, nothing that assumes one machine and one person) when it costs little extra.
 
 ## Principles
+
+### Fixed project scope for new project chat
+
+New project chat is bound to a database-issued immutable project ID as well as its conversation ID.
+The API returns `project_id` on scoped conversations, and the orchestrator receives a signed token
+whose claims bind those two IDs. The API checks the stored conversation and active project identity
+on every request. Project reads and delegated task or goal work must carry the same project ID;
+factory-wide, cross-project and unsupported actions fail closed with a direction to Factory chat.
+Factory chat and conversations created through the legacy `{title, project}` request retain their
+existing authority and default-project behavior.
+
+SQLite owns project IDs, archive state and the IDs attached to runtime project data. On startup and
+config reload, YAML is authoritative for the active project set and editable repository/path
+values, and reconciliation copies those values into SQLite. A matching active name retains its
+database identity, a removed name is archived, and a name that returns after archival gets a new
+identity. Repository and clone path are not rename signals. Changing either under the same name
+archives the old identity and creates a new one; scoped conversations and queued work do not follow
+the replacement. `POST /projects/{name}/rename` is the explicit operation that changes the YAML
+key and SQLite name while retaining the ID; a direct YAML rename is removal plus a new identity.
+
+Migrations 10–13 add the project identity table, durable first-send idempotency mapping, and
+immutable `project_id` references on tasks, goals, runs, deployments, signals and friction. The
+Signal and Friction unique keys include project ID so a project re-added under the same name cannot
+inherit old deduplication state. Startup/reload backfills an empty project ID only for records whose
+project name matches the active imported identity; nonempty historical references are not changed.
+Records that cannot be matched keep their original IDs and content but do not become visible to a
+scoped token.
+
+Migration 14 adds a pending rename destination. The explicit rename records that intent before
+writing YAML. On startup, reconciliation completes it only when the new key exists and the old key
+does not; when YAML still has the old key, it clears the intent and keeps the original identity.
+This recovers a daemon exit between the YAML write and the SQLite identity update without treating
+repository or path matches as rename evidence. Project-delegated task workers keep the worker role
+and receive a read-only token bound to the same project ID.
+
+The migrations are additive and remain applied if the binary is rolled back. An older binary can
+continue reading legacy IDs and history, but it does not enforce fixed scope for new project
+conversations. Its name-based signal and friction queries can also mix archived and replacement
+records when a project name is reused. To roll back safely, stop the daemon, back up the database,
+restore the previous binary, and do not operate project chat, signals or friction for a reused
+name; restore the fixed-scope version before resuming those operations. Do not delete or reverse
+the additive migrations.
 
 0. **The CEO model: full autonomy by default.** The owner acts like a CEO and the agents are
    employees. The owner states an idea; onett turns it into shipped, deployed software (goal,
@@ -117,7 +160,7 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
   (global, or a project's own) still uses it, so the owner moves those routes first. The
   chief of staff cannot be turned off, because chat needs it.
 - **Harness** — an adapter that runs one agent CLI non-interactively and streams its output:
-  `claude-code`, `codex`, `exec` (anything else), `fake` (tests).
+  `claude-code`, `codex`, `agy` (Google Antigravity), `exec` (anything else), `fake` (tests).
 - **Task** — a unit of work for one role in one project, with a kind (`feature`, `bugfix`,
   `issue`, `incident`, `review`, `chore`, `improve`), a status, and a source used for dedupe
   (`github_issue:42`, `signal:<fingerprint>`, `chat:<conversation>`).
@@ -159,6 +202,22 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
   filing. Each can be enabled, disabled and tuned per project.
 - **Signal** — a deduplicated production problem (e.g. a Sentry issue) from an observer.
 - **Approval** — a request for your decision (merge a high-risk PR, act on a blocked task).
+
+### One-time command approvals
+
+Command approvals reuse the approval list but have their own `command` kind and
+`POST /approvals/{id}/command-decision` route. The broker stores only safe display fields and a
+five-minute expiry; a process-local reply handle is never persisted. It marks a request
+`deciding` transactionally before one bounded reply write, then records the outcome. The broker
+redacts against the run's known secret environment and rejects credential-like literals and unsafe
+display text. It emits no command approval events; clients poll the approval list and the durable
+approval row is the audit record. Expiry settles locally and leaves stopping the command turn to the future integration. If
+delivery is uncertain or the daemon restarts, the request fails closed and cannot be replayed. Only a
+signed-in owner session can decide one, regardless of merge-agent settings. The merge shepherd
+and heartbeat digest ignore command rows. Later Codex integration must independently check
+affirmative eligibility, preserve hard denials, validate/redact display text and retain Codex's
+sandbox enforcement before registering a live reply handle. This broker is not wired into a
+harness yet, so existing command denials remain unchanged.
 
 ### Task lifecycle
 
@@ -272,6 +331,24 @@ conversation's permission choice, the agent's `permission_mode`, a permission or
 already in the harness `args`, `full_access`, then the built-in default. `onett doctor` warns for
 each harness that has it on. Future provider-specific options go in the same sections.
 
+#### The agy harness (Google Antigravity, `type: agy`)
+
+Not a built-in harness: the owner lists it under `harnesses:`. It runs `agy -p "" --input-format
+stream-json --output-format stream-json --disable-slash-commands --sandbox`, writes the prompt (role
+instructions first, since agy has no system-prompt flag) to stdin as one user message, and resumes
+with `--conversation <id>`. `--sandbox` (the default; workspace and temp dirs writable, no network),
+`--mode plan` (read-only) and `--dangerously-skip-permissions` (`agy.full_access`) are its three
+permission modes. Tokens are summed per step, because `result.usage` is cumulative across a resumed
+conversation; there is no dollar cost, so billing defaults to subscription and a `price` is optional.
+A refused tool call comes back as `result.denied_actions` on a run that still says SUCCESS, and
+onett turns each into a denial (terminal). When agy is not logged in it prints plain text asking for
+a login and waits; onett reports that as a denial too, so the task blocks until the owner runs `agy`
+once and signs in. Onett never overrides `HOME` for agy, because the login lives in the OS keyring.
+**Known gap:** agy has no switch to ignore config. It always loads the working directory's
+`AGENTS.md`/`GEMINI.md` and the owner's `~/.gemini` MCP servers, hooks and skills, so
+`NoProjectConfig` and `isolate` do nothing for it. A change under review could steer an agy
+reviewer, so keep agy off the `code-reviewer` role. **(review)**
+
 #### One agent process per conversation (`chat.session_idle_timeout`, 30m by default)
 
 The better fix for the same problem is to stop starting a new process for each message, as an
@@ -304,6 +381,10 @@ process.) Without the shim they are direct
 children of onett and a restart ends them. And the environment is fixed when a process
 starts, so `ONETT_RUN_ID` names the run of the turn that started it, and a task created in a
 later turn is attributed to that earlier run. `ONETT_CONVERSATION_ID` does not change.
+
+When the chief of staff changes harnesses, Onett keeps the conversation and its message history.
+If the saved session ID belongs to a different harness, the next turn starts a fresh agent
+session. The new agent sees the new prompt, and the earlier messages remain visible in Onett.
 
 #### Run shim (`limits.run_shim`, on by default)
 
@@ -539,6 +620,13 @@ the session with the new flags. The choices per harness are
 listed in one place each (`choices.go` in the adapter). Only a signed-in person may change the
 settings: the agent token, which the orchestrator holds, cannot widen its own permissions.
 
+For delegated UI work, the chief of staff carries the approved criteria and the relevant existing
+settings or navigation interface into the task body. Repository artifacts are named by path; chat
+attachments are named by ID and passed with `--attach`, which copies them into the task worktree at
+`.onett-run/attachments/`. When a multi-step request becomes a goal, its body keeps the source
+attachment ID and applicable approved criteria so a later goal turn can attach the source to the
+implementation task.
+
 The owner can keep typing while the orchestrator works. If its harness takes input mid-run, the
 message goes straight to the live agent. Otherwise it is queued (`Queued` on the message) and
 sent as the next turn's prompt, joined with any other queued messages, but only after a turn that
@@ -663,6 +751,14 @@ A failed self-update (the updater could not start, exited non-zero, or was rolle
 the self_update loop in its own `LoopState` row (`self_update_failure`) and not found from its
 system event, which ages out. It stays in the digest until the daemon runs a version other than
 the one that failed to update, however it got there.
+A harness whose login has expired (a failed run whose error holds "Failed to authenticate", which
+the Claude CLI prints when `claude auth login` has lapsed) is one item, `harness_auth` with the
+harness name as its id, not one item per failed run. It counts the failed runs since that
+harness's last success and stays open until a run on it succeeds or `claude auth status` reports
+`loggedIn` (the loop asks each tick, since it starts no turn that could succeed). It escalates on its first
+heartbeat, since only the owner can log in again. While it is open on the harness the
+orchestrator runs on, the loop starts no turn (it would fail at once and add another failed run);
+the other new items stay new and wake the orchestrator after the item clears.
 
 Escalation depends on the heartbeat running at all, so a loop that keeps failing also tells the
 owner directly, in plain code with no model call (`internal/engine/loop_alert.go`). This covers
@@ -820,7 +916,7 @@ internal/domain/      shared types: Task, Run, Event, Approval, Deployment, Sign
 internal/config/      onett.yaml schema, loading, defaults, validation
 internal/store/       Store interface; store/sqlite implementation (modernc.org/sqlite, no cgo)
 internal/events/      event bus: persist + fan-out to SSE and WebSocket subscribers
-internal/harness/     Harness interface + registry; claude/, codex/, exec/, fake/
+internal/harness/     Harness interface + registry; agy/, claude/, codex/, exec/, fake/
 internal/runshim/     per-run shim process (`onett run-shim`), its socket protocol and client
 internal/workspace/   git worktrees, diff stats, commit, push
 internal/scm/         SCM interface; scm/github (gh CLI)
@@ -929,6 +1025,35 @@ web/                  React + Vite + TypeScript UI (built into internal/api/webd
   detected only at the end, so the estimate of a run on a subscription counts while it runs
   unless its harness says `billing: subscription`. Without such a `price`, and for Codex, a
   running run counts as $0, so runs started together can still overshoot the budget.
+- `harnesses.<name>.codex.app_server` (default false) is read into `harness.Config.AppServer`.
+  When it is on, chat conversations and one-shot task runs drive `codex app-server` instead of one
+  `codex exec` process per turn, unless `isolate` is on or the installed Codex is not a verified
+  version; then the run uses `codex exec` and its log says why. The design is
+  `docs/design/codex-app-server.md`.
+  Drilled on 2026-12-03 against codex-cli 0.172.0 with a throwaway daemon, the chief of staff and a worker role both
+  on a `codex.app_server: true` harness. Verified: `onett status` runs from the sandbox (loopback works); the second
+  message reuses the same app-server pid and thread; a message sent during a long command is steered into the running
+  turn; model and effort changed through the chat settings reach the next `turn/start` (Codex's own log shows each turn's
+  model and effort) with the pid unchanged; stopping and restarting the daemon between turns leaves the shim and the
+  idle app-server running, and the next message reuses them with the history intact; a refused write ends the run as
+  `denied` (the process is killed, the next message `thread/resume`s the thread in a new process); the context ring and
+  tool rows update during a turn; a one-shot task run finishes with a result, token usage and context numbers; an image
+  attachment arrives as a `localImage` item. Two defects found and fixed: stderr lines kept Codex's ANSI colour codes, and
+  the tool row of a refused command stayed open because the kill ended the process before the item's completion; the
+  approval request now closes it ("declined (not run)"). Known, not fixed: when Codex is rate limited (429) it backs off
+  silently for minutes (471 s seen) with nothing in the app-server stream, so the run looks idle until the stall timeout;
+  and the chat's note on a denied run reads "denied: denied: …" because the engine prefixes a reason that already starts
+  with "denied:" (the same for Claude).
+- Codex gets image attachments (PNG, JPEG, GIF, WebP) as `-i <path>` through `Spec.Images` (on the app-server, one `localImage` input item
+  per path after the text item of `turn/start`); Claude Code reads images by path and ignores that field. PDFs, HEIC and every other file type
+  stay path-only for both: the prompt lists the path and the agent opens it itself.
+- Codex has no per-tool allowlist, so `Spec.AllowedTools` is ignored except for one rule: the
+  chat's `Bash(onett:*)` turns on `sandbox_workspace_write.network_access=true`, because the
+  chat runs the onett CLI against the API on loopback and Codex's workspace-write sandbox has no
+  network. `Isolate` maps to `--ignore-user-config` (the owner's `$CODEX_HOME/config.toml` is not
+  loaded; login still is). `NoProjectConfig` only drops the tree's `AGENTS.md` files
+  (`project_doc_max_bytes=0`); a project's `.codex/` directory is read by Codex itself, only
+  when it trusts the project, and no flag onett passes changes that, so a test cannot pin it.
 
 ## Not in v0
 
