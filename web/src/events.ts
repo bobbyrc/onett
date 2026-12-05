@@ -59,6 +59,7 @@ export class EventStream {
   private refreshQueries: Set<string> | null = null;
   private refreshSucceeded = new Set<string>();
   private refreshPendingRunLogs = new Set<string>();
+  private refreshRunLogReads = new Map<string, { generation: number; settled: boolean }>();
   private refreshFetchOwners = new Map<string, number>();
   private refreshRouteChanging = false;
   private unsubscribeQueryCache: (() => void) | null = null;
@@ -93,7 +94,16 @@ export class EventStream {
             });
         }
       }
-      if (event.type === 'observerRemoved' && this.refreshQueries && !event.query.isActive()) this.refreshRouteChanging = true;
+      if (event.type === 'observerRemoved' && this.refreshQueries && !event.query.isActive()) {
+        this.refreshRouteChanging = true;
+        // Query observers are removed in passive-effect cleanup, after the router's layout-phase
+        // route signal. Let the committed destination register its observers before checking it.
+        queueMicrotask(() => {
+          if (!this.refreshQueries) return;
+          this.refreshRouteChanging = false;
+          this.finishRefreshIfReady();
+        });
+      }
       if (event.type === 'updated' && event.action.type === 'fetch' && this.refreshQueries) {
         this.ownRefreshFetch(event.query.queryHash);
       } else if (event.type === 'updated' && event.action.type === 'success' && !event.action.manual) {
@@ -130,6 +140,7 @@ export class EventStream {
     this.refreshQueries = null;
     this.refreshSucceeded.clear();
     this.refreshPendingRunLogs.clear();
+    this.refreshRunLogReads.clear();
     this.refreshFetchOwners.clear();
     this.refreshRouteChanging = false;
     window.removeEventListener('online', this.retryNow);
@@ -171,12 +182,19 @@ export class EventStream {
   }
 
   runLogReadStarted(runId: string): number | null {
-    return this.refreshPendingRunLogs.has(runId) ? this.refreshGeneration : null;
+    if (!this.refreshQueries) return null;
+    const existing = this.refreshRunLogReads.get(runId);
+    if (existing?.generation === this.refreshGeneration) return this.refreshGeneration;
+    this.refreshRunLogReads.set(runId, { generation: this.refreshGeneration, settled: false });
+    return this.refreshGeneration;
   }
 
   runLogReadSettled(runId: string, generation: number | null): void {
-    if (generation === null || generation !== this.refreshGeneration
-      || !this.refreshQueries || !this.refreshPendingRunLogs.delete(runId)) return;
+    if (generation === null || generation !== this.refreshGeneration || !this.refreshQueries) return;
+    const read = this.refreshRunLogReads.get(runId);
+    if (read?.generation !== generation) return;
+    read.settled = true;
+    this.refreshPendingRunLogs.delete(runId);
     this.finishRefreshIfReady();
   }
 
@@ -287,7 +305,8 @@ export class EventStream {
     const observed = new Set(this.queryClient?.getQueryCache().getAll()
       .filter((candidate) => candidate.isActive() && candidate.queryKey[0] === 'run-logs')
       .map((candidate) => candidate.queryKey[1]) ?? []);
-    return [...runIds].filter((id) => !observed.has(id));
+    return [...runIds].filter((id) => !observed.has(id)
+      && this.refreshRunLogReads.get(id)?.settled !== true);
   }
 
   // Live when the socket is open and every gated watch is confirmed (or released). Components run
@@ -363,6 +382,7 @@ export class EventStream {
           .filter((query) => query.isActive()).map((query) => query.queryHash) ?? []);
         this.refreshSucceeded.clear();
         this.refreshPendingRunLogs.clear();
+        this.refreshRunLogReads.clear();
         this.refreshFetchOwners.clear();
         this.refreshRouteChanging = false;
         for (const query of client?.getQueryCache().getAll() ?? []) {
@@ -394,6 +414,7 @@ export class EventStream {
         this.refreshQueries = null;
         this.refreshSucceeded.clear();
         this.refreshPendingRunLogs.clear();
+        this.refreshRunLogReads.clear();
         this.refreshFetchOwners.clear();
         this.refreshRouteChanging = false;
         this.setStale(true);

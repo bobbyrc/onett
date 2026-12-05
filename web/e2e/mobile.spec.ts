@@ -764,6 +764,59 @@ for (const vp of VIEWPORTS) {
       expect(held).toHaveLength(1);
     });
 
+    test('a completed reconnect log catch-up satisfies a run revealed by its conversation', async ({ page }) => {
+      await mockBackend(page);
+      const discoveredRun = 'run-already-catching-up';
+      const sockets: Array<() => void> = [];
+      let holdConversation = false;
+      const releaseConversation: Array<() => Promise<void>> = [];
+      const releaseLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (!holdConversation) return route.fulfill({ json: {
+          conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+          messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+        } });
+        await new Promise<void>((resolve) => {
+          releaseConversation.push(async () => {
+            await route.fulfill({ json: {
+              conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+              messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+            } });
+            resolve();
+          });
+        });
+      });
+      await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => {
+          releaseLogs.push(async () => {
+            await route.fulfill({ json: [] });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      holdConversation = true;
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseConversation.length).toBe(1);
+      await expect.poll(() => releaseLogs.length).toBeGreaterThan(0);
+      for (const release of releaseLogs) await release();
+      await expect(warning).toBeVisible();
+      await releaseConversation[0]!();
+      await expect(warning).toHaveCount(0);
+    });
+
     test('Chat waits for logs of a run discovered during reconnect', async ({ page }) => {
       await mockBackend(page);
       const discoveredRun = 'run-discovered-on-reconnect';
