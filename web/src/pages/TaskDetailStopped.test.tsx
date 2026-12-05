@@ -17,6 +17,7 @@ vi.mock('../auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../auth')>()),
   useCan: () => state.operate,
 }));
+vi.mock('../lib/clock', () => ({ useNow: () => Date.parse('2026-11-05T04:00:00Z') }));
 
 afterEach(() => {
   cleanup();
@@ -81,13 +82,10 @@ describe('TaskDetail stopped tasks', () => {
     expect(screen.getByText('new error')).toBeTruthy();
   });
   it('shows blocked time and the error, with the Overview toggle words', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-11-05T04:00:00Z'));
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
-    const blockedAt = '2026-11-05T03:00:00Z';
-    show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: blockedAt });
-    expect(screen.getByText(/^Blocked .*ago\.$/)).toBeTruthy();
+    show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: '2026-11-05T01:00:00Z' });
+    expect(screen.getByText('Blocked 3h ago.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show full error' })).toBeTruthy();
   });
   it('has no error toggle when the error fits', () => {
