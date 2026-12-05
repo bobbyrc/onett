@@ -56,6 +56,7 @@ describe('setupSteps', () => {
       setupSteps({ agents: list.map((a, i) => ({ name: `a${i}`, disabled: false, ...a })) })[0];
     expect(step([{ harness_type: 'fake' }])).toMatchObject({
       done: true,
+      label: 'Agent setup',
       detail: '1 enabled agent does not require an external command',
     });
     expect(step([
@@ -80,6 +81,20 @@ describe('setupSteps', () => {
     expect(step('missing').done).toBe(false);
     expect(step('not_required')).toMatchObject({ done: true, detail: '1 enabled agent does not require an external command' });
     expect(step('unavailable')).toMatchObject({ done: false, detail: 'Command check unavailable for enabled agents.' });
+  });
+
+  it('counts only confirmed command-based adapters as commands found in mixed setups', () => {
+    const step = setupSteps({ agents: [
+      { name: 'claude', disabled: false, harness_type: 'claude-code', harness_command_check: 'found' },
+      { name: 'fake', disabled: false, harness_type: 'fake', harness_command_check: 'not_required' },
+      { name: 'legacy', disabled: false, harness_type: 'codex', harness_cli_found: undefined },
+      { name: 'unknown', disabled: false, harness_type: 'future', harness_command_check: 'unavailable' },
+    ] })[0];
+    expect(step).toMatchObject({
+      label: 'Agent setup',
+      done: true,
+      detail: 'Command found for 1 enabled agent; 2 command checks unavailable; 1 enabled agent does not require an external command',
+    });
   });
 
   it('is not incomplete before anything loads', () => {

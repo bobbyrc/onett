@@ -75,7 +75,7 @@ test('create the owner account and see the unfinished checklist', async () => {
   await expect(step('Reach me')).toContainText('to do');
   // Whether an agent command is found depends on the host: the defaults need claude or codex on
   // PATH. The step is still visible, and the fake agent added below makes it done on any host.
-  await expect(step('Agent commands found')).toBeVisible();
+  await expect(step('Agent setup')).toBeVisible();
   // No config refers to a secret yet, so none can be missing.
   await expect(step('Secrets set')).toContainText('done');
   await page.screenshot({ path: `${SCREENSHOTS}/overview-before.png`, fullPage: true });

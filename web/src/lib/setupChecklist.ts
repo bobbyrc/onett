@@ -65,7 +65,7 @@ export function setupSteps(in_: SetupInputs): SetupStep[] {
     else if (ready === 0 && unavailable === enabled.length) detail = 'Command check unavailable for enabled agents.';
     steps.push({
       id: 'agents',
-      label: 'Agent commands found',
+      label: 'Agent setup',
       detail,
       done: ready > 0 || commandless > 0,
       to: '/config?section=agents',
