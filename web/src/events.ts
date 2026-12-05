@@ -54,6 +54,8 @@ export class EventStream {
   private lastId = 0;
   private running = false;
   private status: LiveStatus = 'reconnecting';
+  private stale = false;
+  private refreshGeneration = 0;
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<() => void>();
   private readonly watches = new Map<string, WatchEntry>();
@@ -93,6 +95,10 @@ export class EventStream {
 
   getStatus(): LiveStatus {
     return this.status;
+  }
+
+  isStale(): boolean {
+    return this.stale;
   }
 
   subscribe(listener: Listener): () => void {
@@ -145,6 +151,12 @@ export class EventStream {
   private setStatus(next: LiveStatus): void {
     if (this.status === next) return;
     this.status = next;
+    for (const listener of this.statusListeners) listener();
+  }
+
+  private setStale(next: boolean): void {
+    if (this.stale === next) return;
+    this.stale = next;
     for (const listener of this.statusListeners) listener();
   }
 
@@ -214,7 +226,14 @@ export class EventStream {
       this.refreshStatus();
       // Events sent during the outage are not replayed (live-only ones never are), so refetch
       // every query once rather than trust the cache.
-      if (reconnected) void this.queryClient?.invalidateQueries();
+      if (reconnected) {
+        const generation = this.refreshGeneration;
+        void this.queryClient?.invalidateQueries(undefined, { throwOnError: true }).then(() => {
+          if (this.open && generation === this.refreshGeneration) this.setStale(false);
+        }).catch(() => {
+          // Keep the warning until a reconnect can refresh the active view successfully.
+        });
+      }
     };
     socket.onmessage = (message) => this.handle(message);
     // Browsers fire error and then close for a failed connect, so the retry is scheduled here only.
@@ -224,6 +243,10 @@ export class EventStream {
       this.open = false;
       this.pendingSubscribes.clear();
       for (const entry of this.watches.values()) entry.acked = false;
+      if (this.everConnected) {
+        this.refreshGeneration += 1;
+        this.setStale(true);
+      }
       this.refreshStatus();
       if (this.running) void this.recover();
     };
@@ -316,6 +339,29 @@ export function useLiveStatus(): LiveStatus {
     (listener) => eventStream.onStatus(listener),
     () => eventStream.getStatus(),
     () => 'reconnecting' as LiveStatus,
+  );
+}
+
+export function useStaleStatus(): boolean {
+  return useSyncExternalStore(
+    (listener) => eventStream.onStatus(listener),
+    () => eventStream.isStale(),
+    () => false,
+  );
+}
+
+export function useOnlineStatus(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      window.addEventListener('online', listener);
+      window.addEventListener('offline', listener);
+      return () => {
+        window.removeEventListener('online', listener);
+        window.removeEventListener('offline', listener);
+      };
+    },
+    () => navigator.onLine,
+    () => true,
   );
 }
 

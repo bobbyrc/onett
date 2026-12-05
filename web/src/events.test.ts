@@ -200,8 +200,37 @@ describe('EventStream over WebSocket', () => {
 
     socket().open();
     expect(invalidateQueries).toHaveBeenCalledTimes(1);
-    expect(invalidateQueries).toHaveBeenCalledWith();
+    expect(invalidateQueries).toHaveBeenCalledWith(undefined, { throwOnError: true });
     expect(stream.getStatus()).toBe('live');
+  });
+
+  it('keeps stale status until reconnect refreshes the active view', async () => {
+    let finishRefresh!: () => void;
+    const refresh = new Promise<void>((resolve) => { finishRefresh = resolve; });
+    const { stream, invalidateQueries } = setup();
+    invalidateQueries.mockImplementationOnce(() => refresh);
+    socket().open();
+    socket().drop();
+    expect(stream.isStale()).toBe(true);
+    await reconnect();
+    socket().open();
+    expect(stream.getStatus()).toBe('live');
+    expect(stream.isStale()).toBe(true);
+    finishRefresh();
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('keeps stale status when the reconnect refresh fails', async () => {
+    const { stream, invalidateQueries } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    invalidateQueries.mockRejectedValueOnce(new Error('offline'));
+    socket().open();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(true);
   });
 
   it('caps the reconnect delay at 5s', async () => {

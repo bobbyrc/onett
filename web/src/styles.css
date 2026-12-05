@@ -476,6 +476,19 @@ pre,
   min-width: 0;
 }
 
+.connection-warning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel-2);
+  font-size: 14px;
+}
+
 .page-header {
   display: flex;
   align-items: center;

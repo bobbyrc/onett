@@ -51,6 +51,7 @@ import { DEFAULT_MAX_PER_MESSAGE } from '../lib/attachments';
 import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
 import { isUnreachable } from '../lib/verdict';
+import { useOnlineStatus } from '../events';
 import { agentLabel } from '../lib/agentLabel';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
@@ -263,6 +264,7 @@ interface StartRequest {
 }
 
 function StartChat({ starting, onStart }: { starting: boolean; onStart: (start: StartRequest) => Promise<void> }) {
+  const online = useOnlineStatus();
   const [draft, setDraft, clearDraft] = useDraft('new');
   const [settings, setSettings] = useState<ConversationSettings>({});
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -292,7 +294,7 @@ function StartChat({ starting, onStart }: { starting: boolean; onStart: (start: 
         onDraft={setDraft}
         onSend={() => void submit()}
         disabled={starting}
-        sendDisabled={starting || (draft.trim() === '' && attach.ids.length === 0)}
+        sendDisabled={!online || starting || (draft.trim() === '' && attach.ids.length === 0)}
         attach={attach}
         placeholder="Message the orchestrator…"
         label="Message the orchestrator"
@@ -300,6 +302,7 @@ function StartChat({ starting, onStart }: { starting: boolean; onStart: (start: 
         rightControls={<DraftComposerSettings side="model" settings={settings} onChange={setSettings} />}
         autoFocus
       />
+      {!online ? <p className="chat-offline" role="status" aria-live="polite">You&apos;re offline. Your draft is still here.</p> : null}
       <div className="examples-row">
         {EXAMPLES.map((example) => (
           <button
@@ -574,6 +577,7 @@ function OrchestratorThread({
   view: TranscriptView;
   onView: (v: TranscriptView) => void;
 }) {
+  const online = useOnlineStatus();
   const conversation = useConversation(conversationId);
   const send = useSendMessage(conversationId);
   const flush = useFlushQueued();
@@ -804,6 +808,7 @@ function OrchestratorThread({
         attach={attach}
         onStop={stopRun}
         stopping={!!liveRunId && stoppingRun === liveRunId}
+        offline={!online}
         textareaRef={textareaRef}
         label="Message the orchestrator"
         modelLabel={canOperate && !fixedSettings ? undefined : run?.model || run?.harness}
@@ -844,6 +849,7 @@ function TaskThread({
   view: TranscriptView;
   onView: (v: TranscriptView) => void;
 }) {
+  const online = useOnlineStatus();
   const query = useTaskConversation(taskId);
   const send = useSendTaskMessage(taskId);
   const flush = useFlushQueued();
@@ -1011,6 +1017,7 @@ function TaskThread({
             sending={send.isPending}
             onStop={stopRun}
             stopping={!!liveRunId && stoppingRun === liveRunId}
+            offline={!online}
             textareaRef={textareaRef}
             label={`Message the ${role}`}
             modelLabel={

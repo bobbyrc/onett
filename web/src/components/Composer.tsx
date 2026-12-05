@@ -241,6 +241,7 @@ export function ComposerArea(props: {
   /** Stops the running turn; the Stop button and Esc both call it. */
   onStop: () => void;
   stopping: boolean;
+  offline?: boolean;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   label: string;
   modelLabel?: string;
@@ -254,6 +255,7 @@ export function ComposerArea(props: {
   if (!state.enabled) return state.note ? <p className="muted small">{state.note}</p> : null;
   return (
     <div className="composer-dock">
+      {props.offline ? <p className="chat-offline" role="status" aria-live="polite">You&apos;re offline. Your draft is still here.</p> : null}
       {props.stick && !props.stick.atBottom ? (
         <JumpToLatest unread={props.stick.unread} onClick={props.stick.jumpToLatest} />
       ) : null}
@@ -264,7 +266,7 @@ export function ComposerArea(props: {
         onSend={props.onSend}
         disabled={false}
         sendDisabled={
-          props.sending || !!props.attach?.uploading || (props.draft.trim() === '' && !props.attach?.ids.length)
+          props.offline || props.sending || !!props.attach?.uploading || (props.draft.trim() === '' && !props.attach?.ids.length)
         }
         attach={props.attach}
         placeholder={state.placeholder}

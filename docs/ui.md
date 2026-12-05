@@ -201,8 +201,11 @@ that conversation; every other event goes to every tab. A page subscribes with `
 `web/src/events.ts`. The log viewer watches its run and, once the server confirms, fetches the
 lines it missed. The chat thread watches the run that is live in it the same way. After a reconnect the live indicator
 shows "live" only once the server has confirmed every subscription the page holds. A watch added
-on a connection that is already open does not change the indicator. Lists also refetch every 30s
-as a fallback.
+on a connection that is already open does not change the indicator. The page shell shows
+"Reconnecting…" and "Updates may be out of date." while the stream is down, including on a phone
+with the menu closed. The warning stays until the active page queries refresh successfully after
+reconnect. Chat disables Send while the browser is offline and keeps the draft in the composer.
+Lists also refetch every 30s as a fallback.
 
 ## Pages
 
@@ -913,9 +916,10 @@ scripts/pr-shots.sh after
 with the same in-browser mock as the mobile check, so no daemon is needed. It captures eighteen
 scenes (among them `chat-thread`, `chat-list-states` (one list row per state), `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
 `chat-loading`, `chat-offline` and `chat-offline-load` (the event stream is down, so a running turn
-reads "Lost contact with onett" and a conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
+reads "Lost contact with onett", Chat keeps an unsent draft while the browser is offline, and a
+conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
 `chat-empty-focus`, which click into the composer and type, or Tab to its first control) in four
-variants each (desktop 1280x800 and iPhone 390x844, light and dark): 68 PNGs in
+variants each (desktop 1440x900 and iPhone 390x844, light and dark): 80 PNGs in
 `web/e2e-results/chat-shots/<scene>-<variant>.png`. The clock is frozen and animations are off, so
 two runs of the same code give the same pixels. It is not part of `npm run test:mobile`.
 

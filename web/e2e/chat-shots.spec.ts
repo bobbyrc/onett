@@ -12,8 +12,8 @@ import { mockBackend } from './mock';
 const OUT = 'e2e-results/chat-shots';
 
 const VARIANTS = [
-  { name: 'desktop-light', scheme: 'light', viewport: { width: 1280, height: 800 }, dpr: 1, mobile: false },
-  { name: 'desktop-dark', scheme: 'dark', viewport: { width: 1280, height: 800 }, dpr: 1, mobile: false },
+  { name: 'desktop-light', scheme: 'light', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
+  { name: 'desktop-dark', scheme: 'dark', viewport: { width: 1440, height: 900 }, dpr: 1, mobile: false },
   { name: 'iphone-light', scheme: 'light', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
   { name: 'iphone-dark', scheme: 'dark', viewport: { width: 390, height: 844 }, dpr: 2, mobile: true },
 ] as const;
@@ -316,6 +316,7 @@ const SCENES: Scene[] = [
       await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
       await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
       await page.route('**/api/v1/**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
+      await page.addInitScript(({ key }) => localStorage.setItem(key, 'unsent draft'), { key: `onett.chat.draft.${CONV_ID}` });
     },
   },
   {
@@ -458,6 +459,7 @@ for (const v of VARIANTS) {
         await page.goto(scene.path);
         await page.locator('main.main').waitFor();
         await page.locator(scene.ready).first().waitFor();
+        if (scene.name === 'chat-offline') await page.context().setOffline(true);
         if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
         await expect(page.getByText('Loading…')).toHaveCount(0);
         // No animations, transitions or blinking caret.

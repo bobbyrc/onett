@@ -627,6 +627,37 @@ for (const vp of VIEWPORTS) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
     });
 
+    test('chat shell and draft stay visible through an offline reconnect', async ({ page }) => {
+      await mockBackend(page);
+      let dropSocket: (() => void) | undefined;
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        dropSocket = () => ws.close();
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      const draft = page.getByLabel('Message the orchestrator');
+      await expect(draft).toBeVisible();
+      await draft.fill('keep this draft');
+      await page.context().setOffline(true);
+      dropSocket?.();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toContainText('Reconnecting…');
+      await expect(warning).toContainText('Updates may be out of date.');
+      await expect(page.getByText("You're offline. Your draft is still here.")).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(warning).toHaveCount(1);
+
+      await page.context().setOffline(false);
+      await expect(warning).toHaveCount(0);
+      await expect(draft).toHaveValue('keep this draft');
+      await expect(page).toHaveURL(`/chat/${CONV_ID}`);
+      await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {
       await mockBackend(page);
       const many = Array.from({ length: 120 }, (_, n) => ({ run_id: RUN_ID, seq: n + 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: `line ${n + 1}` }));

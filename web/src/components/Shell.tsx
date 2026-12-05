@@ -5,6 +5,7 @@ import { useStats } from '../queries';
 import { useRouteTitle } from '../lib/pageTitle';
 import { AccountPanel } from './AccountPanel';
 import { BrandMark } from './BrandMark';
+import { useLiveStatus, useStaleStatus } from '../events';
 import { LiveIndicator } from './LiveIndicator';
 import { PauseSwitch } from './PauseSwitch';
 import { RailLamps } from './RailLamps';
@@ -58,6 +59,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const administer = useCan('administer');
   const pending = stats.data?.approvals_pending ?? 0;
   const blocked = stats.data?.tasks_by_status.blocked ?? 0;
+  const liveStatus = useLiveStatus();
+  const stale = useStaleStatus();
   const close = () => setMenuOpen(false);
 
   // While the drawer is open, Escape and a tap outside it close it. Taps on the menu button are
@@ -148,6 +151,12 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main ref={mainRef} id="main" tabIndex={-1} className="main">
+        {liveStatus === 'reconnecting' || stale ? (
+          <div className="connection-warning" role="status" aria-live="polite" aria-atomic="true">
+            {liveStatus === 'reconnecting' ? <span>Reconnecting…</span> : null}
+            {liveStatus === 'reconnecting' || stale ? <span>Updates may be out of date.</span> : null}
+          </div>
+        ) : null}
         {children}
       </main>
     </div>
