@@ -940,7 +940,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
   origin: 'builtin',
   disabled: false,
   harness: 'claude',
-  harness_type: 'claude',
+  harness_type: 'claude-code',
   harness_cli_found: true,
   model: 'claude-sonnet-5-5',
   effort: 'high',
@@ -967,7 +967,7 @@ export const agents: AgentView[] = [
       { project: 'onett', description: 'Used for every onett task' },
     ],
   }),
-  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
+  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', prompt_error: 'Prompt file is unavailable.', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
   agent('principal-staff-engineer-for-cross-cutting-changes', {
     title: 'Principal staff engineer for cross-cutting changes',
     origin: 'custom',

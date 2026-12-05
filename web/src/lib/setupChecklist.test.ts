@@ -39,7 +39,7 @@ describe('setupSteps', () => {
   });
 
   it('needs an enabled agent whose CLI was found', () => {
-    const agents = (list: { disabled: boolean; harness_cli_found: boolean }[]) =>
+    const agents = (list: { disabled: boolean; harness_cli_found?: boolean }[]) =>
       setupSteps({ agents: list.map((a, i) => ({ name: `a${i}`, ...a })) })[0];
     expect(agents([{ disabled: false, harness_cli_found: false }]).done).toBe(false);
     expect(agents([{ disabled: true, harness_cli_found: true }]).done).toBe(false);
@@ -49,6 +49,12 @@ describe('setupSteps', () => {
     ]);
     expect(mixed.done).toBe(true);
     expect(mixed.detail).toContain('1 enabled with no CLI found');
+  });
+
+  it('distinguishes a missing command from an unavailable lookup', () => {
+    const step = (found?: boolean) => setupSteps({ agents: [{ name: 'coder', disabled: false, harness_cli_found: found }] })[0];
+    expect(step(false)).toMatchObject({ done: false, detail: 'No enabled agent has its CLI installed: run onett doctor.' });
+    expect(step(undefined)).toMatchObject({ done: false, detail: 'Command check unavailable for enabled agents.' });
   });
 
   it('is not incomplete before anything loads', () => {

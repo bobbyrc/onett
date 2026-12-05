@@ -43,16 +43,20 @@ export function setupSteps(in_: SetupInputs): SetupStep[] {
   }
   if (agents) {
     const enabled = agents.filter((a) => !a.disabled);
-    const ready = enabled.filter((a) => a.harness_cli_found).length;
-    const missing = enabled.length - ready;
+    const ready = enabled.filter((a) => a.harness_cli_found === true).length;
+    const missing = enabled.filter((a) => a.harness_cli_found === false).length;
+    const unavailable = enabled.length - ready - missing;
     const noun = `agent${ready === 1 ? '' : 's'}`;
-    let detail = `${ready} ${noun} ready`;
+    let detail = `Command found for ${ready} enabled ${noun}`;
     if (enabled.length === 0) detail = 'No agent is enabled.';
-    else if (ready === 0) detail = 'No enabled agent has its CLI installed: run onett doctor.';
+    else if (ready === 0 && missing > 0 && unavailable === 0) detail = 'No enabled agent has its CLI installed: run onett doctor.';
+    else if (ready === 0 && unavailable === enabled.length) detail = 'Command check unavailable for enabled agents.';
+    else if (missing > 0 && unavailable > 0) detail += `; ${missing} missing a CLI, ${unavailable} command checks unavailable`;
     else if (missing > 0) detail += `; ${missing} enabled with no CLI found`;
+    else if (unavailable > 0) detail += `; ${unavailable} command checks unavailable`;
     steps.push({
       id: 'agents',
-      label: 'Agents ready',
+      label: 'Agent commands found',
       detail,
       done: ready > 0,
       to: '/config?section=agents',

@@ -260,6 +260,7 @@ for (const vp of VIEWPORTS) {
           }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
+          if (scene.route === '/agents') await expect(page.getByText('Command found', { exact: true }).first()).toBeVisible();
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
           await page.locator('.live.live-on').first().waitFor({ state: 'attached' });
           // Chat threads fetch each run's log after the conversation loads, so settle twice.

@@ -744,7 +744,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 			Origin:          a.Origin,
 			Disabled:        a.Disabled,
 			Harness:         a.Harness,
-			HarnessType:     raw.Harness[rawAgent.Harness].Type,
+			HarnessType:     cfg.Harness[rawAgent.Harness].Type,
 			HarnessCLIFound: found,
 			Model:           a.Model,
 			Effort:          a.Effort,
