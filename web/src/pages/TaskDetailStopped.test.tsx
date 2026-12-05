@@ -20,6 +20,7 @@ vi.mock('../auth', async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   state.operate = true;
   state.runs = [];
@@ -80,9 +81,11 @@ describe('TaskDetail stopped tasks', () => {
     expect(screen.getByText('new error')).toBeTruthy();
   });
   it('shows blocked time and the error, with the Overview toggle words', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-05T04:00:00Z'));
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(60);
-    const blockedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const blockedAt = '2026-11-05T03:00:00Z';
     show({ status: 'blocked', blocked_reason: 'CI failed', blocked_detail: 'FAIL\nFAIL', blocked_at: blockedAt });
     expect(screen.getByText(/^Blocked .*ago\.$/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show full error' })).toBeTruthy();
