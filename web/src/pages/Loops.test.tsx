@@ -88,6 +88,35 @@ describe('Loops settings', () => {
     expect(screen.queryByText('Enter a duration greater than zero, such as 30s, 5m or 1h.')).toBeNull();
   });
 
+  it('preserves numeric factory and project intervals when only changing Enabled', async () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        loops: { ...configDoc.document.loops, issue_intake: { enabled: true, every: 0 } },
+        projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: true, every: 0 } } } },
+      },
+    };
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getAllByLabelText('Enabled')[0], { target: { value: 'off' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['loops', 'issue_intake', 'enabled'], value: false },
+    ]);
+
+    mocks.save.mockClear();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByRole('combobox', { name: 'Enabled' })[0], { target: { value: 'off' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'], value: false },
+    ]);
+  });
+
   it('preserves a YAML off factory override when only changing its interval', async () => {
     mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: 'off', every: '12m' } } } };
     renderPage();
