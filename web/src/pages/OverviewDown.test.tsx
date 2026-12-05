@@ -32,6 +32,7 @@ describe('Overview when onett does not answer', () => {
     down();
     show(() => {});
     expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
+    expect(screen.queryByText('No projects yet')).toBeNull();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     expect(screen.queryByText('Activity')).toBeNull();
   });

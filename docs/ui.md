@@ -269,7 +269,13 @@ as a fallback.
     link to the Projects page, where an owner adds one (anyone else is told an owner can).
   - On a phone a lane stacks: the window as a bar with the lamp at its side, then the rows with
     their actions under the text, then In flight.
-- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. The
+- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. With a
+  successfully loaded empty project list, the verdict says "No projects yet" and prompts the owner
+  to add a repository; the board says project activity appears after a project is added. The line
+  summary says "Line ready" while the daemon is running and preserves "Line paused" when paused.
+  If the checklist is dismissed, the empty board keeps the **Add a project** action. A viewer is
+  told to ask an owner. A failed project read uses the disconnected state and does not claim there
+  are no projects. The setup heading is visible above the stations. The checklist
   steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
   project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
   no external command; `/config?section=agents`), Choose a policy (a project with no policy uses

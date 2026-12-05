@@ -16,18 +16,23 @@ function wasDismissed(): boolean {
   }
 }
 
+export function setupChecklistWasDismissed(): boolean {
+  return wasDismissed();
+}
+
 /**
  * The first-run steps on the Overview. On a fresh install (no project) they are a row of stations
  * with the next one outlined; once a project exists, `form="strip"` is one line under the lanes
  * that opens to the full list. Both hide themselves once every step is done, or when dismissed.
  */
-export function SetupChecklist({ form }: { form: 'stations' | 'strip' }) {
+export function SetupChecklist({ form, dismissed: dismissedProp, onDismiss }: { form: 'stations' | 'strip'; dismissed?: boolean; onDismiss?: () => void }) {
   const owner = useCan('administer');
   const projects = useProjects();
   const agents = useAgents();
   const stats = useStats();
   const secrets = useSecrets(owner);
-  const [dismissed, setDismissed] = useState(wasDismissed);
+  const [localDismissed, setLocalDismissed] = useState(wasDismissed);
+  const dismissed = dismissedProp ?? localDismissed;
   // Only narrow screens collapse the card; on desktop CSS always shows the list.
   const [open, setOpen] = useState(false);
   if (dismissed || !owner) return null;
@@ -43,7 +48,8 @@ export function SetupChecklist({ form }: { form: 'stations' | 'strip' }) {
     } catch {
       // Storage may be blocked; the card then returns on reload.
     }
-    setDismissed(true);
+    setLocalDismissed(true);
+    onDismiss?.();
   };
 
   const left = steps.filter((s) => !s.done);
@@ -52,9 +58,7 @@ export function SetupChecklist({ form }: { form: 'stations' | 'strip' }) {
   if (form === 'stations') {
     return (
       <section aria-labelledby="finish-setup">
-        <h2 id="finish-setup" className="sr-only">
-          Finish setting up onett
-        </h2>
+        <h2 id="finish-setup">Finish setting up onett</h2>
         <ol className="ov-stations">
           {steps.map((step, i) => {
             const next = step.id === nextId;

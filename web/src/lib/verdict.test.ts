@@ -56,19 +56,19 @@ describe('verdictFor, before any need', () => {
     expect(verdictFor(input({ projects: undefined }))).toMatchObject({ lamp: 'off', head: 'Loading…', lead: '', rest: '' });
   });
 
-  it('tells an owner with no project to start with step 1', () => {
+  it('tells an owner with no project to add a repository', () => {
     const v = verdictFor(input({ projects: 0, owner: true }));
     expect(v.lamp).toBe('off');
-    expect(v.head).toBe('Not set up yet');
+    expect(v.head).toBe('No projects yet');
     expect(v.lead).toBe('');
     expect(v.rest).toBe(
-      'onett has no project to work on. Start with step 1 below. Each project you add gets a row here: what needs you on the left, what is running on the right.',
+      'Add a project below to choose a repository for onett to work on.',
     );
   });
 
   it('tells anyone else with no project to ask an owner', () => {
     const v = verdictFor(input({ projects: 0, owner: false }));
-    expect(v.rest).toBe('onett has no project to work on. An owner can add one on the Projects page.');
+    expect(v.rest).toBe('Ask an owner to add a project.');
   });
 
   it('says nothing needs you and the line is paused', () => {

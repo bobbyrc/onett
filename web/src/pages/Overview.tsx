@@ -20,7 +20,7 @@ import { ErrorLine } from '../components/ErrorLine';
 import { HeartbeatCard } from '../components/HeartbeatCard';
 import { HoldBanner } from '../components/HoldBanner';
 import { OwnerUnreachableBanner } from '../components/OwnerUnreachableBanner';
-import { SetupChecklist } from '../components/SetupChecklist';
+import { setupChecklistWasDismissed, SetupChecklist } from '../components/SetupChecklist';
 import { LIST_REFRESH_MS, useApprovals, useControl, useProjects, useRuns, useStats } from '../queries';
 import type { OnettEvent, Problem } from '../types';
 
@@ -32,6 +32,7 @@ const ACTIVITY_SHOWN = 10;
 
 export function Overview() {
   const owner = useCan('administer');
+  const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
   const projects = useProjects();
   const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
   const approvals = useApprovals('pending');
@@ -86,9 +87,9 @@ export function Overview() {
       )}
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
-      <SetupChecklist form="stations" />
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} />
-      <SetupChecklist form="strip" />
+      <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
+      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
+      <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="ov-foot">
         <HeartbeatCard />
         <Activity problems={problems.data ?? []} />
