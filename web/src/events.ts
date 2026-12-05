@@ -76,15 +76,15 @@ export class EventStream {
     this.queryClient = queryClient;
     this.unsubscribeQueryCache?.();
     this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe((event) => {
-      if (event.type === 'observerAdded' && this.refreshQueries) this.refreshRouteChanging = false;
       if (event.type === 'observerAdded' && this.refreshQueries && event.query.isActive()) {
         const query = event.query;
         const hash = query.queryHash;
+        if (!this.refreshQueries.has(hash)) this.refreshRouteChanging = false;
         const needsRefresh = !this.refreshQueries.has(hash)
           || (!this.refreshSucceeded.has(hash) && query.state.fetchStatus !== 'fetching');
+        this.refreshQueries.add(hash);
+        if (query.state.fetchStatus === 'fetching' || query.state.fetchStatus === 'paused') this.ownRefreshFetch(hash);
         if (needsRefresh) {
-          this.refreshQueries.add(hash);
-          if (query.state.fetchStatus === 'fetching') this.ownRefreshFetch(hash);
           // Navigation can mount a query after the reconnect's initial invalidation batch. Fetch
           // that route too, so the warning follows the view the owner is looking at now.
           void queryClient.invalidateQueries({ predicate: (candidate) => candidate.queryHash === hash }, { throwOnError: true })
@@ -145,6 +145,13 @@ export class EventStream {
 
   isStale(): boolean {
     return this.stale;
+  }
+
+  /** Marks the router's destination view as mounted so reconnect readiness uses its queries. */
+  routeSettled(): void {
+    if (!this.refreshQueries || !this.refreshRouteChanging) return;
+    this.refreshRouteChanging = false;
+    this.finishRefreshIfReady();
   }
 
   subscribe(listener: Listener): () => void {
@@ -226,7 +233,6 @@ export class EventStream {
     if (!ready) return;
     this.refreshQueries = null;
     this.refreshSucceeded.clear();
-    this.refreshRouteChanging = false;
     this.setStale(false);
   }
 
@@ -240,8 +246,9 @@ export class EventStream {
     this.refreshCheckScheduled = true;
     setTimeout(() => {
       this.refreshCheckScheduled = false;
+      this.refreshRouteChanging = false;
       this.finishRefreshIfReady();
-    }, 0);
+    }, 50);
   }
 
   // Live when the socket is open and every gated watch is confirmed (or released). Components run
@@ -319,7 +326,9 @@ export class EventStream {
         this.refreshFetchOwners.clear();
         this.refreshRouteChanging = false;
         for (const query of client?.getQueryCache().getAll() ?? []) {
-          if (query.isActive() && query.state.fetchStatus === 'fetching') this.ownRefreshFetch(query.queryHash);
+          if (query.isActive() && (query.state.fetchStatus === 'fetching' || query.state.fetchStatus === 'paused')) {
+            this.ownRefreshFetch(query.queryHash);
+          }
         }
         const refresh = client?.invalidateQueries(undefined, { throwOnError: true });
         void refresh?.then(() => {

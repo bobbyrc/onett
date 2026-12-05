@@ -9,6 +9,7 @@ vi.mock('../auth', () => ({ useCan: () => false }));
 vi.mock('../queries', () => ({ useStats: () => ({ data: { approvals_pending: 0, tasks_by_status: { blocked: 0 } } }) }));
 vi.mock('../lib/pageTitle', () => ({ useRouteTitle: () => {} }));
 vi.mock('../events', () => ({
+  eventStream: { routeSettled: vi.fn() },
   useLiveStatus: () => connection.status,
   useStaleStatus: () => connection.stale,
 }));

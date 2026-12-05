@@ -151,7 +151,7 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
     let active = true;
-    const activeQuery = { queryHash: 'active-view', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => active };
+    const activeQuery = { queryHash: 'active-view', state: { status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => active };
     const queries = [activeQuery];
     const cacheListeners = new Set<(event: unknown) => void>();
     const queryCache = {
@@ -245,7 +245,7 @@ describe('EventStream over WebSocket', () => {
     await reconnect();
     socket().open();
 
-    const usersQuery = { queryHash: 'users-route', state: { status: 'success', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
+    const usersQuery = { queryHash: 'users-route', state: { status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
     deactivateActiveQuery();
     for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: activeQuery });
     queries.push(usersQuery);
@@ -261,6 +261,45 @@ describe('EventStream over WebSocket', () => {
     for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'fetch' } });
     usersQuery.state.isInvalidated = false;
     for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'success', manual: false } });
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('adopts a paused first load reused by reconnect invalidation', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    activeQuery.state.fetchStatus = 'paused';
+    socket().open();
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.fetchStatus = 'fetching';
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.fetchStatus = 'idle';
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(false);
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+  });
+
+  it('reevaluates readiness after leaving a route without adding destination queries', async () => {
+    const { stream, activeQuery, cacheListeners, queries } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    const departedQuery = { queryHash: 'departed-route', state: { status: 'success', fetchStatus: 'fetching', isInvalidated: true, dataUpdatedAt: 1 }, active: true, isActive() { return this.active; } };
+    queries.push(departedQuery);
+    for (const listener of cacheListeners) listener({ type: 'observerAdded', query: departedQuery });
+    for (const listener of cacheListeners) listener({ type: 'updated', query: departedQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    departedQuery.active = false;
+    for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: departedQuery });
+    expect(stream.isStale()).toBe(true);
+    await vi.advanceTimersByTimeAsync(50);
     expect(stream.isStale()).toBe(false);
   });
 

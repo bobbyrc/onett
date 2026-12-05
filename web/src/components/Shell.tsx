@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useCan } from '../auth';
 import { useStats } from '../queries';
 import { useRouteTitle } from '../lib/pageTitle';
 import { AccountPanel } from './AccountPanel';
 import { BrandMark } from './BrandMark';
-import { useLiveStatus, useStaleStatus } from '../events';
+import { eventStream, useLiveStatus, useStaleStatus } from '../events';
 import { LiveIndicator } from './LiveIndicator';
 import { PauseSwitch } from './PauseSwitch';
 import { RailLamps } from './RailLamps';
@@ -51,10 +51,14 @@ function CallBadge({ count, label, stop = false, spoken = true }: { count: numbe
 /** Sidebar on wide screens; a top bar with a slide-down drawer under 760px. */
 export function Shell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   useRouteTitle();
+  useLayoutEffect(() => {
+    eventStream.routeSettled();
+  }, [location.pathname, location.search]);
   const stats = useStats();
   const administer = useCan('administer');
   const pending = stats.data?.approvals_pending ?? 0;
