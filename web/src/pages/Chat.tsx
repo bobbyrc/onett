@@ -51,7 +51,7 @@ import { DEFAULT_MAX_PER_MESSAGE } from '../lib/attachments';
 import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
 import { isUnreachable } from '../lib/verdict';
-import { eventStream, useOnlineStatus } from '../events';
+import { eventStream, useOnlineStatus, type RunLogTarget } from '../events';
 import { agentLabel } from '../lib/agentLabel';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
@@ -607,8 +607,8 @@ function OrchestratorThread({
   const lastRunId = runIds[runIds.length - 1];
   const logs = useRunLogsMap(runIds, liveRunId);
   useEffect(() => {
-    eventStream.routeSettled(runIdsKey ? runIdsKey.split(',') : []);
-  }, [conversation.dataUpdatedAt, runIdsKey]);
+    eventStream.routeSettled((runIdsKey ? runIdsKey.split(',') : []).map((runId): RunLogTarget => ({ runId, mode: runId === liveRunId ? 'live' : 'finished' })));
+  }, [conversation.dataUpdatedAt, runIdsKey, liveRunId]);
   const lastRun = useRun(lastRunId ?? '');
   const runs = useRunsMap(runIds);
   const entries = orchestratorEntries(messages, logs, runs, conv ?? {});
@@ -875,8 +875,8 @@ function TaskThread({
   const logRunIds = (conv?.runs ?? []).map((r) => r.id);
   const runIds = logRunIds.join(',');
   useEffect(() => {
-    eventStream.routeSettled(runIds ? runIds.split(',') : []);
-  }, [query.dataUpdatedAt, runIds]);
+    eventStream.routeSettled((runIds ? runIds.split(',') : []).map((runId): RunLogTarget => ({ runId, mode: runId === liveRunId ? 'live' : 'finished' })));
+  }, [query.dataUpdatedAt, runIds, liveRunId]);
   const entries = conv ? taskEntries(conv, logs, (agentLabel(conv.task.role) || 'agent').toLowerCase()) : [];
   const messages = conv?.messages ?? [];
   const queued = messages.filter((m) => m.queued && m.role === 'user').length;

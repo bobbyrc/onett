@@ -10,6 +10,10 @@ import type { OnettEvent, WsClientMessage, WsServerMessage } from './types';
 export type LiveStatus = 'live' | 'reconnecting';
 
 export type WatchTarget = { run_id: string } | { conversation_id: string };
+export type RunLogMode = 'live' | 'finished';
+export type RunLogTarget = { runId: string; mode: RunLogMode };
+
+const runLogKey = ({ runId, mode }: RunLogTarget) => `${mode}:${runId}`;
 
 export interface Watch {
   /** Resolves when the server confirms the subscription. Never resolves if released first. */
@@ -113,13 +117,13 @@ export class EventStream {
           this.refreshSucceeded.add(hash);
           // Conversation responses can introduce run IDs whose log queries mount on the next
           // React render. Let Chat commit those dependent observers before checking readiness.
-          const runIds = this.unobservedRunLogIds(event.query);
-          if (runIds.length > 0) {
-            runIds.forEach((id) => this.refreshPendingRunLogs.add(id));
+          const runLogs = this.unobservedRunLogs(event.query);
+          if (runLogs.length > 0) {
+            runLogs.forEach((target) => this.refreshPendingRunLogs.add(runLogKey(target)));
             this.refreshRouteChanging = true;
           }
           if (event.query.queryKey?.[0] === 'run-logs' && typeof event.query.queryKey[1] === 'string') {
-            this.refreshPendingRunLogs.delete(event.query.queryKey[1]);
+            this.refreshPendingRunLogs.delete(runLogKey({ runId: event.query.queryKey[1], mode: 'finished' }));
           }
         }
       }
@@ -169,11 +173,11 @@ export class EventStream {
   }
 
   /** Marks the router's destination view as mounted so reconnect readiness uses its queries. */
-  routeSettled(runIds?: readonly string[]): void {
+  routeSettled(runLogs?: readonly RunLogTarget[]): void {
     if (!this.refreshQueries || !this.refreshRouteChanging) return;
     this.refreshRouteChanging = false;
-    if (runIds) {
-      const visible = new Set(runIds);
+    if (runLogs) {
+      const visible = new Set(runLogs.map(runLogKey));
       for (const id of this.refreshPendingRunLogs) if (!visible.has(id)) this.refreshPendingRunLogs.delete(id);
     } else {
       this.refreshPendingRunLogs.clear();
@@ -181,20 +185,22 @@ export class EventStream {
     this.finishRefreshIfReady();
   }
 
-  runLogReadStarted(runId: string): number | null {
+  runLogReadStarted(runId: string, mode: RunLogMode = 'live'): number | null {
     if (!this.refreshQueries) return null;
-    const existing = this.refreshRunLogReads.get(runId);
+    const key = runLogKey({ runId, mode });
+    const existing = this.refreshRunLogReads.get(key);
     if (existing?.generation === this.refreshGeneration) return this.refreshGeneration;
-    this.refreshRunLogReads.set(runId, { generation: this.refreshGeneration, settled: false });
+    this.refreshRunLogReads.set(key, { generation: this.refreshGeneration, settled: false });
     return this.refreshGeneration;
   }
 
-  runLogReadSettled(runId: string, generation: number | null): void {
+  runLogReadSettled(runId: string, generation: number | null, mode: RunLogMode = 'live'): void {
     if (generation === null || generation !== this.refreshGeneration || !this.refreshQueries) return;
-    const read = this.refreshRunLogReads.get(runId);
+    const key = runLogKey({ runId, mode });
+    const read = this.refreshRunLogReads.get(key);
     if (read?.generation !== generation) return;
     read.settled = true;
-    this.refreshPendingRunLogs.delete(runId);
+    this.refreshPendingRunLogs.delete(key);
     this.finishRefreshIfReady();
   }
 
@@ -286,27 +292,30 @@ export class EventStream {
     this.refreshSucceeded.delete(hash);
   }
 
-  private unobservedRunLogIds(query: { queryKey: QueryKey; state: { data: unknown } }): string[] {
+  private unobservedRunLogs(query: { queryKey: QueryKey; state: { data: unknown } }): RunLogTarget[] {
     const kind = query.queryKey?.[0];
     if (kind !== 'conversation' && kind !== 'task-conversation') return [];
     const data = query.state.data as {
       messages?: Array<{ run_id?: string }>;
-      conversation?: { active_run_id?: string };
+      conversation?: { active_run_id?: string; busy?: boolean };
       runs?: Array<{ id?: string }>;
       live_run_id?: string;
     } | undefined;
+    const liveRunId = kind === 'conversation'
+      ? (data?.conversation?.busy ? data.conversation.active_run_id : undefined)
+      : data?.live_run_id;
     const runIds = new Set([
       ...(data?.messages ?? []).map((message) => message.run_id),
-      data?.conversation?.active_run_id,
       ...(data?.runs ?? []).map((run) => run.id),
-      data?.live_run_id,
+      liveRunId,
     ].filter((id): id is string => !!id));
     if (runIds.size === 0) return [];
     const observed = new Set(this.queryClient?.getQueryCache().getAll()
-      .filter((candidate) => candidate.isActive() && candidate.queryKey[0] === 'run-logs')
-      .map((candidate) => candidate.queryKey[1]) ?? []);
-    return [...runIds].filter((id) => !observed.has(id)
-      && this.refreshRunLogReads.get(id)?.settled !== true);
+      .filter((candidate) => candidate.isActive() && candidate.queryKey?.[0] === 'run-logs')
+      .map((candidate) => candidate.queryKey?.[1]) ?? []);
+    return [...runIds].map((runId) => ({ runId, mode: runId === liveRunId ? 'live' as const : 'finished' as const }))
+      .filter((target) => !observed.has(target.runId)
+        && this.refreshRunLogReads.get(runLogKey(target))?.settled !== true);
   }
 
   // Live when the socket is open and every gated watch is confirmed (or released). Components run

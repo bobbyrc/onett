@@ -345,6 +345,41 @@ describe('EventStream over WebSocket', () => {
     expect(stream.isStale()).toBe(false);
   });
 
+  it('requires the finished-log read after the same run was read live', async () => {
+    const { stream, cacheListeners, queries, activeQuery } = setup();
+    const conversation = {
+      queryHash: 'conversation-c1',
+      queryKey: ['conversation', 'c1'],
+      state: {
+        status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1,
+        data: { conversation: { busy: false, active_run_id: 'r1' }, messages: [{ run_id: 'r1' }] },
+      },
+      isActive: () => true,
+    };
+    queries.push(conversation);
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+
+    for (const listener of cacheListeners) listener({ type: 'updated', query: conversation, action: { type: 'fetch' } });
+    conversation.state.fetchStatus = 'idle';
+    conversation.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: conversation, action: { type: 'success', manual: false } });
+    stream.routeSettled([{ runId: 'r1', mode: 'finished' }]);
+
+    const liveRead = stream.runLogReadStarted('r1', 'live');
+    stream.runLogReadSettled('r1', liveRead, 'live');
+    expect(stream.isStale()).toBe(true);
+
+    const finishedRead = stream.runLogReadStarted('r1', 'finished');
+    stream.runLogReadSettled('r1', finishedRead, 'finished');
+    expect(stream.isStale()).toBe(false);
+  });
+
   it('caps the reconnect delay at 5s', async () => {
     setup();
     // Each failure doubles the delay: 1s, 2s, 4s, then 5s from there on.
