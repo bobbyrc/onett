@@ -199,6 +199,7 @@ export function Loops() {
   };
 
   const refreshRuntime = async (): Promise<{ rows?: LoopView[]; failed: boolean }> => {
+    const recoveringStaleSettings = runtimeStale;
     setReloading(true);
     try {
       const [runtime, settings] = await Promise.all([loops.refetch(), doc.refetch()]);
@@ -209,7 +210,7 @@ export function Loops() {
       }
       if (settings.data) setDraftDocument(settings.data);
       setError('');
-      setNotice('');
+      setNotice(recoveringStaleSettings ? 'Settings saved and settings reloaded.' : '');
       setRuntimeStale(false);
       return { rows: runtime.data, failed: false };
     }
@@ -242,6 +243,7 @@ export function Loops() {
       if (failure.kind === 'written-not-reloaded') {
         setError(`Settings saved. Onett couldn’t reload the settings: ${failure.message}`);
         setRuntimeStale(true);
+        done();
       } else if (failure.kind === 'rolled-back') {
         setError(`Save failed; Onett restored the previous settings. Your draft is still here. Daemon reload failed: ${failure.message}`);
       } else if (failure.kind === 'restore-failed') {
@@ -309,7 +311,7 @@ export function Loops() {
       </>}
     </section> : null}
     {runLoop.isSuccess && runLoop.variables ? <p className="muted small" role="status">Ran {loopLabel(runLoop.variables.name)} for {projectLabel(runLoop.variables.project)}.</p> : null}
-      {runtimeStale ? <div className="loop-stale-note"><span>Last confirmed settings. </span><Button variant="secondary" onClick={() => { setNotice(''); void refreshRuntime(); }}>Refresh settings</Button></div> : null}
+      {runtimeStale ? <div className="loop-stale-note"><span>Last confirmed settings. </span><Button variant="secondary" disabled={reloading} onClick={() => void refreshRuntime()}>Refresh settings</Button></div> : null}
       {loops.data !== undefined && list.length === 0 ? <><Empty>No loops are configured. They are set in <Link to="/config?section=loops">Config, under Loops</Link>.</Empty>{isOwner ? <p className="muted small">Factory defaults can still be edited above.</p> : null}</> : null}
     {list.length > 0 ? <>
       <p className="muted small loops-summary">{runtimeStale ? 'Last confirmed settings · ' : null}{enabled} {enabled === 1 ? 'loop' : 'loops'} on · {list.length - enabled} off · <span className={failing > 0 ? 'danger-text' : undefined}>{failing} failing</span></p>

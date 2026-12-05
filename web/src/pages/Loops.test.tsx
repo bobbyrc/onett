@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ owner: true, save: vi.fn(), savePending: false, document: null as unknown, documentLoading: false, documentError: null as Error | null, documentRefetch: vi.fn(), loopRows: [] as unknown[], refreshedRows: null as unknown[] | null, loopRefetchError: false }));
 vi.mock('../auth', () => ({ useCan: (action: string) => action === 'administer' ? mocks.owner : true }));
 vi.mock('../queries', () => ({
-  useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => ({ isError: mocks.loopRefetchError, data: mocks.refreshedRows ?? mocks.loopRows }) }),
+  useLoops: () => ({ data: mocks.loopRows, isSuccess: !mocks.loopRefetchError, error: mocks.loopRefetchError ? new Error('refresh failed') : null, refetch: async () => { if (!mocks.loopRefetchError && mocks.refreshedRows) mocks.loopRows = mocks.refreshedRows; return { isError: mocks.loopRefetchError, data: mocks.refreshedRows ?? mocks.loopRows }; } }),
   useRunLoop: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false }),
   useConfigDocument: () => ({ data: mocks.document, isLoading: mocks.documentLoading, error: mocks.documentError, refetch: mocks.documentRefetch }),
   useSaveConfigDocument: () => ({ mutateAsync: mocks.save, isPending: mocks.savePending }),
@@ -467,25 +467,27 @@ describe('Loops settings', () => {
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
   });
 
-  it('reconciles the draft with the applied config after a later refresh succeeds', async () => {
-    const { ApiError } = await import('../api');
-    mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: listener failed'));
-    const applied = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: true, every: '10m' } } } };
+  it('does not replay an applied draft after refresh finds newer settings', async () => {
+    mocks.save.mockResolvedValue({ version: 'v2' });
+    const newer = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: true, every: '15m' } } } };
+    let refresh = 0;
     mocks.documentRefetch.mockImplementation(async () => {
-      mocks.document = applied;
-      return { isError: false, data: applied };
+      refresh += 1;
+      if (refresh === 1) return { isError: true, data: configDoc };
+      mocks.document = newer;
+      return { isError: false, data: newer };
     });
-    mocks.refreshedRows = [row('onett', true, '10m'), row('home', false, '12m')];
+    mocks.refreshedRows = [row('onett', true, '15m'), row('home', false, '12m')];
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Settings saved. Onett couldn’t reload the settings:');
+    expect(await screen.findByRole('status')).toHaveTextContent('Settings saved. Onett couldn’t reload the settings.');
+    expect(screen.queryByRole('region', { name: 'Factory loop defaults' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
-    await waitFor(() => expect(screen.queryAllByText(/Settings saved\. Onett couldn’t reload the settings/)).toHaveLength(0));
-    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
-    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Factory loop defaults' })).toBeNull());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Settings saved and settings reloaded.'));
+    expect(screen.getAllByText('every 15m').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Edit factory defaults' })).toBeEnabled();
     expect(mocks.save).toHaveBeenCalledTimes(1);
   });
 
