@@ -87,6 +87,9 @@ func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, c
 	if err != nil {
 		return false
 	}
+	if h, agent, ok = e.startedOn(cfg, r, h, agent); !ok {
+		return false
+	}
 	ra, ok := h.(harness.Reattacher)
 	if !ok {
 		return false
@@ -134,6 +137,29 @@ func (e *Engine) takeOver(ctx context.Context, r domain.Run, log *slog.Logger, c
 	})
 }
 
+// startedOn returns the harness and agent that can read run r's output. That is h and agent, the
+// agent's harness now, unless the owner moved the agent to another harness while r ran (claude to
+// codex, say): only the harness that started a run can parse what its agent writes, so it is
+// rebuilt from the config by the run's own harness name. The model is the run's, and the args are
+// dropped, since both belong to the new harness. ok is false when the run's harness is no longer
+// configured; recover then interrupts the run, and the task's next run starts a fresh session on
+// the new harness (interruptedResume).
+func (e *Engine) startedOn(cfg *config.Config, r domain.Run, h harness.Harness, agent config.Agent) (harness.Harness, config.Agent, bool) {
+	if r.Harness == "" || r.Harness == agent.Harness {
+		return h, agent, true
+	}
+	hc, ok := cfg.Harness[r.Harness]
+	if !ok {
+		return nil, agent, false
+	}
+	old, err := e.d.HarnessFor(r.Harness, hc)
+	if err != nil {
+		return nil, agent, false
+	}
+	agent.Harness, agent.Model, agent.Args = r.Harness, r.Model, nil
+	return old, agent, true
+}
+
 // takeOverChat is takeOver for an orchestrator turn: the conversation whose active run this is.
 func (e *Engine) takeOverChat(ctx context.Context, r domain.Run, log *slog.Logger, cfg *config.Config) bool {
 	convs, err := e.d.Store.ListConversations(ctx, 1000)
@@ -149,6 +175,10 @@ func (e *Engine) takeOverChat(ctx context.Context, r domain.Run, log *slog.Logge
 	conv := convs[i]
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
 	if err != nil {
+		return false
+	}
+	h, agent, ok := e.startedOn(cfg, r, h, agent)
+	if !ok {
 		return false
 	}
 	ra, ok := h.(harness.Reattacher)
@@ -345,6 +375,11 @@ func (e *Engine) ingestStreamLog(ctx context.Context, r domain.Run) {
 	h, agent, err := e.harnessFor(t.Project, t.Role)
 	if err != nil {
 		log.Warn("not ingesting the interrupted run's stream log: no harness", "err", err)
+		return
+	}
+	h, agent, ok := e.startedOn(e.Config(), r, h, agent)
+	if !ok {
+		log.Warn("not ingesting the interrupted run's stream log: its harness is no longer configured", "harness", r.Harness)
 		return
 	}
 	lr, ok := h.(harness.LogReplayer)

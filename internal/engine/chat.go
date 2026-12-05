@@ -178,6 +178,10 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		startCtx = context.WithoutCancel(runCtx)
 	}
 	prompt := text + factorySnapshot(cfg)
+	resume := conv.SessionID
+	if resume != "" && e.sessionHarness(ctx, conv, agent.Harness) != agent.Harness {
+		resume, prompt = "", harnessSwitchNote+prompt
+	}
 	sess, err := h.Start(startCtx, harness.Spec{
 		RunID:           run.ID,
 		Workdir:         dir,
@@ -186,7 +190,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		Model:           settings.Model,
 		Effort:          settings.Effort,
 		PermissionMode:  settings.PermissionMode,
-		ResumeSessionID: conv.SessionID,
+		ResumeSessionID: resume,
 		Env:             e.chatEnv(conv, run.ID),
 		Args:            agent.Args,
 		AllowedTools:    append(slices.Clone(orchestratorAllowedTools), agent.Tools...),
@@ -230,6 +234,28 @@ func (e *Engine) chatEnv(conv domain.Conversation, runID string) map[string]stri
 		env["ONETT_GOAL"] = conv.GoalID
 	}
 	return env
+}
+
+// sessionHarness returns the harness that began conv's session: that of the turn whose run
+// reported it. It returns current, the agent's harness now, when no stored turn matches (its
+// messages are gone), so a session of unknown origin is still resumed as before.
+func (e *Engine) sessionHarness(ctx context.Context, conv domain.Conversation, current string) string {
+	msgs, err := e.d.Store.ListChatMessages(ctx, conv.ID)
+	if err != nil {
+		return current
+	}
+	seen := map[string]bool{}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		id := msgs[i].RunID
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		if r, err := e.d.Store.GetRun(ctx, id); err == nil && r.SessionID == conv.SessionID && r.Harness != "" {
+			return r.Harness
+		}
+	}
+	return current
 }
 
 // superviseChat follows a turn's session to its end and turns the outcome into the reply to
