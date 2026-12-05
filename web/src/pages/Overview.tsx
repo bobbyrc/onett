@@ -20,7 +20,7 @@ import { ErrorLine } from '../components/ErrorLine';
 import { HeartbeatCard } from '../components/HeartbeatCard';
 import { HoldBanner } from '../components/HoldBanner';
 import { OwnerUnreachableBanner } from '../components/OwnerUnreachableBanner';
-import { SetupChecklist } from '../components/SetupChecklist';
+import { setupChecklistWasDismissed, SetupChecklist } from '../components/SetupChecklist';
 import { LIST_REFRESH_MS, useApprovals, useControl, useProjects, useRuns, useStats } from '../queries';
 import type { OnettEvent, Problem } from '../types';
 
@@ -32,6 +32,7 @@ const ACTIVITY_SHOWN = 10;
 
 export function Overview() {
   const owner = useCan('administer');
+  const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
   const projects = useProjects();
   const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
   const approvals = useApprovals('pending');
@@ -41,12 +42,11 @@ export function Overview() {
   const now = useNow();
   const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
-  // The sentence waits for both lists, so it never says "nothing needs you" from half the news.
-  const settled = !problems.isPending && !approvals.isPending;
   const count = projects.data?.length;
   // Nothing to show and onett is not answering: say so, and nothing else.
   const unreachable =
     (projects.isError && !projects.data) ||
+    (count === 0 && projects.isError && isUnreachable(projects.error)) ||
     (problems.isError && !problems.data && isUnreachable(problems.error)) ||
     (approvals.isError && !approvals.data && isUnreachable(approvals.error));
   // Data is on screen but the latest refetch failed: say how old it is.
@@ -54,13 +54,15 @@ export function Overview() {
   const stale = !unreachable && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const verdict = verdictFor({
-    projects: count === undefined ? undefined : count === 0 || settled ? count : undefined,
+    // A cached empty list is not evidence of an empty daemon after a failed refresh.
+    // A populated board cannot say nothing needs attention until its first approvals read settles.
+    projects: count === 0 && projects.isError ? 1 : count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
     paused: control.data?.paused ?? false,
     now,
-    failed: (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
+    failed: (projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
     unreachable,
   });
 
@@ -86,9 +88,9 @@ export function Overview() {
       )}
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
-      <SetupChecklist form="stations" />
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} />
-      <SetupChecklist form="strip" />
+      <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
+      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
+      <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="ov-foot">
         <HeartbeatCard />
         <Activity problems={problems.data ?? []} />

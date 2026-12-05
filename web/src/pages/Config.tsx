@@ -128,7 +128,7 @@ function OwnerConfig() {
       ) : mode === 'yaml' ? (
         <YamlEditor onDirtyChange={setDirty} />
       ) : doc.data ? (
-        <ConfigEditor doc={doc.data} refetch={doc.refetch} onDirtyChange={setDirty} />
+        <ConfigEditor doc={doc.data} refetch={doc.refetch} onDirtyChange={setDirty} onOpenSetup={() => switchMode('setup')} />
       ) : doc.isPending ? (
         <Empty>Loading config…</Empty>
       ) : null}

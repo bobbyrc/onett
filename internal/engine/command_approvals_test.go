@@ -1,0 +1,880 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bobbyrc/onett/internal/api"
+	"github.com/bobbyrc/onett/internal/domain"
+	"github.com/bobbyrc/onett/internal/store"
+)
+
+type fakeCommandReply struct {
+	calls    atomic.Int32
+	err      error
+	called   chan struct{}
+	mu       sync.Mutex
+	approved []bool
+}
+
+func commandApprovalEngine(t *testing.T) *lpEnv {
+	t.Helper()
+	env := lpNewEngine(t, lpDoc(t, lpPath(t), "", ""))
+	// Reply contexts use the process clock; start the controllable engine clock in
+	// that same domain so persisted deadlines and context deadlines are comparable.
+	env.now = time.Now()
+	return env
+}
+
+type blockingCommandReply struct {
+	entered chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	mu      sync.Mutex
+	values  []bool
+}
+
+func (f *blockingCommandReply) Reply(ctx context.Context, approved bool) error {
+	f.calls.Add(1)
+	f.mu.Lock()
+	f.values = append(f.values, approved)
+	f.mu.Unlock()
+	close(f.entered)
+	select {
+	case <-f.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (f *fakeCommandReply) Reply(_ context.Context, approved bool) error {
+	f.calls.Add(1)
+	f.mu.Lock()
+	f.approved = append(f.approved, approved)
+	f.mu.Unlock()
+	if f.called != nil {
+		close(f.called)
+	}
+	return f.err
+}
+
+func TestCommandApprovalClaimsOneLiveReply(t *testing.T) {
+	env := commandApprovalEngine(t)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{
+		Project: "demo", RunID: "run-1", Kind: "command", Title: "Run command",
+		Command: "echo onett-approval-check", CWD: "/repo", Reason: "agent requested permission",
+	}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Title != "Approve command" || a.Reason != "The command requires owner approval." {
+		t.Fatalf("stored display text = title %q, reason %q; want fixed broker text", a.Title, a.Reason)
+	}
+	if got, err := env.e.DecideApproval(env.ctx, a.ID, true, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("generic decision = %v (%+v), want not found", err, got)
+	}
+	decided, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decided.Status != domain.ApprovalApproved || decided.DecidedBy != "owner:alice" || decided.Decision != "approve" || reply.calls.Load() != 1 {
+		t.Fatalf("decision = %+v, reply calls %d", decided, reply.calls.Load())
+	}
+	if env.e.CommandApprovalVisible(a) {
+		t.Fatal("consumed command approval remains visible through a stale pending snapshot")
+	}
+	if len(reply.approved) != 1 || !reply.approved[0] {
+		t.Fatalf("reply decisions = %v, want [approve]", reply.approved)
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("second decision error = %v, want conflict", err)
+	}
+}
+
+func TestCommandApprovalReplyDeadlineIsAbsoluteAndCapped(t *testing.T) {
+	now := time.Now()
+	expires := now.Add(1500 * time.Millisecond)
+	deadline, live := commandReplyWriteDeadline(expires, now)
+	if !live || !deadline.Equal(expires) {
+		t.Fatalf("deadline = %v, live %v; want persisted expiry %v, true", deadline, live, expires)
+	}
+
+	deadline, live = commandReplyWriteDeadline(now.Add(-time.Nanosecond), now)
+	if live {
+		t.Fatal("expired request remained eligible for a reply")
+	}
+	deadline, live = commandReplyWriteDeadline(now.Add(10*time.Second), now)
+	if !live || !deadline.Equal(now.Add(2*time.Second)) {
+		t.Fatalf("capped deadline = %v, live %v; want %v, true", deadline, live, now.Add(2*time.Second))
+	}
+}
+
+func TestCommandApprovalDoesNotCallReplyWhenDeadlinePassesBeforeSend(t *testing.T) {
+	base := time.Now()
+	expires := base.Add(time.Second)
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 1 {
+			return base
+		}
+		return expires
+	}
+	reply := &fakeCommandReply{}
+	called, err := commandReplyBeforeExpiry(reply, true, expires, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called || reply.calls.Load() != 0 {
+		t.Fatalf("send called = %v, reply calls = %d; want no call", called, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalChecksContextAfterFinalDeadlineSample(t *testing.T) {
+	base := time.Now()
+	expires := base.Add(250 * time.Millisecond)
+	reads := 0
+	clock := func() time.Time {
+		reads++
+		if reads == 2 {
+			// Return a sample just before expiry, but resume after the absolute
+			// reply context has expired.
+			sampled := time.Now()
+			if !sampled.Before(expires) {
+				return sampled
+			}
+			time.Sleep(time.Until(expires) + 50*time.Millisecond)
+			return sampled
+		}
+		return base
+	}
+	reply := &fakeCommandReply{}
+	called, err := commandReplyBeforeExpiry(reply, true, expires, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if called || reply.calls.Load() != 0 {
+		t.Fatalf("send called = %v, reply calls = %d; want no call", called, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalRefusesRedactedCommandAndCWD(t *testing.T) {
+	for _, approval := range []domain.Approval{
+		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo knownsecret123", CWD: "/repo"},
+		{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo/knownsecret123"},
+	} {
+		env := commandApprovalEngine(t)
+		_, err := env.e.RegisterCommandApproval(env.ctx, approval, &fakeCommandReply{}, []string{"ACCESS_TOKEN=knownsecret123"})
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Fatalf("redacted display registration error = %v, want invalid", err)
+		}
+	}
+	for _, command := range []string{
+		`curl '-'uadmin:synthetic https://example.test`,
+		`curl --'-user'=admin:synthetic https://example.test`,
+		`curl "--user"=admin:synthetic https://example.test`,
+		`curl -u'admin:synthetic' https://example.test`,
+	} {
+		env := commandApprovalEngine(t)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("ambiguous credential command %q error = %v, want invalid", command, err)
+		}
+	}
+}
+
+func TestCommandApprovalRejectsShortSuppliedSecretBeforePersistence(t *testing.T) {
+	env := commandApprovalEngine(t)
+	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, []string{"ACCESS_TOKEN=o"})
+	if !errors.Is(err, api.ErrInvalid) {
+		t.Fatalf("registration with short supplied secret error = %v, want invalid", err)
+	}
+	rows, err := env.st.ListApprovals(env.ctx, "")
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("rows = %+v, %v; want none", rows, err)
+	}
+	rowsEvents, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(rowsEvents) != 0 {
+		t.Fatalf("events = %+v, %v; want none", rowsEvents, err)
+	}
+}
+
+func TestCommandApprovalRejectsCredentialLiteral(t *testing.T) {
+	for _, command := range []string{
+		"curl -H 'Authorization: Bearer abcdefghijklmnop' https://example.test",
+		"curl -u admin:s3cretpass https://example.test",
+		"curl -uadmin:s3cretpass https://example.test",
+		`curl '-u'admin:s3cretpass https://example.test`,
+		`curl "--user"'=admin:s3cretpass' https://example.test`,
+		`curl '-'uadmin:s3cretpass https://example.test`,
+		`curl --'-user'=admin:s3cretpass https://example.test`,
+		"curl --user=admin:s3cretpass https://example.test",
+		"curl --proxy-user fixture:synthetic https://example.test",
+		"curl --proxy-user=fixture:synthetic https://example.test",
+		`curl --user "admin:s3cret pass" https://example.test`,
+		"curl -H 'Authorization: Basic YWRtaW46c2VjcmV0' https://example.test",
+	} {
+		env := commandApprovalEngine(t)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("credential-bearing command %q error = %v, want invalid", command, err)
+		}
+	}
+}
+
+func TestCommandApprovalAllowsOnlySupportedLiteralCommands(t *testing.T) {
+	for _, command := range []string{
+		"psql postgres://fixture:synthetic@db.example/test",
+		"curl https://fixture:synthetic@example.test/",
+		"python -c print",
+		"sh -c echo hi",
+		"go test ./...",
+		"go test ./...; echo unsafe",
+	} {
+		env := commandApprovalEngine(t)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo", Reason: "untrusted reason with synthetic credentials"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Fatalf("unsupported command %q error = %v, want invalid", command, err)
+		}
+		rows, err := env.st.ListApprovals(env.ctx, "")
+		if err != nil || len(rows) != 0 {
+			t.Fatalf("unsupported command persisted rows = %+v, %v", rows, err)
+		}
+		events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+		if err != nil || len(events) != 0 {
+			t.Fatalf("unsupported command emitted events = %+v, %v", events, err)
+		}
+	}
+	if !eligibleCommandDisplay("echo onett-approval-check") || eligibleCommandDisplay("go test ./...") {
+		t.Fatal("command allowlist does not match the one supported literal")
+	}
+}
+
+func TestCommandApprovalReadinessAndRevocationUseOneLockedTransition(t *testing.T) {
+	now := time.Now()
+	expires := now.Add(time.Minute)
+	clock := func() time.Time { return now }
+	registeringWins := &commandReplyBinding{reply: &fakeCommandReply{}, phase: commandReplyRegistering}
+	if !transitionCommandReply(registeringWins, commandReplyRegistering, commandReplyRevoked) {
+		t.Fatal("revocation did not win from registering")
+	}
+	if ready, expired := publishCommandReplyReadiness(registeringWins, &expires, clock); ready || expired || registeringWins.phase != commandReplyRevoked {
+		t.Fatal("readiness moved a revoked registration back to live")
+	}
+	readinessWins := &commandReplyBinding{reply: &fakeCommandReply{}, phase: commandReplyRegistering}
+	if ready, expired := publishCommandReplyReadiness(readinessWins, &expires, clock); !ready || expired {
+		t.Fatal("readiness did not win from registering")
+	}
+	if !transitionCommandReply(readinessWins, commandReplyReady, commandReplyRevoked) || readinessWins.phase != commandReplyRevoked {
+		t.Fatal("revocation did not win from ready")
+	}
+	if ready, expired := publishCommandReplyReadiness(readinessWins, &expires, clock); ready || expired {
+		t.Fatal("revoked binding transitioned back to ready")
+	}
+}
+
+func TestCommandApprovalRepeatedInvalidationDoesNotPublishEvents(t *testing.T) {
+	env := commandApprovalEngine(t)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 0 {
+		t.Fatalf("events = %+v, %v; command approvals use the durable row as their audit record", events, err)
+	}
+}
+
+func TestCommandApprovalRejectsUnsupportedCommandWithoutPersistence(t *testing.T) {
+	for _, command := range []string{"echo ghp_syntheticfixturetoken", "echo arbitrary", "curl https://user:password@example.test"} {
+		env := commandApprovalEngine(t)
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: command, CWD: "/repo"}, &fakeCommandReply{}, nil)
+		if !errors.Is(err, api.ErrInvalid) {
+			t.Errorf("unsupported command %q error = %v, want invalid", command, err)
+		}
+		rows, err := env.st.ListApprovals(env.ctx, "")
+		if err != nil || len(rows) != 0 {
+			t.Errorf("rows for %q = %+v, %v; want none", command, rows, err)
+		}
+		events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+		if err != nil || len(events) != 0 {
+			t.Errorf("events for %q = %+v, %v; want none", command, events, err)
+		}
+	}
+}
+
+func TestCommandApprovalInvalidationDuringInsertRevokesRegistration(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalInsertGate{Store: env.st, inserted: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.inserted
+	if _, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "inflight-command", Project: "demo", RunID: "r2", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("duplicate registration error = %v, want conflict", err)
+	}
+	canceled, cancel := context.WithCancel(env.ctx)
+	cancel()
+	if err := env.e.InvalidateCommandApproval(canceled, "inflight-command"); err == nil {
+		t.Fatal("invalidation with canceled context unexpectedly succeeded")
+	}
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "inflight-command", Status: domain.ApprovalPending, ExpiresAt: &expires}) {
+		t.Fatal("revoked in-flight registration became visible before its insert completed")
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, "inflight-command", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision during revoked insert = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls during revoked insert = %d, want zero", reply.calls.Load())
+	}
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want conflict", err)
+	}
+	if pending, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending); err != nil || len(pending) != 0 {
+		t.Fatalf("pending approvals after revoked registration cleanup = %+v, %v; want none", pending, err)
+	}
+	if rows, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100}); err != nil || len(rows) != 0 {
+		t.Fatalf("events after revoked registration cleanup = %+v, %v; want no command refresh events", rows, err)
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, "inflight-command", "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after invalidation = %v, want conflict", err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("reply calls = %d, want zero", reply.calls.Load())
+	}
+}
+
+type commandApprovalInsertGate struct {
+	store.Store
+	inserted chan struct{}
+	release  chan struct{}
+}
+
+type commandApprovalListGate struct {
+	store.Store
+	listed  chan struct{}
+	release chan struct{}
+}
+
+type commandApprovalUpdateFailureStore struct {
+	store.Store
+	fail atomic.Bool
+}
+
+type commandApprovalUpdateBarrierStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+}
+
+type commandApprovalCallbackBarrierStore struct {
+	store.Store
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *commandApprovalCallbackBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	return s.Store.UpdateApproval(ctx, id, func(a *domain.Approval) error {
+		if err := fn(a); err != nil {
+			return err
+		}
+		s.once.Do(func() {
+			close(s.entered)
+			<-s.release
+		})
+		return nil
+	})
+}
+
+func TestCommandApprovalDelayedClaimExpiresWithoutReply(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	decision := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice")
+		decision <- err
+	}()
+	<-gate.entered // The transaction callback claimed deciding, but SQLite has not committed.
+	env.now = expires
+	close(gate.release)
+	if err := <-decision; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("delayed decision error = %v, want expired conflict", err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("delayed claim row = %+v, %v; want expired", got, err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("delayed claim replies = %d, want zero", reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalBlockedClaimDoesNotBlockOtherApprovalReads(t *testing.T) {
+	env := commandApprovalEngine(t)
+	create := func(run string) (domain.Approval, *fakeCommandReply) {
+		reply := &fakeCommandReply{}
+		a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: run, Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a, reply
+	}
+	first, _ := create("first")
+	second, _ := create("second")
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	decision := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, first.ID, "approve", "owner:alice")
+		decision <- err
+	}()
+	<-gate.entered
+	visible := make(chan bool, 1)
+	go func() { visible <- env.e.CommandApprovalVisible(second) }()
+	select {
+	case got := <-visible:
+		if !got {
+			t.Fatal("unrelated approval was hidden during blocked claim")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unrelated approval visibility blocked by another claim")
+	}
+	close(gate.release)
+	if err := <-decision; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCommandApprovalBlockedExpiryDoesNotBlockOtherApprovalReads(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	firstReply := &fakeCommandReply{}
+	_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "first", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, firstReply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondReply := &fakeCommandReply{}
+	second, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "second", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, secondReply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalCallbackBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	env.now = expires
+	expiry := make(chan error, 1)
+	go func() { expiry <- env.e.ExpireCommandApprovals(env.ctx) }()
+	<-gate.entered
+	visible := make(chan bool, 1)
+	go func() { visible <- env.e.CommandApprovalVisible(second) }()
+	select {
+	case got := <-visible:
+		if !got {
+			t.Fatal("unrelated approval was hidden during blocked expiry")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unrelated approval visibility blocked by another expiry write")
+	}
+	close(gate.release)
+	if err := <-expiry; err != nil {
+		t.Fatal(err)
+	}
+	if firstReply.calls.Load() != 0 || secondReply.calls.Load() != 0 {
+		t.Fatalf("expiry replies = first %d, second %d; want zero", firstReply.calls.Load(), secondReply.calls.Load())
+	}
+}
+
+func (s *commandApprovalUpdateBarrierStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	close(s.entered)
+	<-s.release
+	return s.Store.UpdateApproval(ctx, id, fn)
+}
+
+func TestCommandApprovalRacingDecisionAfterRevocationWritesNoReply(t *testing.T) {
+	env := commandApprovalEngine(t)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &commandApprovalUpdateBarrierStore{Store: env.st, entered: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	invalidated := make(chan error, 1)
+	go func() { invalidated <- env.e.InvalidateCommandApproval(env.ctx, a.ID) }()
+	<-gate.entered // Invalidation has revoked and removed the handle before its durable update.
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("racing decision error = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls before invalidation settles = %d, want zero", got)
+	}
+	close(gate.release)
+	if err := <-invalidated; err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls after invalidation = %d, want zero", got)
+	}
+}
+
+func (s *commandApprovalUpdateFailureStore) UpdateApproval(ctx context.Context, id string, fn func(*domain.Approval) error) (domain.Approval, error) {
+	if s.fail.Load() {
+		return domain.Approval{}, errors.New("injected approval update failure")
+	}
+	return s.Store.UpdateApproval(ctx, id, fn)
+}
+
+func TestCommandApprovalFailedCleanupHidesPendingRowUntilReconciled(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &commandApprovalUpdateFailureStore{Store: env.st}
+	failing.fail.Store(true)
+	env.e.d.Store = failing
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err == nil {
+		t.Fatal("invalidation unexpectedly succeeded with failed store update")
+	}
+	if env.e.CommandApprovalVisible(a) {
+		t.Fatal("revoked row remains visible while durable cleanup is pending")
+	}
+	rows, err := env.st.ListApprovals(env.ctx, domain.ApprovalPending)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("durable pending rows = %+v, %v; want row retained for reconciliation", rows, err)
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after failed invalidation = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls = %d, want zero", got)
+	}
+	failing.fail.Store(false)
+	if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !env.e.CommandApprovalVisible(domain.Approval{ID: a.ID, Status: domain.ApprovalInvalidated}) {
+		t.Fatal("reconciled row remains hidden")
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalInvalidated {
+		t.Fatalf("reconciled approval = %+v, %v; want invalidated", got, err)
+	}
+}
+
+func TestCommandApprovalSettledStatusHidesStalePendingSnapshot(t *testing.T) {
+	env := commandApprovalEngine(t)
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalPending}) {
+		t.Fatal("pending row without an exact live binding was visible")
+	}
+	if !env.e.CommandApprovalVisible(domain.Approval{ID: "settled-snapshot", Status: domain.ApprovalInvalidated}) {
+		t.Fatal("fresh terminal row should remain visible")
+	}
+}
+
+func (s *commandApprovalListGate) ListApprovals(ctx context.Context, status domain.ApprovalStatus) ([]domain.Approval, error) {
+	rows, err := s.Store.ListApprovals(ctx, status)
+	if err == nil {
+		close(s.listed)
+		<-s.release
+	}
+	return rows, err
+}
+
+func (s *commandApprovalInsertGate) CreateApproval(ctx context.Context, a domain.Approval) (domain.Approval, error) {
+	created, err := s.Store.CreateApproval(ctx, a)
+	if err == nil {
+		close(s.inserted)
+		<-s.release
+	}
+	return created, err
+}
+
+func TestCommandApprovalExpiresDuringInsertBeforeBindingWindow(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	gate := &commandApprovalInsertGate{Store: env.st, inserted: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	reply := &fakeCommandReply{}
+	registered := make(chan error, 1)
+	go func() {
+		_, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{ID: "insert-window", Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+		registered <- err
+	}()
+	<-gate.inserted
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	close(gate.release)
+	if err := <-registered; !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("registration error = %v, want expired conflict", err)
+	}
+	got, err := env.st.GetApproval(env.ctx, "insert-window")
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("row after expired registration = %+v, %v", got, err)
+	}
+	if env.e.CommandApprovalVisible(domain.Approval{ID: "insert-window", Status: domain.ApprovalPending, ExpiresAt: &expires}) {
+		t.Fatal("expired registration became visible")
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("expiry replies = %v, calls %d; want no transport write", reply.approved, reply.calls.Load())
+	}
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil || len(events) != 0 {
+		t.Fatalf("expired registration events = %+v, %v; want no command refresh events", events, err)
+	}
+}
+
+func TestCommandApprovalConcurrentInvalidationDoesNotPublishEvents(t *testing.T) {
+	env := commandApprovalEngine(t)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, &fakeCommandReply{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if err := env.e.InvalidateCommandApproval(env.ctx, a.ID); err != nil {
+				t.Errorf("invalidate command approval: %v", err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	events, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 0 {
+		t.Fatalf("events = %+v; command approvals use the durable row as their audit record", events)
+	}
+}
+
+func TestCommandApprovalExpiryObservesBindingAndRegistrationAtomically(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	gate := &commandApprovalListGate{Store: env.st, listed: make(chan struct{}), release: make(chan struct{})}
+	env.e.d.Store = gate
+	expired := make(chan error, 1)
+	go func() { expired <- env.e.ExpireCommandApprovals(env.ctx) }()
+	<-gate.listed
+	// Registration has completed before the sweep reads binding state. The binding and
+	// registration marker must be observed together, never from separate lock windows.
+	close(gate.release)
+	if err := <-expired; err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("expired row = %+v, %v; want expired", got, err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("expiry replies = %v, calls %d; want no transport write", reply.approved, reply.calls.Load())
+	}
+}
+
+func TestCommandApprovalConcurrentDecisionsWriteOnce(t *testing.T) {
+	env := commandApprovalEngine(t)
+	reply := &blockingCommandReply{entered: make(chan struct{}), release: make(chan struct{})}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo"}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice")
+		firstDone <- err
+	}()
+	<-reply.entered
+	// A list request may already have fetched the pending row before the claim.
+	// Its later visibility check must observe that the claim consumed the binding.
+	if env.e.CommandApprovalVisible(a) {
+		t.Fatal("claimed approval remained visible while its reply was blocked")
+	}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_, err := env.e.DecideCommandApproval(env.ctx, a.ID, "decline", "owner:bob")
+		if !errors.Is(err, api.ErrConflict) {
+			t.Errorf("second decision error = %v, want conflict", err)
+		}
+	}()
+	close(reply.release)
+	if err := <-firstDone; err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if got := reply.calls.Load(); got != 1 {
+		t.Fatalf("reply calls = %d, want one", got)
+	}
+}
+
+func TestCommandApprovalExpiryAndUncertainDeliveryFailClosed(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{err: errors.New("write outcome unknown")}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.e.DecideCommandApproval(env.ctx, a.ID, "decline", "owner:alice")
+	if err == nil || got.Status != domain.ApprovalInvalidated || got.Decision != "decline" || reply.calls.Load() != 1 || len(reply.approved) != 1 || reply.approved[0] {
+		t.Fatalf("uncertain decision = %+v, %v; calls %d", got, err, reply.calls.Load())
+	}
+
+	expires = env.e.d.Now().Add(time.Minute)
+	live := &fakeCommandReply{}
+	b, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, live, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if got, err := env.e.DecideCommandApproval(env.ctx, b.ID, "approve", "owner:alice"); err == nil || got.Status != domain.ApprovalExpired || got.Decision != "approve" {
+		t.Fatalf("expired decision = %+v, %v", got, err)
+	}
+	if live.calls.Load() != 0 {
+		t.Fatalf("expired request replies = %v, calls %d; want no transport write", live.approved, live.calls.Load())
+	}
+}
+
+func TestCommandApprovalRevokesReplyWhenInvalidationStoreUpdateFails(t *testing.T) {
+	env := commandApprovalEngine(t)
+	reply := &fakeCommandReply{}
+	expires := env.e.d.Now().Add(time.Minute)
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(env.ctx)
+	cancel()
+	if err := env.e.InvalidateCommandApproval(canceled, a.ID); err == nil {
+		t.Fatal("invalidation with a canceled context unexpectedly succeeded")
+	}
+	if _, err := env.e.DecideCommandApproval(env.ctx, a.ID, "approve", "owner:alice"); !errors.Is(err, api.ErrConflict) {
+		t.Fatalf("decision after failed invalidation = %v, want conflict", err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("reply calls = %d, want zero", got)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.calls.Load(); got != 0 {
+		t.Fatalf("expiry after failed invalidation wrote reply %d times, want zero", got)
+	}
+}
+
+func TestCommandApprovalExpiryPassAndRecoveryInvalidateRows(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired || reply.calls.Load() != 0 {
+		t.Fatalf("expiry row = %+v, %v; calls %d", got, err, reply.calls.Load())
+	}
+
+	b, err := env.st.CreateApproval(env.ctx, domain.Approval{Project: "demo", RunID: "old-run", Kind: "command", Title: "old", Command: "echo old", CWD: "/repo", Status: domain.ApprovalDeciding})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.e.RecoverCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err = env.st.GetApproval(env.ctx, b.ID)
+	if err != nil || got.Status != domain.ApprovalInvalidated {
+		t.Fatalf("recovered row = %+v, %v", got, err)
+	}
+}
+
+func TestCommandApprovalExpirySettlesLocallyWithoutReply(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	reply := &fakeCommandReply{}
+	a, err := env.e.RegisterCommandApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", ExpiresAt: &expires}, reply, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reply.calls.Load() != 0 {
+		t.Fatalf("expiry reply calls = %d; want zero", reply.calls.Load())
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("approval = %+v, %v; want expired", got, err)
+	}
+	rows, err := env.st.ListEvents(env.ctx, store.EventFilter{FromStart: true, Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("events = %+v; command approvals use the durable row as their audit record", rows)
+	}
+}
+
+func TestCommandApprovalExpiryClosesOrphanWithoutReply(t *testing.T) {
+	env := commandApprovalEngine(t)
+	expires := env.e.d.Now().Add(time.Minute)
+	a, err := env.st.CreateApproval(env.ctx, domain.Approval{Project: "demo", RunID: "r", Kind: "command", Title: "cmd", Command: "echo onett-approval-check", CWD: "/repo", Status: domain.ApprovalPending, ExpiresAt: &expires})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.now = expires
+	if err := env.e.ExpireCommandApprovals(env.ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.st.GetApproval(env.ctx, a.ID)
+	if err != nil || got.Status != domain.ApprovalExpired {
+		t.Fatalf("orphan expiry = %+v, %v; want expired", got, err)
+	}
+}

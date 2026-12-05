@@ -23,15 +23,26 @@ vi.mock('../queries', async (importOriginal) => ({
 afterEach(cleanup);
 
 describe('AndonBoard empty state', () => {
-  it('links to the Projects page and does not mention the CLI', () => {
+  it('explains where activity will appear without duplicating the checklist action', () => {
     role.owner = true;
     render(
       <MemoryRouter>
         <AndonBoard />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('link', { name: 'Projects page' }).getAttribute('href')).toBe('/projects');
+    expect(screen.getByText('Project activity appears here after you add a project.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add a project' })).toBeNull();
     expect(document.body.textContent).not.toContain('onett project add');
+  });
+
+  it('keeps the project action in the empty board when the checklist is dismissed', () => {
+    role.owner = true;
+    render(
+      <MemoryRouter>
+        <AndonBoard showProjectAction />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('link', { name: 'Add a project' }).getAttribute('href')).toBe('/projects?add=1');
   });
 
   it('tells someone who is not an owner that an owner can add one', () => {
@@ -41,8 +52,7 @@ describe('AndonBoard empty state', () => {
         <AndonBoard />
       </MemoryRouter>,
     );
-    expect(screen.getByText('No projects yet. An owner can add one on the', { exact: false })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Projects page' }).getAttribute('href')).toBe('/projects');
-    expect(document.body.textContent).not.toContain('Add one on the');
+    expect(screen.getByText('Project activity appears here after an owner adds a project.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Add a project' })).toBeNull();
   });
 });

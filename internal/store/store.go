@@ -20,18 +20,20 @@ var ErrConflict = errors.New("conflict")
 var ErrLastOwner = errors.New("the last owner cannot be removed or demoted")
 
 type TaskFilter struct {
-	Project  string
-	Statuses []domain.TaskStatus // empty = all
-	Kind     domain.TaskKind
-	ParentID string
-	GoalID   string
-	Limit    int // 0 = 200
+	Project   string
+	ProjectID string
+	Statuses  []domain.TaskStatus // empty = all
+	Kind      domain.TaskKind
+	ParentID  string
+	GoalID    string
+	Limit     int // 0 = 200
 }
 
 type GoalFilter struct {
-	Project  string
-	Statuses []domain.GoalStatus // empty = all
-	Limit    int                 // 0 = 200
+	Project   string
+	ProjectID string
+	Statuses  []domain.GoalStatus // empty = all
+	Limit     int                 // 0 = 200
 }
 
 // ConversationSummary is what the conversation list shows beyond the conversation itself.
@@ -43,10 +45,13 @@ type ConversationSummary struct {
 }
 
 type RunFilter struct {
-	TaskID   string
-	Project  string
-	Statuses []domain.RunStatus
-	Limit    int // 0 = 200
+	TaskID         string
+	Project        string
+	ProjectID      string
+	ConversationID string
+	SessionID      string
+	Statuses       []domain.RunStatus
+	Limit          int // 0 = 200
 }
 
 type EventFilter struct {
@@ -66,10 +71,23 @@ type EventFilter struct {
 type Store interface {
 	Close() error
 
+	// Project identities are imported from the active config by name. Missing names are
+	// archived; an archived name that later returns gets a new identity. Only RenameProjectIdentity
+	// preserves an identity across a name change.
+	ReconcileProjects(ctx context.Context, projects []domain.ProjectIdentity) error
+	GetProjectIdentity(ctx context.Context, name string) (domain.ProjectIdentity, error)
+	GetProjectIdentityByID(ctx context.Context, id string) (domain.ProjectIdentity, error)
+	BeginProjectRename(ctx context.Context, oldName, newName string) error
+	RenameProjectIdentity(ctx context.Context, oldName, newName string) (domain.ProjectIdentity, error)
+	// CreateConversationWithFirstMessage creates a project conversation and its accepted first
+	// message atomically. Reusing key returns the original pair with created=false.
+	CreateConversationWithFirstMessage(ctx context.Context, c domain.Conversation, m domain.ChatMessage, key string) (domain.Conversation, domain.ChatMessage, bool, error)
+
 	CreateTask(ctx context.Context, t domain.Task) (domain.Task, error)
 	GetTask(ctx context.Context, id string) (domain.Task, error)
 	// FindTaskBySourceRef returns the newest task in project with that source_ref.
 	FindTaskBySourceRef(ctx context.Context, project, sourceRef string) (domain.Task, error)
+	FindIncidentTaskIDs(ctx context.Context, deployments []domain.Deployment) (map[string]string, error)
 	ListTasks(ctx context.Context, f TaskFilter) ([]domain.Task, error)
 	UpdateTask(ctx context.Context, id string, fn func(*domain.Task) error) (domain.Task, error)
 	// ClaimNextTask atomically moves the highest-priority, oldest queued task whose project is
@@ -114,8 +132,8 @@ type Store interface {
 	GetDeployment(ctx context.Context, id string) (domain.Deployment, error)
 	ListDeployments(ctx context.Context, project string, limit int) ([]domain.Deployment, error)
 	UpdateDeployment(ctx context.Context, id string, fn func(*domain.Deployment) error) (domain.Deployment, error)
-	// LastHealthyDeployment returns the newest deployment of project in state healthy.
-	LastHealthyDeployment(ctx context.Context, project string) (domain.Deployment, error)
+	// LastHealthyDeployment returns the newest healthy deployment for one immutable project identity.
+	LastHealthyDeployment(ctx context.Context, project, projectID string) (domain.Deployment, error)
 
 	// UpsertSignal inserts a new signal or updates count/last_seen/title/url/level of the one
 	// with the same (project, source, fingerprint). isNew reports an insert.

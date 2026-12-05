@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuthState, useCan } from './auth';
+import { loadAuthState, useAuthState, useCan } from './auth';
 import { eventStream, invalidateFor, subscribe } from './events';
 import { Shell } from './components/Shell';
+import { Button } from './components/Button';
 import { Agents } from './pages/Agents';
 import { Approvals } from './pages/Approvals';
 import { Chat } from './pages/Chat';
@@ -48,8 +49,12 @@ export function App() {
 
   if (auth.status === 'loading') {
     return (
-      <div className="connect">
-        <p className="connect-loading">Loading…</p>
+      <div className="connect" aria-live="polite" aria-atomic="true">
+        <section className="card connect-card auth-card" aria-label="Connection status">
+          <h1>{auth.delayed ? 'Still trying to reach onett' : 'Connecting to onett'}</h1>
+          <p className="muted">{auth.delayed ? 'Check that onett is running and you can reach this address.' : 'Checking whether you’re signed in…'}</p>
+          {auth.delayed ? <Button type="button" onClick={() => void loadAuthState()}>Retry connection</Button> : null}
+        </section>
       </div>
     );
   }

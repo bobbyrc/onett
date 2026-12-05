@@ -12,6 +12,7 @@ vi.mock('../queries', async (importOriginal) => ({
   useControl: () => ({
     data: { paused, pause: paused ? { reason: 'owner', by: 'bcraig', since: new Date(2026, 0, 1, 9, 14).toISOString() } : null },
   }),
+  useProjects: () => ({ data: [{ name: 'app' }], isSuccess: true }),
   useStats: () => ({ data: undefined }),
   useTogglePause: () => ({ mutate, isPending: false, error: null }),
 }));

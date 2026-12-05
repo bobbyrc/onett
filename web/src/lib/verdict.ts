@@ -107,11 +107,11 @@ function partsFor(input: VerdictInput): Parts {
   if (projects === 0) {
     return {
       lamp: 'off',
-      head: 'Not set up yet',
+      head: 'No projects yet',
       lead: '',
       rest: owner
-        ? 'onett has no project to work on. Start with step 1 below. Each project you add gets a row here: what needs you on the left, what is running on the right.'
-        : 'onett has no project to work on. An owner can add one on the Projects page.',
+        ? 'Add a project below to choose a repository for onett to work on.'
+        : 'Ask an owner to add a project.',
     };
   }
   if (failed) {

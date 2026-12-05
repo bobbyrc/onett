@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -141,6 +142,14 @@ func (s *server) saveConfig(w http.ResponseWriter, r *http.Request, version stri
 // *config.InvalidResultError is a 422 with the problems.
 func (s *server) saveConfigAs(w http.ResponseWriter, r *http.Request, version *string,
 	edit func(current []byte) ([]byte, error), reply func(configSaved, *config.Config) any) {
+	s.saveConfigAsWithHooks(w, r, version, edit, nil, nil, reply)
+}
+
+// saveConfigAsWithHooks applies a database change after the new file is safely written but before
+// reload. rollback runs if the reload fails, so a rename cannot leave SQLite and YAML disagreeing.
+func (s *server) saveConfigAsWithHooks(w http.ResponseWriter, r *http.Request, version *string,
+	edit func(current []byte) ([]byte, error), afterWrite func() error, rollback func() error,
+	reply func(configSaved, *config.Config) any) {
 	s.configMu.Lock()
 	defer s.configMu.Unlock()
 
@@ -176,8 +185,46 @@ func (s *server) saveConfigAs(w http.ResponseWriter, r *http.Request, version *s
 		s.fail(w, err)
 		return
 	}
-	if err := s.opts.Controller.ReloadConfig(r.Context()); err != nil {
+	if afterWrite != nil {
+		if err := afterWrite(); err != nil {
+			restoreErr := config.WriteFileAtomic(path, current)
+			if restoreErr != nil {
+				err = fmt.Errorf("%w (also failed to restore config: %v)", err, restoreErr)
+			}
+			s.fail(w, err)
+			return
+		}
+	}
+	if err := s.opts.Controller.ReloadConfig(context.WithoutCancel(r.Context())); err != nil {
 		s.log.Error("api: reload after config save", "err", err)
+		if errors.Is(err, ErrConfigApplied) {
+			writeErrorMsg(w, http.StatusInternalServerError,
+				"the config was applied, but a reload hook failed: "+err.Error())
+			return
+		}
+		var rollbackErr error
+		if rollback != nil {
+			rollbackErr = rollback()
+			if rollbackErr != nil {
+				err = fmt.Errorf("%w (also failed to restore project identity: %v)", err, rollbackErr)
+			}
+		}
+		restoreErr := config.WriteFileAtomic(path, current)
+		if restoreErr != nil {
+			err = fmt.Errorf("%w (also failed to restore config: %v)", err, restoreErr)
+		}
+		// A rollback hook may first record durable intent, then complete its database change
+		// after the file is restored. A crash between these steps is recovered by config reload.
+		if rollback != nil && rollbackErr == nil && restoreErr == nil {
+			if rollbackErr = rollback(); rollbackErr != nil {
+				err = fmt.Errorf("%w (also failed to complete rollback: %v)", err, rollbackErr)
+			}
+		}
+		if rollback != nil && rollbackErr == nil && restoreErr == nil {
+			if reloadErr := s.opts.Controller.ReloadConfig(context.WithoutCancel(r.Context())); reloadErr != nil {
+				err = fmt.Errorf("%w (also failed to reload restored config: %v)", err, reloadErr)
+			}
+		}
 		writeErrorMsg(w, http.StatusInternalServerError,
 			"the config was saved, but the daemon could not reload it: "+err.Error())
 		return

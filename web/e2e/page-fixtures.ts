@@ -11,6 +11,7 @@ import type {
   Conversation,
   Deployment,
   Friction,
+  GithubReposResponse,
   Goal,
   LogLine,
   LoopView,
@@ -26,6 +27,7 @@ import type {
   TriggerFiring,
 } from '../src/types';
 import { config as baseConfig, configDocument as baseConfigDocument } from './fixtures';
+import configSchema from '../src/lib/configSchema.fixture.json' with { type: 'json' };
 
 /** The clock the shots freeze at; every timestamp below is relative to it. */
 export const FROZEN = '2026-11-05T12:00:00Z';
@@ -786,8 +788,9 @@ const dep = (n: number, over: Partial<Deployment>): Deployment => ({
 export const deployments: Deployment[] = [
   dep(0, { task_id: IDS.task, url: 'http://127.0.0.1:7788', state: 'verifying', verifying_since: ago(4), started_at: ago(6), updated_at: ago(4), notes: 'Staging release on port 7788; health check passes, watching for 10 minutes.' }),
   dep(1, { task_id: tasks[2].id, started_at: ago(3 * DAY), updated_at: ago(3 * DAY - 12), url: 'http://127.0.0.1:7777' }),
-  dep(2, { task_id: tasks[5].id, state: 'rolled_back', started_at: ago(26 * 60 + 10), updated_at: ago(26 * 60), notes: 'Health check on /api/v1/health timed out after 60s; the previous binary was restored.', log: 'building 0e8ebaa...\nswapping binary\nhealth: GET /api/v1/health -> timeout\nrolling back to 5c1d02e\nhealth: ok' }),
-  dep(3, { state: 'failed', provider_id: 'launchd-user-agent-for-the-staging-copy', started_at: ago(6 * DAY), updated_at: ago(6 * DAY - 3) }),
+  dep(2, { task_id: tasks[5].id, incident_task_id: tasks[1].id, state: 'rolled_back', started_at: ago(26 * 60 + 10), updated_at: ago(26 * 60), notes: 'Health check on /api/v1/health timed out after 60s; the previous binary was restored.', log: 'building 0e8ebaa...\nswapping binary\nhealth: GET /api/v1/health -> timeout\nrolling back to 5c1d02e\nhealth: ok' }),
+  dep(3, { state: 'failed', incident_task_id: tasks[1].id, provider_id: 'launchd-user-agent-for-the-staging-copy', started_at: ago(6 * DAY), updated_at: ago(6 * DAY - 3) }),
+  dep(6, { task_id: tasks[5].id, state: 'failed', provider_id: 'local', started_at: ago(4 * DAY), updated_at: ago(4 * DAY - 2), notes: 'Health check timed out; rollback diagnostic: previous service did not stop cleanly.', log: 'health check timed out\nrollback failed: previous service did not stop cleanly' }),
   dep(4, { state: 'deploying', started_at: ago(1), updated_at: ago(0.5), provider_id: 'render' }),
   // A second project's deploy, so the Overview board shows a last deploy beyond onett's.
   dep(5, { project: 'retro-diffusion-sprite-pipeline', ref: '4be81d0c2a9f6e3b7d15c8a0f42e9b6d3c71a5e8', provider_id: 'render', started_at: ago(2 * DAY), updated_at: ago(2 * DAY - 6) }),
@@ -937,7 +940,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
   origin: 'builtin',
   disabled: false,
   harness: 'claude',
-  harness_type: 'claude',
+  harness_type: 'claude-code',
   harness_cli_found: true,
   model: 'claude-sonnet-5-5',
   effort: 'high',
@@ -954,6 +957,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
 export const agents: AgentView[] = [
   agent('senior-engineer', {
     title: 'Senior engineer',
+    harness_type: 'claude-code',
     origin: 'edited',
     prompt_updates: true,
     context: ['AGENTS.md', 'docs/design.md', 'tasks/lessons.md'],
@@ -964,7 +968,7 @@ export const agents: AgentView[] = [
       { project: 'onett', description: 'Used for every onett task' },
     ],
   }),
-  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
+  agent('reviewer', { title: 'Reviewer', model: 'claude-opus-5-5', prompt_error: 'Prompt file is unavailable.', description: 'Reads the diff and the task, then approves or asks for changes.', kinds: ['review'] }),
   agent('principal-staff-engineer-for-cross-cutting-changes', {
     title: 'Principal staff engineer for cross-cutting changes',
     origin: 'custom',
@@ -1011,6 +1015,16 @@ export const projects: ProjectView[] = [
   }),
   proj('home-lab', { counts: { queued: 0, running: 1, review: 0, awaiting_approval: 0, blocked: 0 } }),
 ];
+
+export const githubRepos: GithubReposResponse = {
+  gh: { signed_in: true, user: 'bobbyrc', host: 'github.com' },
+  repos: [
+    { full_name: 'bobbyrc/onett', private: false, description: 'A self-hosted software factory for coding agents.', default_branch: 'main', pushed_at: ago(18), project: 'onett' },
+    { full_name: 'bobbyrc/retro-diffusion', private: true, description: 'Tools for generating pixel art sprites.', default_branch: 'main', pushed_at: ago(95), project: null },
+    { full_name: 'bobbyrc/home-lab', private: true, description: 'Infrastructure and service configuration for the home lab.', default_branch: 'main', pushed_at: ago(2 * DAY), project: 'home-lab' },
+    { full_name: 'bobbyrc/tiny-weather', private: false, description: 'A small weather dashboard built with Go and React.', default_branch: 'main', pushed_at: ago(5 * DAY), project: null },
+  ],
+};
 
 export const stats: Stats = {
   tasks_by_status: { queued: 4, running: 2, review: 1, awaiting_approval: 1, blocked: 1, failed: 1, done: 83, merged: 1 },
@@ -1440,11 +1454,36 @@ export const config = {
 } as typeof baseConfig;
 export const configDocument = {
   ...baseConfigDocument,
+  schema: configSchema,
   path: CONFIG_PATH,
   document: {
     server: { addr: '127.0.0.1:7777', data_dir: DATA_DIR },
     limits: { max_concurrent_runs: 2, stall_timeout: '15m' },
-    projects: { onett: { repo: 'bobbyrc/onett', path: '/Users/bcraig/code/onett', default_branch: 'main' } },
+    channels: [
+      { type: 'telegram', options: { bot_token_env: 'TELEGRAM_BOT_TOKEN', allowed_user_ids: [12345] } },
+      { type: 'discord', options: { bot_token_env: 'DISCORD_BOT_TOKEN', allowed_user_ids: ['987654321'] } },
+    ],
+    notify: [
+      { type: 'ntfy', options: { topic: 'onett-alerts' } },
+      { type: 'log' },
+    ],
+    projects: {
+      onett: {
+        repo: 'bobbyrc/onett',
+        path: '/Users/bcraig/code/onett',
+        default_branch: 'main',
+        instructions: 'Run the focused tests first. Keep changes small and report the checks you ran.',
+        env: { GOPROXY: 'off', GOFLAGS: '-mod=readonly' },
+        setup: [{ name: 'Install web dependencies', run: 'cd web && npm ci' }],
+        checks: [{ name: 'Go checks', run: 'mise exec -- go test ./...' }],
+        deploy: { type: 'command', options: { deploy: './scripts/stage.sh' }, health_url: 'http://127.0.0.1:8080/health' },
+        observe: [{ name: 'Sentry', type: 'sentry', options: { org: 'bobbyrc', project: 'onett' } }],
+        agents: { sre: { harness: 'claude' } },
+        routing: { incident: 'sre' },
+        loops: { issue_intake: { enabled: true, every: '5m' } },
+      },
+      'home-lab': { repo: 'bobbyrc/home-lab', default_branch: 'main', checks: [{ name: 'Tests', run: 'go test ./...' }] },
+    },
   },
 };
 export const configText = {

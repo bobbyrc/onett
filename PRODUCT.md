@@ -52,7 +52,7 @@ SQLite, a config file, their own agent logins), not a chat window that edits cod
 ## Capabilities and Constraints
 
 - Pages: Overview, Projects, Chat, Tasks, Task detail, Runs, Run detail (live log), Approvals,
-  Deploys, Signals, Friction, Loops, Agents, Config, Connect (token entry).
+  Deploys, Signals, Friction, Loops, Agents, Config, Owner setup and sign-in.
 - Stack: React + Vite + TypeScript, react-router, TanStack Query, marked + DOMPurify. No
   component library. The build is embedded in the Go binary.
 - The server's Content-Security-Policy allows only same-origin scripts, styles, fonts and
