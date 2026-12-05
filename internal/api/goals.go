@@ -23,9 +23,10 @@ func (s *server) listGoals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	goals, err := s.opts.Store.ListGoals(r.Context(), store.GoalFilter{
-		Project:  q.Get("project"),
-		Statuses: csvQuery[domain.GoalStatus](q, "status"),
-		Limit:    limit,
+		Project:   q.Get("project"),
+		ProjectID: q.Get("project_id"),
+		Statuses:  csvQuery[domain.GoalStatus](q, "status"),
+		Limit:     limit,
 	})
 	if err != nil {
 		s.fail(w, err)
@@ -46,11 +47,23 @@ func (s *server) createGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	// As createTask: only the API token is trusted to name the run it is called from.
 	var createdByRun string
+	projectID := ""
+	scoped := false
 	if p, ok := principalFrom(r.Context()); ok && p.token {
 		createdByRun = r.Header.Get(RunIDHeader)
+		if p.scoped {
+			projectID = p.projectID
+			scoped = true
+		}
+	}
+	if projectID == "" && in.Project != "" {
+		if identity, err := s.opts.Store.GetProjectIdentity(r.Context(), in.Project); err == nil && !identity.Archived {
+			projectID = identity.ID
+		}
 	}
 	g, err := s.opts.Controller.CreateGoal(r.Context(), domain.Goal{
-		Project: in.Project, Title: in.Title, Body: in.Body, CreatedByRun: createdByRun,
+		Project: in.Project, ProjectID: projectID, Title: in.Title, Body: in.Body, CreatedByRun: createdByRun,
+		Scoped: scoped,
 	})
 	if err != nil {
 		s.fail(w, err)
@@ -70,6 +83,15 @@ func (s *server) getGoal(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := tasks[:0]
+		for _, task := range tasks {
+			if task.ProjectID == p.projectID {
+				filtered = append(filtered, task)
+			}
+		}
+		tasks = filtered
 	}
 	writeJSON(w, http.StatusOK, GoalDetail{Goal: g, Tasks: nonNil(tasks)})
 }

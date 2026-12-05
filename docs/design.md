@@ -50,6 +50,48 @@ paths or accounts, nothing that assumes one machine and one person) when it cost
 
 ## Principles
 
+### Fixed project scope for new project chat
+
+New project chat is bound to a database-issued immutable project ID as well as its conversation ID.
+The API returns `project_id` on scoped conversations, and the orchestrator receives a signed token
+whose claims bind those two IDs. The API checks the stored conversation and active project identity
+on every request. Project reads and delegated task or goal work must carry the same project ID;
+factory-wide, cross-project and unsupported actions fail closed with a direction to Factory chat.
+Factory chat and conversations created through the legacy `{title, project}` request retain their
+existing authority and default-project behavior.
+
+SQLite owns project IDs, archive state and the IDs attached to runtime project data. On startup and
+config reload, YAML is authoritative for the active project set and editable repository/path
+values, and reconciliation copies those values into SQLite. A matching active name retains its
+database identity, a removed name is archived, and a name that returns after archival gets a new
+identity. Repository and clone path are not rename signals. Changing either under the same name
+archives the old identity and creates a new one; scoped conversations and queued work do not follow
+the replacement. `POST /projects/{name}/rename` is the explicit operation that changes the YAML
+key and SQLite name while retaining the ID; a direct YAML rename is removal plus a new identity.
+
+Migrations 10–13 add the project identity table, durable first-send idempotency mapping, and
+immutable `project_id` references on tasks, goals, runs, deployments, signals and friction. The
+Signal and Friction unique keys include project ID so a project re-added under the same name cannot
+inherit old deduplication state. Startup/reload backfills an empty project ID only for records whose
+project name matches the active imported identity; nonempty historical references are not changed.
+Records that cannot be matched keep their original IDs and content but do not become visible to a
+scoped token.
+
+Migration 14 adds a pending rename destination. The explicit rename records that intent before
+writing YAML. On startup, reconciliation completes it only when the new key exists and the old key
+does not; when YAML still has the old key, it clears the intent and keeps the original identity.
+This recovers a daemon exit between the YAML write and the SQLite identity update without treating
+repository or path matches as rename evidence. Project-delegated task workers keep the worker role
+and receive a read-only token bound to the same project ID.
+
+The migrations are additive and remain applied if the binary is rolled back. An older binary can
+continue reading legacy IDs and history, but it does not enforce fixed scope for new project
+conversations. Its name-based signal and friction queries can also mix archived and replacement
+records when a project name is reused. To roll back safely, stop the daemon, back up the database,
+restore the previous binary, and do not operate project chat, signals or friction for a reused
+name; restore the fixed-scope version before resuming those operations. Do not delete or reverse
+the additive migrations.
+
 0. **The CEO model: full autonomy by default.** The owner acts like a CEO and the agents are
    employees. The owner states an idea; onett turns it into shipped, deployed software (goal,
    tasks, implementation, review, merge, deploy, health check) without further intervention. The
@@ -397,6 +439,21 @@ with a note that onett restarted. That a restart ended the turn's run is read fr
 too, so a start that failed after ending the run still re-runs the turn on the next start.
 An interrupted goal turn is taken back out of `turns` and its
 re-run is not judged, so a restart can neither use up a goal's turns nor block it.
+
+**Switching an agent's harness.** The owner may move an agent to another harness (claude to
+codex, say) with work in flight, typically by editing `onett.yaml` and restarting. Two rules make
+that safe. First, a run is read by the harness that started it (the run's `harness`), not the
+agent's harness now, because only that CLI's parser understands its output: a reattached run, or
+an interrupted run's replayed log, uses the run's own harness while it is still in the config, so
+the run finishes as it began. If that harness was removed, the agent is stopped and the run ends
+`interrupted`, and the task's next run starts fresh on the new harness with `interruptedNote`.
+Second, a session is resumed only by the harness that began it, since a session ID means nothing
+to another CLI. A task follow-up whose newest session came from another harness starts fresh with
+the whole task prompt plus the owner's messages. An orchestrator turn finds the harness of the
+conversation's session from the run that reported it; when that differs, the turn starts a new
+session with `harnessSwitchNote`, which tells the agent it has lost the earlier turns. Goal turns
+are orchestrator turns, so goals carry on the same way. Keep the old harness in the config until
+its runs have ended to let them finish rather than restart.
 
 ### Risk and auto-merge **(review)**
 

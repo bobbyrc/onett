@@ -118,6 +118,35 @@ func TestChatFollowupOneTurnAfterDebounce(t *testing.T) {
 	}
 }
 
+func TestScopedChatFollowupDropsTaskFromAnotherProject(t *testing.T) {
+	cf := newCfRig(t)
+	ctx := context.Background()
+	identity, err := cf.r.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	other := domain.ProjectIdentity{Name: "other", Repo: "acme/other", Path: "/tmp/other"}
+	require.NoError(t, cf.r.st.ReconcileProjects(ctx, []domain.ProjectIdentity{
+		{Name: identity.Name, Repo: identity.Repo, Path: identity.Path}, other,
+	}))
+	otherIdentity, err := cf.r.st.GetProjectIdentity(ctx, "other")
+	require.NoError(t, err)
+	_, err = cf.r.st.UpdateConversation(ctx, cf.conv, func(c *domain.Conversation) error {
+		c.ProjectID = identity.ID
+		return nil
+	})
+	require.NoError(t, err)
+	foreign, err := cf.r.st.CreateTask(ctx, domain.Task{
+		Project: other.Name, ProjectID: otherIdentity.ID, Kind: domain.KindFeature,
+		Title: "foreign task", Source: domain.SourceChatPrefix + cf.conv, Status: domain.TaskQueued,
+	})
+	require.NoError(t, err)
+	cf.tick() // seed
+	cf.set(foreign.ID, domain.TaskDone)
+	cf.tick() // detect settlement
+	cf.advance(chatFollowupDebounce)
+	cf.tick()
+	assert.Zero(t, cf.promptCount(), "a scoped conversation must not receive another project's task details")
+}
+
 func TestChatFollowupBatchesSettles(t *testing.T) {
 	cf := newCfRig(t)
 	a := cf.settle(domain.TaskDone)

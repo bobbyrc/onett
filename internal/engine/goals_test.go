@@ -124,6 +124,7 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Ship parts", conv.Title)
 	assert.Equal(t, "demo", conv.Project)
+	assert.Empty(t, conv.ProjectID, "Factory-origin goals retain Factory conversation authority")
 	assert.Equal(t, goal.ID, conv.GoalID)
 
 	g.tick(t)
@@ -155,6 +156,45 @@ func TestGoalFirstTurnQueuesLinkedTask(t *testing.T) {
 	after, err := g.st.GetConversation(context.Background(), goal.ConversationID)
 	require.NoError(t, err)
 	assert.False(t, after.Busy)
+}
+
+func TestMigratedActiveFactoryGoalChecksInWithFactoryAuthority(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	g.e.d.OrchestratorEnv = map[string]string{"ONETT_TOKEN": "factory-token"}
+	goal := g.newGoal(t)
+	identity, err := g.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	require.NoError(t, g.st.ReconcileProjects(ctx, configuredProjectIdentities(g.e.Config())))
+
+	storedGoal, err := g.st.GetGoal(ctx, goal.ID)
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, storedGoal.ProjectID, "reconciliation records ownership for an existing goal")
+	assert.False(t, storedGoal.Scoped, "migration does not change Factory origin")
+	conv, err := g.st.GetConversation(ctx, goal.ConversationID)
+	require.NoError(t, err)
+	assert.Empty(t, conv.ProjectID, "the legacy conversation keeps Factory authority")
+
+	g.tick(t)
+	assert.Equal(t, 1, g.turns(), "the migrated active goal still checks in")
+	assert.Equal(t, "factory-token", g.envs[0]["ONETT_TOKEN"], "the check-in retains Factory token authority")
+}
+
+func TestScopedGoalBindsItsConversationButFactoryGoalDoesNot(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	identity, err := g.st.GetProjectIdentity(ctx, "demo")
+	require.NoError(t, err)
+	scoped, err := g.e.CreateGoal(ctx, domain.Goal{Project: "demo", ProjectID: identity.ID, Scoped: true, Title: "scoped"})
+	require.NoError(t, err)
+	conv, err := g.st.GetConversation(ctx, scoped.ConversationID)
+	require.NoError(t, err)
+	assert.Equal(t, identity.ID, conv.ProjectID)
+
+	factory := g.newGoal(t)
+	conv, err = g.st.GetConversation(ctx, factory.ConversationID)
+	require.NoError(t, err)
+	assert.Empty(t, conv.ProjectID)
 }
 
 func TestGoalWaitsForUnsettledTasksThenTurns(t *testing.T) {
@@ -366,6 +406,17 @@ func TestCreateTaskChecksGoal(t *testing.T) {
 	assert.True(t, errors.Is(err, api.ErrInvalid), "unknown project: %v", err)
 	_, err = g.e.CreateGoal(ctx, domain.Goal{Project: "demo", Title: " "})
 	assert.True(t, errors.Is(err, api.ErrInvalid), "missing title: %v", err)
+}
+
+func TestCreateTaskRejectsGoalFromArchivedProjectIdentity(t *testing.T) {
+	g := newGoalRig(t)
+	ctx := context.Background()
+	goal := g.newGoal(t)
+	require.NoError(t, g.st.ReconcileProjects(ctx, nil))
+	require.NoError(t, g.st.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "demo", Repo: "replacement/repo", Path: "/replacement"}}))
+
+	_, err := g.e.CreateTask(ctx, domain.Task{Project: "demo", Kind: domain.KindChore, Title: "wrong identity", GoalID: goal.ID})
+	assert.ErrorIs(t, err, api.ErrInvalid)
 }
 
 func TestGoalInstructionsOnlyInGoalConversations(t *testing.T) {

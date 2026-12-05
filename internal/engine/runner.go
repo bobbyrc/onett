@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/auth"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
@@ -206,6 +207,9 @@ func (e *Engine) taskEnv(t domain.Task, run domain.Run, p *config.Project, ws wo
 	env["ONETT_ROLE"] = config.CanonicalAgentName(t.Role)
 	env["ONETT_OUTBOX"] = filepath.Join(ws.Dir, domain.OutboxDir)
 	env["ONETT_BASE_REF"] = ws.BaseRef
+	if t.Scoped && t.ProjectID != "" {
+		env["ONETT_TOKEN"] = auth.ProjectWorkerToken(env["ONETT_TOKEN"], t.ProjectID)
+	}
 	return env
 }
 
@@ -365,7 +369,9 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 	}
 	if len(claimed) > 0 {
 		st.fail = e.failFollowUp(claimed)
-		if prev, ok := e.resumeSession(bg, root); ok {
+		// A session can only be resumed by the harness that began it: after the owner moves the
+		// agent to another harness, the follow-up starts fresh with the full task prompt.
+		if prev, ok := e.resumeSession(bg, root); ok && prev.Harness == agent.Harness {
 			prompt = messagesPrompt(claimed) + attNote + "\n\n" + mergeConflictSection(p, conflicts) + setupNote
 			prompt = strings.TrimRight(prompt, "\n") + "\n\n" + resumeReportReminder
 			resumeID = prev.SessionID
@@ -979,6 +985,8 @@ func (e *Engine) queueFollowups(ctx context.Context, t domain.Task, result domai
 		}
 		if _, err := e.createTask(ctx, domain.Task{
 			Project:   t.Project,
+			ProjectID: t.ProjectID,
+			Scoped:    t.Scoped,
 			ParentID:  t.ID,
 			Kind:      kind,
 			Title:     f.Title,
