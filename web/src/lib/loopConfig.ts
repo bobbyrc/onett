@@ -11,7 +11,30 @@ export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: bo
 }
 
 export function validLoopDuration(value: string): boolean {
-  return /^(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+$/.test(value) && /[1-9]/.test(value);
+  const term = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/gy;
+  const units: Record<string, bigint> = {
+    ns: 1n,
+    us: 1_000n,
+    µs: 1_000n,
+    ms: 1_000_000n,
+    s: 1_000_000_000n,
+    m: 60_000_000_000n,
+    h: 3_600_000_000_000n,
+  };
+  let total = 0n;
+  let offset = 0;
+  while (offset < value.length) {
+    term.lastIndex = offset;
+    const match = term.exec(value);
+    if (!match) return false;
+    const [whole = '0', fraction = ''] = match[1].split('.');
+    const scale = 10n ** BigInt(fraction.length);
+    const amount = BigInt(whole) * scale + BigInt(fraction || '0');
+    total += amount * units[match[2]] / scale;
+    if (total > 9_223_372_036_854_775_807n) return false;
+    offset = term.lastIndex;
+  }
+  return total > 0n;
 }
 
 export function loopSchema(document: ConfigDocument): SchemaNode[] {

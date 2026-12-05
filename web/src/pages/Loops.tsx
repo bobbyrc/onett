@@ -1,5 +1,5 @@
 import './Loops.css';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '../auth';
 import { useRunLoop, useLoops, useConfigDocument, useSaveConfigDocument } from '../queries';
@@ -86,6 +86,15 @@ export function Loops() {
   const editorBusy = save.isPending || reloading || loadingLatest;
 
   const list = loops.data ?? [];
+  useEffect(() => {
+    if (!projectEdit || !loops.isSuccess) return;
+    const [project, name] = projectEdit.split('/');
+    if ((loops.data ?? []).some((loop) => loop.project === project && loop.name === name)) return;
+    setProjectEdit(null);
+    setConflict(false);
+    setError('');
+    setNotice(`${loopLabel(name)} for ${projectLabel(project)} disappeared from the runtime list. Its editor closed; any unsaved edits were discarded.`);
+  }, [loops.data, loops.isSuccess, projectEdit]);
   const grid = loopGrid(list);
   const groups = grid.names.map((name) => ({ name, loops: grid.projects.map((project) => grid.cell(name, project)).filter((loop): loop is LoopView => loop !== undefined) }));
   const enabled = list.filter((l) => l.enabled).length;

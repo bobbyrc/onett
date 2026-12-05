@@ -271,6 +271,18 @@ describe('Loops settings', () => {
     expect(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for onett' }).length).toBeGreaterThan(0);
   });
 
+  it('closes a project editor when its runtime row disappears and leaves other editing available', async () => {
+    const view = renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '20m' } });
+    mocks.loopRows = [row('onett')];
+    view.rerender(<MemoryRouter><Loops /></MemoryRouter>);
+    expect(await screen.findByRole('status')).toHaveTextContent(/disappeared from the runtime list.*any unsaved edits were discarded/i);
+    expect(screen.queryByLabelText('Run every')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    expect(screen.getByRole('region', { name: 'Factory loop defaults' })).toBeTruthy();
+  });
+
   it('preserves interval inheritance when only changing an enabled switch', async () => {
     renderPage();
     fireEvent.click(screen.getAllByRole('checkbox', { name: 'Enable Issue Intake for onett' })[0]);

@@ -37,4 +37,11 @@ describe('loopConfig', () => {
     expect(validLoopDuration('5 minutes')).toBe(false);
     expect(validLoopDuration('0s')).toBe(false);
   });
+
+  it('matches Go duration nanosecond rounding', () => {
+    expect(validLoopDuration('0.1ns')).toBe(false);
+    expect(validLoopDuration('0.9ns')).toBe(false);
+    expect(validLoopDuration('1ns')).toBe(true);
+    expect(validLoopDuration('0.1ns1ns')).toBe(true);
+  });
 });
