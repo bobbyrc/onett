@@ -233,6 +233,11 @@ func buildTaskPrompt(t domain.Task, p *config.Project, parent *domain.Task, conf
 const resumeReportReminder = "When you have done what the owner asks, write your report to `$ONETT_OUTBOX/result.json` again, as your instructions describe. This run's outbox starts empty, so your earlier report is gone."
 
 // interruptedNote is what a run gets when it continues one that onett's restart cut short.
+// harnessSwitchNote opens the first orchestrator turn after the owner moved the chat agent to
+// another harness: the old session cannot be resumed there, so the agent starts without its history.
+const harnessSwitchNote = "This conversation was moved to a different agent harness, so you are starting a new session " +
+	"and do not have the earlier turns. Re-check state with the onett CLI before acting on anything they may have begun.\n\n"
+
 const interruptedNote = "onett was restarted and your previous session was interrupted mid-run. Check the state of your worktree (git status, uncommitted changes, partial edits) and carry on with the task where you left off."
 
 // mergeConflictSection tells the agent which files onett's merge of the base branch left in

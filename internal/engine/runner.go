@@ -365,7 +365,9 @@ func (e *Engine) runTask(ctx context.Context, t domain.Task, run domain.Run, ar 
 	}
 	if len(claimed) > 0 {
 		st.fail = e.failFollowUp(claimed)
-		if prev, ok := e.resumeSession(bg, root); ok {
+		// A session can only be resumed by the harness that began it: after the owner moves the
+		// agent to another harness, the follow-up starts fresh with the full task prompt.
+		if prev, ok := e.resumeSession(bg, root); ok && prev.Harness == agent.Harness {
 			prompt = messagesPrompt(claimed) + attNote + "\n\n" + mergeConflictSection(p, conflicts) + setupNote
 			prompt = strings.TrimRight(prompt, "\n") + "\n\n" + resumeReportReminder
 			resumeID = prev.SessionID

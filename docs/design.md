@@ -359,6 +359,21 @@ too, so a start that failed after ending the run still re-runs the turn on the n
 An interrupted goal turn is taken back out of `turns` and its
 re-run is not judged, so a restart can neither use up a goal's turns nor block it.
 
+**Switching an agent's harness.** The owner may move an agent to another harness (claude to
+codex, say) with work in flight, typically by editing `onett.yaml` and restarting. Two rules make
+that safe. First, a run is read by the harness that started it (the run's `harness`), not the
+agent's harness now, because only that CLI's parser understands its output: a reattached run, or
+an interrupted run's replayed log, uses the run's own harness while it is still in the config, so
+the run finishes as it began. If that harness was removed, the agent is stopped and the run ends
+`interrupted`, and the task's next run starts fresh on the new harness with `interruptedNote`.
+Second, a session is resumed only by the harness that began it, since a session ID means nothing
+to another CLI. A task follow-up whose newest session came from another harness starts fresh with
+the whole task prompt plus the owner's messages. An orchestrator turn finds the harness of the
+conversation's session from the run that reported it; when that differs, the turn starts a new
+session with `harnessSwitchNote`, which tells the agent it has lost the earlier turns. Goal turns
+are orchestrator turns, so goals carry on the same way. Keep the old harness in the config until
+its runs have ended to let them finish rather than restart.
+
 ### Risk and auto-merge **(review)**
 
 Risk is `low < medium < high`. Final risk = max(rules matched by the diff, agent's own rating, the reviewer's rating).
