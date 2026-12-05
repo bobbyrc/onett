@@ -140,6 +140,33 @@ describe('SignIn setup code', () => {
     expect(screen.queryByLabelText('Confirm password')).toBeNull();
   });
 
+  it('ignores a later setup rejection after an earlier request confirms the owner exists', async () => {
+    let rejectFirst!: (error: Error) => void;
+    let rejectSecond!: (error: Error) => void;
+    auth.setUp
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce(() => new Promise((_, reject) => { rejectSecond = reject; }));
+    window.location.hash = '#setup=0a1b2c';
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    window.location.hash = '#setup=1a2b3c';
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await act(async () => rejectFirst(new ApiError(409, 'already configured')));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'new-sign-in-password' } });
+    await act(async () => rejectSecond(new ApiError(403, 'rejected')));
+
+    expect(screen.getByText('An owner account already exists. Sign in.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Password')).toHaveProperty('value', 'new-sign-in-password');
+  });
+
   it('ignores a late rejection when a superseded code is received again', async () => {
     let rejectSetup!: (error: Error) => void;
     auth.setUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectSetup = reject; }));

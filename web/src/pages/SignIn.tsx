@@ -73,10 +73,11 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       else await signIn(username, password);
       // On success the App switches to the signed-in screen and this sheet unmounts.
     } catch (err) {
-      const ownerAlreadyExists = err instanceof ApiError && creating && err.status === 409;
+      const ownerAlreadyExists =
+        err instanceof ApiError && creating && modeRef.current === 'setup' && err.status === 409;
       // A 409 is authoritative even if a replacement link arrived while the request was pending:
       // the server has confirmed that setup is complete, so this tab must offer sign-in.
-      if (creating && !ownerAlreadyExists && receiptID.current !== submittedReceiptID) return;
+      if (creating && !ownerAlreadyExists && (modeRef.current !== 'setup' || receiptID.current !== submittedReceiptID)) return;
       setBusy(false);
       if (ownerAlreadyExists) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
