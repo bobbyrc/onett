@@ -202,6 +202,21 @@ describe('EventStream over WebSocket', () => {
     expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
+  it('refreshes the active view after the first connection attempt fails', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    socket().drop();
+    expect(stream.isStale()).toBe(true);
+    await reconnect();
+    socket().open();
+
+    expect(invalidateQueries).toHaveBeenCalledWith(undefined, { throwOnError: true });
+    expect(stream.isStale()).toBe(true);
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    expect(stream.isStale()).toBe(false);
+  });
+
   it('with no watches, is live on open and invalidates all queries once after a reconnect', async () => {
     const { stream, invalidateQueries } = setup();
     socket().open();

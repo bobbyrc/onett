@@ -51,8 +51,6 @@ export class EventStream {
   // True between a socket's open and its close. Only then can frames be sent.
   private open = false;
   private queryClient: QueryClient | null = null;
-  // Set by the first successful open and kept across stop()/start(), so any later open is a reconnect.
-  private everConnected = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private lastId = 0;
@@ -422,8 +420,7 @@ export class EventStream {
 
     socket.onopen = () => {
       if (this.socket !== socket) return;
-      const reconnected = this.everConnected;
-      this.everConnected = true;
+      const needsRefresh = this.stale;
       this.attempt = 0;
       this.open = true;
       // The server knows no subscriptions on a new socket, so every live watch is sent again.
@@ -434,7 +431,7 @@ export class EventStream {
       this.refreshStatus();
       // Events sent during the outage are not replayed (live-only ones never are), so refetch
       // every query once rather than trust the cache.
-      if (reconnected) {
+      if (needsRefresh) {
         const generation = this.refreshGeneration;
         const client = this.queryClient;
         this.refreshQueries = new Set(client?.getQueryCache().getAll()
@@ -466,24 +463,22 @@ export class EventStream {
       this.open = false;
       this.pendingSubscribes.clear();
       for (const entry of this.watches.values()) entry.acked = false;
-      if (this.everConnected) {
-        this.refreshGeneration += 1;
-        this.connectionGeneration += 1;
-        this.statusListeners.forEach((listener) => listener());
-        const superseded = new Set([...this.refreshFetchOwners]
-          .filter(([, generation]) => generation === this.refreshGeneration - 1)
-          .map(([hash]) => hash));
-        this.refreshQueries = null;
-        this.refreshSucceeded.clear();
-        this.refreshPendingRunLogs.clear();
-        this.refreshRunLogReads.clear();
-        this.refreshFetchOwners.clear();
-        this.refreshRouteChanging = false;
-        this.setStale(true);
-        // A request from this connection must not update the cache and satisfy a later
-        // connection's refresh. Leave unrelated first loads alone.
-        if (superseded.size > 0) void this.queryClient?.cancelQueries?.({ predicate: (query) => superseded.has(query.queryHash) });
-      }
+      this.refreshGeneration += 1;
+      this.connectionGeneration += 1;
+      this.statusListeners.forEach((listener) => listener());
+      const superseded = new Set([...this.refreshFetchOwners]
+        .filter(([, generation]) => generation === this.refreshGeneration - 1)
+        .map(([hash]) => hash));
+      this.refreshQueries = null;
+      this.refreshSucceeded.clear();
+      this.refreshPendingRunLogs.clear();
+      this.refreshRunLogReads.clear();
+      this.refreshFetchOwners.clear();
+      this.refreshRouteChanging = false;
+      this.setStale(true);
+      // A request from this connection must not update the cache and satisfy a later
+      // connection's refresh. Leave unrelated first loads alone.
+      if (superseded.size > 0) void this.queryClient?.cancelQueries?.({ predicate: (query) => superseded.has(query.queryHash) });
       this.refreshStatus();
       if (this.running) void this.recover();
     };
