@@ -3,6 +3,7 @@
 // the file's values itself, so the page always shows what would be saved.
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import type { ReactNode } from 'react';
 import type { SchemaNode } from '../../types';
 import {
   activeVariant,
@@ -10,6 +11,7 @@ import {
   emptyValue,
   envRefName,
   getAt,
+  hasProblemUnder,
   humanizeKey,
   singularize,
   splitOptionsForVariant,
@@ -22,6 +24,7 @@ import { EntryTest } from './EntryTest';
 import { HelpText } from './HelpText';
 import { SecretPicker } from './SecretPicker';
 import { useAgents } from '../../queries';
+import { ProjectEntry, type ProjectSectionView } from './ProjectEntry';
 
 export interface EditContext {
   /** The file with the pending changes applied: what the inputs show. */
@@ -62,6 +65,7 @@ export function NodeEditor({
   ctx,
   nested,
   variantSibling,
+  multiline,
 }: {
   node: SchemaNode;
   path: Path;
@@ -69,6 +73,7 @@ export function NodeEditor({
   nested: boolean;
   /** Set on the discriminator field (`type`): the variant node its value selects. */
   variantSibling?: SchemaNode;
+  multiline?: boolean;
 }) {
   switch (node.type) {
     case 'section':
@@ -82,7 +87,7 @@ export function NodeEditor({
     case 'variant':
       return <VariantEditor node={node} path={path} ctx={ctx} />;
     default:
-      return <FieldRow node={node} path={path} ctx={ctx} variantSibling={variantSibling} />;
+      return <FieldRow node={node} path={path} ctx={ctx} variantSibling={variantSibling} multiline={multiline} />;
   }
 }
 
@@ -189,11 +194,13 @@ function FieldRow({
   path,
   ctx,
   variantSibling,
+  multiline,
 }: {
   node: SchemaNode;
   path: Path;
   ctx: EditContext;
   variantSibling?: SchemaNode;
+  multiline?: boolean;
 }) {
   const id = useId();
   // A pending switch of `type` that would drop options, waiting for a yes or no.
@@ -249,6 +256,15 @@ function FieldRow({
             value={value}
             invalid={issues.length > 0}
             onChange={onChange}
+          />
+        ) : multiline && node.type === 'string' ? (
+          <textarea
+            id={id}
+            className="config-input config-textarea"
+            rows={4}
+            aria-invalid={issues.length > 0 || undefined}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(event.target.value === '' ? undefined : event.target.value)}
           />
         ) : (
           <ScalarInput
@@ -390,6 +406,165 @@ function scrollIntoView(el: HTMLElement | null) {
 /** The one inline question open on a map entry, so only one entry asks at a time. */
 type EntryAction = { op: 'remove' | 'rename'; name: string } | null;
 
+function ProjectMapEditor({
+  node,
+  item,
+  path,
+  ctx,
+  names,
+  focused,
+}: {
+  node: SchemaNode;
+  item: SchemaNode;
+  path: Path;
+  ctx: EditContext;
+  names: string[];
+  focused?: string;
+}) {
+  const value = getAt(ctx.draft, path);
+  const projects = (value ?? {}) as Record<string, Record<string, unknown>>;
+  const fields = item.fields ?? [];
+  const field = (key: string) => fields.find((candidate) => candidate.key === key);
+  const [action, setAction] = useState<EntryAction>(null);
+  const [renameTo, setRenameTo] = useState('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const projectPath = (name: string): Path => [...path, name];
+  const projectValue = (name: string) => projects[name] ?? {};
+  const problemKeys = [...ctx.problems.keys()];
+  const hasProblems = (name: string, keys: string[]) =>
+    keys.some((key) => hasProblemUnder(problemKeys, [...projectPath(name), key]));
+  const renderField = (name: string, key: string, multiline = false, help?: string) => {
+    const node = field(key);
+    if (!node) return null;
+    return (
+      <NodeEditor
+        key={key}
+        node={help ? { ...node, help } : node}
+        path={[...projectPath(name), key]}
+        ctx={ctx}
+        nested={true}
+        multiline={multiline}
+      />
+    );
+  };
+  const count = (v: unknown) => Array.isArray(v) ? v.length : 0;
+  const summaries = (name: string): { rowSummary: string; sections: ProjectSectionView[] } => {
+    const project = projectValue(name);
+    const loopNode = field('loops');
+    const loopValues = (project.loops ?? {}) as Record<string, unknown>;
+    const loopFields = (loopNode?.fields ?? []).filter((loop) => Object.hasOwn(loopValues, loop.key));
+    const loopSummary = loopFields.map((loop) => humanizeKey(loop.key)).join(', ');
+    const env = (project.env ?? {}) as Record<string, unknown>;
+    const observers = Array.isArray(project.observe) ? project.observe as Record<string, unknown>[] : [];
+    const roles = (project.agents ?? {}) as Record<string, unknown>;
+    const routing = (project.routing ?? {}) as Record<string, unknown>;
+    const setupCount = count(project.setup);
+    const checkCount = count(project.checks);
+    const deploy = project.deploy as Record<string, unknown> | undefined;
+    const deploySummary = deploy?.type === 'command' ? 'Run a command' : deploy?.type === 'noop' ? 'No deploy' : 'No deploy';
+    const repo = typeof project.repo === 'string' && project.repo ? project.repo : 'Repository not set';
+    const branch = typeof project.default_branch === 'string' && project.default_branch ? project.default_branch : 'Default branch';
+    const rowSummary = [repo, branch, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
+    const observerSummary = observers.map((observer) => String(observer.name || observer.type || 'observer')).join(', ') || 'none';
+    const agentSummary = [...Object.keys(roles), ...Object.keys(routing).map((key) => `${key} route`)].join(', ') || 'none';
+    const byId = (id: string, title: string, keys: string[], summary: string, content: ReactNode): ProjectSectionView => ({
+      id,
+      title,
+      summary,
+      content,
+      hasProblem: hasProblems(name, keys),
+    });
+    const groups = [
+      byId('basics', 'Basics', ['repo', 'default_branch', 'policy', 'instructions', 'paused'], '', <>
+        {renderField(name, 'repo')}
+        {renderField(name, 'default_branch')}
+        {renderField(name, 'policy')}
+        {renderField(name, 'instructions', true, "Added to every agent's instructions for this project.")}
+        {renderField(name, 'paused')}
+      </>),
+      byId('setup', 'Before every task', ['setup', 'checks'], `${setupCount} setup, ${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`, <>
+        {renderField(name, 'setup')}
+        {renderField(name, 'checks')}
+      </>),
+      byId('environment', 'Environment for agents', ['env'], `${Object.keys(env).length} ${Object.keys(env).length === 1 ? 'variable' : 'variables'}`, renderField(name, 'env')),
+      byId('deploy', 'Deploy', ['deploy'], `${deploySummary}${project.deploy && project.health_url ? ', health check' : ''}`, renderField(name, 'deploy')),
+      byId('watch', 'Watch production', ['observe'], observerSummary, renderField(name, 'observe')),
+      byId('issues', 'Issues', ['intake'], '', renderField(name, 'intake')),
+      byId('agents', 'Agents and routing for this project', ['agents', 'routing'], agentSummary, <>
+        {renderField(name, 'agents')}
+        {renderField(name, 'routing')}
+      </>),
+      byId('loops', 'Loop overrides', ['loops'], loopSummary, <ProjectLoops
+        node={loopNode}
+        path={[...projectPath(name), 'loops']}
+        value={loopValues}
+        ctx={ctx}
+      />),
+      byId('advanced', 'Advanced', ['path'], '', renderField(name, 'path', false,
+        "Leave blank to let onett keep its own copy in its data directory. Set a path only for a checkout dedicated to onett. onett can rewrite that checkout's Git settings, replace its origin remote with the configured repository, and, if the checkout is clean, switch it to the latest commit on the project's configured branch without keeping a branch checked out (detached HEAD).")),
+    ];
+    return { rowSummary, sections: groups };
+  };
+
+  const renameEntry = (oldName: string) => {
+    const next = renameTo.trim();
+    if (!next) return setRenameError('Enter a name.');
+    if (next === oldName) return setAction(null);
+    if (names.includes(next)) return setRenameError(`A project named ${next} already exists.`);
+    ctx.clearValue(projectPath(oldName));
+    ctx.setValue(projectPath(next), projectValue(oldName));
+    setAction(null);
+    setRenameError(null);
+  };
+
+  return (
+    <section className="config-section">
+      <BlockHead node={node} path={path} ctx={ctx} label="Projects" />
+      {names.map((name) => {
+        const openAction = action?.name === name ? action.op : null;
+        const { rowSummary, sections } = summaries(name);
+        const actions = openAction === 'remove' ? <>
+          <span>Remove {name}?</span>
+          <button type="button" className="link-button" onClick={() => { ctx.clearValue(projectPath(name)); setAction(null); }}>Yes</button>
+          <button type="button" className="link-button" onClick={() => setAction(null)}>No</button>
+        </> : <>
+          <button type="button" className="link-button" onClick={() => { setAction({ op: 'rename', name }); setRenameTo(name); setRenameError(null); }}>Rename</button>
+          <button type="button" className="link-button" onClick={() => setAction({ op: 'remove', name })}>Remove</button>
+        </>;
+        return <div key={name}>
+          <ProjectEntry name={name} summary={rowSummary} focused={focused === name} actions={actions} sections={sections} />
+          {openAction === 'rename' ? <form className="config-rename" onSubmit={(event) => { event.preventDefault(); renameEntry(name); }}>
+            <input className="config-input" aria-label={`New name for ${name}`} value={renameTo} onChange={(event) => setRenameTo(event.target.value)} />
+            <button type="submit" className="btn btn-secondary">Rename</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setAction(null)}>Cancel</button>
+            {renameError ? <p className="error-line">{renameError}</p> : null}
+          </form> : null}
+          <Issues messages={issuesAt(ctx, projectPath(name))} />
+        </div>;
+      })}
+      <p className="muted small">To add a project, use <Link to="/projects?add=1">Add project</Link> on the Projects page: onett checks the repository first.</p>
+    </section>
+  );
+}
+
+function ProjectLoops({ node, path, value, ctx }: { node?: SchemaNode; path: Path; value: Record<string, unknown>; ctx: EditContext }) {
+  const fields = node?.fields ?? [];
+  const configured = fields.filter((field) => Object.hasOwn(value, field.key));
+  const choices = fields.filter((field) => !Object.hasOwn(value, field.key));
+  const [choice, setChoice] = useState('');
+  return <div className="project-loop-overrides">
+    {configured.length ? configured.map((loop) => <NodeEditor key={loop.key} node={loop} path={[...path, loop.key]} ctx={ctx} nested={true} />) : <p className="muted">This project uses the global loop settings. Change them under Loops.</p>}
+    {choices.length ? <div className="project-loop-add">
+      <label htmlFor={`${path.join('-')}-add`}>Override a loop for this project</label>
+      <select id={`${path.join('-')}-add`} className="config-input" value={choice} onChange={(event) => setChoice(event.target.value)}>
+        <option value="">Choose a loop</option>
+        {choices.map((loop) => <option key={loop.key} value={loop.key}>{humanizeKey(loop.key)}</option>)}
+      </select>
+      <button type="button" className="btn btn-secondary" disabled={!choice} onClick={() => { if (choice) ctx.setValue([...path, choice], emptyValue(fields.find((loop) => loop.key === choice)!)); setChoice(''); }}>Add override</button>
+    </div> : null}
+  </div>;
+}
+
 function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: EditContext }) {
   const value = getAt(ctx.draft, path);
   const names =
@@ -402,6 +577,10 @@ function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
   // Only a top-level map (path of one key) takes the link's entry; nested maps ignore it.
   const focused =
     path.length === 1 && ctx.focusEntry && names.includes(ctx.focusEntry) ? ctx.focusEntry : undefined;
+
+  if (path.length === 1 && path[0] === 'projects' && item.type === 'section') {
+    return <ProjectMapEditor node={node} item={item} path={path} ctx={ctx} names={names} focused={focused} />;
+  }
 
   const add = (name: string) => ctx.setValue([...path, name], emptyValue(item));
 

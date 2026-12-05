@@ -2,7 +2,7 @@
 // fields on the right. Edits go into a change list; the draft shown is the file with those
 // changes applied. Save sends the list in one request; nothing is written before that.
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useSaveConfigDocument } from '../../queries';
 import type { ConfigChange, ConfigDocument, ConfigProblem } from '../../types';
 import { addChange, applyChanges, clearChange, problemsByPath } from '../../lib/configDoc';
@@ -35,6 +35,7 @@ export function ConfigEditor({
   onOpenSetup: () => void;
 }) {
   const save = useSaveConfigDocument();
+  const navigate = useNavigate();
   const [changes, setChanges] = useState<ConfigChange[]>([]);
   const [problems, setProblems] = useState<ConfigProblem[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -127,10 +128,26 @@ export function ConfigEditor({
   };
 
   const count = changes.length;
+  const selectGroup = (id: string) => {
+    const group = CONFIG_GROUPS.find((candidate) => candidate.id === id);
+    if (!group) return;
+    if (group.link) {
+      navigate(group.link);
+      return;
+    }
+    setSectionKey(group.id);
+    if (entryKey) setEntryKey('');
+  };
 
   return (
     <div className="config-editor">
       <div className="config-layout">
+        <label className="config-nav-select-label">
+          <span>Settings group</span>
+          <select className="config-input config-nav-select" aria-label="Settings group" value={active.id} onChange={(event) => selectGroup(event.target.value)}>
+            {CONFIG_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
+          </select>
+        </label>
         <nav className="config-nav" aria-label="Config sections">
           {CONFIG_GROUPS.map((group) => {
             if (group.link) {
@@ -151,8 +168,7 @@ export function ConfigEditor({
                 className={cx('config-nav-item', on && 'active')}
                 aria-current={on ? 'true' : undefined}
                 onClick={() => {
-                  setSectionKey(group.id);
-                  if (entryKey) setEntryKey('');
+                  selectGroup(group.id);
                 }}
               >
                 <span>{group.label}</span>
