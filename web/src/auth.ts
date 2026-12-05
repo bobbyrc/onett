@@ -54,6 +54,7 @@ let state: AuthState = { status: 'loading', delayed: false };
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let slowTimer: ReturnType<typeof setTimeout> | null = null;
 let readID = 0;
+let readController: AbortController | null = null;
 
 function dispatch(event: AuthEvent): void {
   const next = nextState(state, event);
@@ -76,6 +77,9 @@ export function getAuthState(): AuthState {
 /** Asks the server who is signed in. Called once at startup, and again after a self role change. */
 export async function loadAuthState(automatic = false): Promise<void> {
   const id = ++readID;
+  readController?.abort();
+  const controller = new AbortController();
+  readController = controller;
   if (retryTimer !== null) {
     clearTimeout(retryTimer);
     retryTimer = null;
@@ -89,7 +93,7 @@ export async function loadAuthState(automatic = false): Promise<void> {
     }
   }, SLOW_MS);
   try {
-    const res = await api.getAuthState();
+    const res = await api.getAuthState(controller.signal);
     if (id !== readID) return;
     if (slowTimer !== null) clearTimeout(slowTimer);
     dispatch({ type: 'loaded', setupRequired: res.setup_required, user: res.user });
@@ -108,6 +112,9 @@ export async function loadAuthState(automatic = false): Promise<void> {
 /** Reads the current session after a submission whose response may have been lost. */
 export async function checkAuthState(): Promise<AuthState> {
   const id = ++readID;
+  readController?.abort();
+  const controller = new AbortController();
+  readController = controller;
   if (retryTimer !== null) clearTimeout(retryTimer);
   if (slowTimer !== null) clearTimeout(slowTimer);
   retryTimer = null;
@@ -116,8 +123,8 @@ export async function checkAuthState(): Promise<AuthState> {
   let res: AuthStateResponse;
   try {
     res = await Promise.race([
-      api.getAuthState(),
-      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Auth check timed out')), SLOW_MS); }),
+      api.getAuthState(controller.signal),
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => { controller.abort(); reject(new Error('Auth check timed out')); }, SLOW_MS); }),
     ]);
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);

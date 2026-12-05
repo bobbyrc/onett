@@ -39,10 +39,12 @@ describe('auth connection recovery', () => {
     const auth = await import('./auth');
 
     const oldRead = auth.loadAuthState();
+    const oldSignal = api.getAuthState.mock.calls[0][0] as AbortSignal;
     await vi.advanceTimersByTimeAsync(5_000);
     expect(auth.getAuthState()).toEqual({ status: 'loading', delayed: true });
 
     const newRead = auth.loadAuthState();
+    expect(oldSignal.aborted).toBe(true);
     latest.resolve({ setup_required: false, user: alice });
     await newRead;
     first.resolve({ setup_required: true, user: null });
@@ -74,9 +76,11 @@ describe('auth connection recovery', () => {
     const auth = await import('./auth');
 
     const stalled = auth.checkAuthState();
+    const stalledSignal = api.getAuthState.mock.calls[0][0] as AbortSignal;
     const timedOut = expect(stalled).rejects.toThrow('Auth check timed out');
     await vi.advanceTimersByTimeAsync(5_000);
     await timedOut;
+    expect(stalledSignal.aborted).toBe(true);
     await expect(auth.checkAuthState()).resolves.toEqual({ status: 'setup' });
     expect(auth.getAuthState()).toEqual({ status: 'setup' });
   });
