@@ -1952,7 +1952,7 @@ a.board-window:hover .board-name {
 
 .agent-prompt-error {
   margin-top: 8px;
-  color: var(--error);
+  color: var(--danger);
 }
 
 .agent-prompt-error summary,

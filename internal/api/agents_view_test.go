@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -91,4 +92,19 @@ func TestAgentsViewProjectQuery(t *testing.T) {
 
 	rec := x.call(t, http.MethodGet, "/api/v1/agents?project=nope", "")
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestAgentsViewFindsCommandConfiguredThroughEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "codex-wrapper")
+	require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("ONETT_CODEX_PATH", command)
+	t.Setenv("PATH", t.TempDir())
+
+	x := newHarness(t)
+	withConfig(t, x, "harnesses:\n  codex:\n    type: codex\n    command: [\"${ONETT_CODEX_PATH}\"]\n")
+
+	views := agentViews(t, x, "/api/v1/agents")
+	assert.True(t, views["senior-engineer"].HarnessCLIFound)
+	assert.NotContains(t, views["senior-engineer"].Harness, command)
 }

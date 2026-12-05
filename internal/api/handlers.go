@@ -730,7 +730,9 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		a := agents[name]
 		found, seen := cliFound[a.Harness]
 		if !seen {
-			found = harnessCLIFound(cfg.Harness[a.Harness])
+			// The raw config holds the expanded command used by the runner. The redacted
+			// copy masks environment values, which would make a valid command look missing.
+			found = harnessCLIFound(raw.Harness[a.Harness])
 			cliFound[a.Harness] = found
 		}
 		kinds := kindsByAgent[name]
