@@ -34,7 +34,12 @@ export function needAnchor(key: string): string {
 
 function linkFor(need: Need): VerdictLink {
   const target = needAnchor(need.key);
-  if (need.kind === 'approval') return { label: `${capFirst(words(need.approval.kind))} approval on ${need.project}`, target };
+  if (need.kind === 'approval') {
+    return {
+      label: `${capFirst(words(need.approval.kind))} approval on ${need.project}: ${short(approvalSubject(need.approval))}`,
+      target,
+    };
+  }
   const { problem } = need;
   if (problem.kind === 'blocked_tasks') {
     return { label: problem.count >= 2 ? `${problem.count} blocked on ${need.project}` : `Blocked on ${need.project}`, target };

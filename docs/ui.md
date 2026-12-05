@@ -82,12 +82,13 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
 - **ApprovalCard**: a call item (see Overview). Under the title: status, kind, project, task,
   when requested. Then the gate: the task's risk badge and risk reasons, and the commit the
   approval covers (short SHA, PR link, "a new push withdraws this approval"). Then "What changed"
-  (the task summary, clamped to 3 lines with "show more"; Approvals page only), the decision
+  (the task summary, clamped to 3 lines with "show more"; Approvals page only), before the decision
   (optional note, "Approve merge" for merge approvals or "Approve", and Reject), and only then the
   reviewer's summary, so the decision stays in the first screen on a phone. The approval's reason
   is shown for other kinds, or when the task failed to load; a merge approval's reason only
   repeats the gate's risk and reasons and adds a bare PR link, so it is hidden once the task
-  and its risk are loaded. The heading keeps the full title ("Merge: … (#297)").
+  and its risk are loaded. The heading keeps the full title ("Merge: … (#297)"). The Overview
+  sentence and its jump links use the title without the leading "Merge: ".
 - Buttons: primary (ink fill), secondary (ink outline), danger (stop-red outline), danger-fill,
   ghost. Every destructive action asks for confirmation inline (button turns into "Confirm?"
   for 3s).

@@ -217,8 +217,13 @@ describe('verdictFor, the rest of the sentence when more needs wait', () => {
     const v = verdictFor(input({ needs }));
     expect(v.head).toBe('2 things need you');
     expect(v.rest).toBe('Disk full. Start there.');
-    expect(v.then).toEqual([{ label: 'Merge approval on app', target: 'need-approval:a1' }]);
+    expect(v.then).toEqual([{ label: 'Merge approval on app: Add login', target: 'need-approval:a1' }]);
     expect(v.more).toBe(0);
+  });
+
+  it('approval jump links use the cleaned merge title', () => {
+    const needs = buildNeeds([problem({ title: 'Disk full' })], [approval({ title: 'Merge: Show elapsed time (#297)' })]);
+    expect(verdictFor(input({ needs })).then[0].label).toBe('Merge approval on app: Show elapsed time (#297)');
   });
 
   it('a title ending in a full stop gets no extra one before "Start there"', () => {
@@ -258,7 +263,7 @@ describe('verdictFor, the rest of the sentence when more needs wait', () => {
       'Blocked on onett',
       '2 loops failing on widgets',
       'Goal blocked on widgets',
-      'Merge approval on onett',
+      'Merge approval on onett: Add login',
     ]);
   });
 

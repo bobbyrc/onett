@@ -1151,6 +1151,16 @@ const T_ELAPSED = task(431, {
   pr_number: 297,
   pr_url: PR + '/297',
 });
+const T_BACKUP = task(433, {
+  id: ulid(433),
+  project: 'home-lab',
+  title: 'Rotate the backup bucket credentials',
+  status: 'awaiting_approval',
+  risk: 'high',
+  risk_reasons: ['Touches infra/secrets/** (rule: secrets)'],
+  pr_number: 58,
+  pr_url: PR + '/58',
+});
 const T_CHAT = task(441, { id: ulid(441), project: 'onett', title: 'Fix chat threads: system-started turns, viewport scroll, internal links', status: 'running' });
 const A_ELAPSED: Approval = {
   id: ulid(430),
@@ -1168,8 +1178,8 @@ const A_BACKUP: Approval = {
   id: ulid(432),
   task_id: ulid(433),
   project: 'home-lab',
-  title: 'Merge: Rotate the backup bucket credentials (#12)',
-  reason: `Risk **high**: Changes which credentials the nightly backup uses\n\n${PR}/12`,
+  title: `Merge: ${T_BACKUP.title} (#${T_BACKUP.pr_number})`,
+  reason: `Risk **${T_BACKUP.risk}**: ${(T_BACKUP.risk_reasons ?? []).join('; ')}\n\n${T_BACKUP.pr_url}`,
   created_at: ago(180),
 };
 const P_DENIED: Problem = {
@@ -1271,16 +1281,7 @@ export const overviewBusy: OverviewState = {
     T_DENIED,
     T_ELAPSED,
     T_CHAT,
-    task(433, {
-      id: ulid(433),
-      project: 'home-lab',
-      title: 'Rotate the backup bucket credentials',
-      status: 'awaiting_approval',
-      risk: 'high',
-      risk_reasons: ['Touches infra/secrets/** (rule: secrets)'],
-      pr_number: 58,
-      pr_url: PR + '/58',
-    }),
+    T_BACKUP,
     task(443, { id: ulid(443), project: 'widgets', title: 'Fix flaky widget cache test', status: 'running' }),
   ],
   runs: [
