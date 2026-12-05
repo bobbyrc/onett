@@ -340,7 +340,22 @@ describe('Loops settings', () => {
     expect(enabledControl).toHaveValue('off');
     fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '8m' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    expect(await screen.findByRole('status')).toHaveTextContent('Is off.');
+    expect(await screen.findByRole('status')).toHaveTextContent('Is off; interval is 8m.');
+    expect(screen.getByRole('status')).toHaveTextContent('interval is 8m.');
+  });
+
+  it('uses readable loop names and explains conditional project defaults in the editor', () => {
+    mocks.loopRows = [
+      { ...row('onett', false), name: 'retro' },
+      { ...row('onett', false), name: 'self_update' },
+    ];
+    const { container } = renderPage();
+    expect(container.querySelector('.loop-id')).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Retro for onett' })[0]);
+    expect(screen.getAllByText(/enabled by default only for the self project/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit Self Update for onett' })[0]);
+    expect(screen.getAllByText(/needs an update command/).length).toBeGreaterThan(0);
   });
 
   it('hides editing controls from viewers', () => {

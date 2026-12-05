@@ -12,18 +12,10 @@
 
 /* ---- shared cell parts ---- */
 
-/* The readable name, with the id config and the API use under it in small mono. */
+/* The readable name used in the grouped loop heading. */
 .loop-label {
   display: block;
   font-weight: 600;
-}
-
-.loop-id {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-  overflow-wrap: anywhere;
 }
 
 .loop-status {
@@ -148,6 +140,10 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
+}
+
+.loop-conditional-help {
+  margin: 6px 0 0;
 }
 
 .loop-inline-actions {
