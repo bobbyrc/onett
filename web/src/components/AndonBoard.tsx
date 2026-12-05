@@ -22,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0 }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -35,11 +35,10 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0 }: { need
   if (projects.data.length === 0) {
     return (
       // Only an owner has the Add project button there.
-      <p className="empty ov-lanes-empty">
-        {owner ? 'No projects yet. Add one on the ' : 'No projects yet. An owner can add one on the '}
-        <Link to="/projects">Projects page</Link>
-        {owner ? ' and it appears here.' : '.'}
-      </p>
+      <section className="empty ov-lanes-empty" aria-label="Projects">
+        <p>{owner ? 'Project activity appears here after you add a project.' : 'Project activity appears here after an owner adds a project.'}</p>
+        {owner && showProjectAction ? <Link className="btn btn-primary" to="/projects?add=1">Add a project</Link> : null}
+      </section>
     );
   }
 
@@ -143,6 +142,7 @@ export function LineWindow() {
   const stats = useStats();
   const toggle = useTogglePause();
   const canOperate = useCan('operate');
+  const projects = useProjects();
   const paused = control.data?.paused ?? false;
   const s = stats.data;
 
@@ -150,7 +150,7 @@ export function LineWindow() {
     <div className="board-line">
       <span className="board-line-state">
         <span className={`lamp ${control.data ? (paused ? 'lamp-stop' : 'lamp-run') : 'lamp-off'}`} aria-hidden="true" />
-        {control.data ? (paused ? 'Line paused' : 'Line running') : 'Line'}
+        {control.data ? (paused ? 'Line paused' : projects.isSuccess && projects.data.length === 0 ? 'Line ready' : 'Line running') : 'Line'}
       </span>
       {paused ? (
         <span className="board-line-pause">
