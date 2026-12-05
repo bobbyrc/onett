@@ -764,6 +764,41 @@ for (const vp of VIEWPORTS) {
       expect(held).toHaveLength(1);
     });
 
+    test('leaving Chat does not wait for its held reconnect log read', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<{ drop: () => void }> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldLogs.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await page.getByRole('link', { name: 'Users' }).click();
+      await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+      await expect(warning).toHaveCount(0);
+      expect(heldLogs.length).toBeGreaterThan(0);
+    });
+
     test('a completed reconnect log catch-up satisfies a run revealed by its conversation', async ({ page }) => {
       await mockBackend(page);
       const discoveredRun = 'run-already-catching-up';

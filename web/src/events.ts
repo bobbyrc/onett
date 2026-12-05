@@ -174,14 +174,16 @@ export class EventStream {
 
   /** Marks the router's destination view as mounted so reconnect readiness uses its queries. */
   routeSettled(runLogs?: readonly RunLogTarget[]): void {
-    if (!this.refreshQueries || !this.refreshRouteChanging) return;
-    this.refreshRouteChanging = false;
+    if (!this.refreshQueries) return;
     if (runLogs) {
       const visible = new Set(runLogs.map(runLogKey));
       for (const id of this.refreshPendingRunLogs) if (!visible.has(id)) this.refreshPendingRunLogs.delete(id);
     } else {
       this.refreshPendingRunLogs.clear();
     }
+    // The shell reports every committed route, even when the preceding route signal or observer
+    // cleanup already settled. Always scope pending log reads to that destination.
+    this.refreshRouteChanging = false;
     this.finishRefreshIfReady();
   }
 
