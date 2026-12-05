@@ -24,6 +24,7 @@ export const keys = {
   approvalList: (status: string) => ['approvals', status] as const,
   deploymentsAll: ['deployments'] as const,
   deploymentList: (filters: object) => ['deployments', filters] as const,
+  deploymentPageList: (filters: object) => ['deployments', 'page', filters] as const,
   signalsAll: ['signals'] as const,
   signalList: (filters: object) => ['signals', filters] as const,
   frictionAll: ['friction'] as const,
