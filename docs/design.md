@@ -592,6 +592,9 @@ exits non-zero, and the outcome (ok or rolled back) that the next daemon reports
 updater's own output lines in between are not stamped. The updater must outlive the daemon it
 restarts, so its output goes straight to the file; stamping each line would put a pipe under it,
 and a pipe whose reader dies kills the writer (SIGPIPE) in the middle of an update.
+The dogfood updater labels candidate and rollback outcomes separately. A failed launch or final
+health probe includes a bounded diagnostic in that log. The startup result carries the candidate
+failure reason.
 
 The retro loop (`loops.retro`, default every 24h) is the factory's retrospective. Each day, code
 gathers the evidence of the last `lookback` (blocked and failed tasks with their reasons,

@@ -110,12 +110,22 @@ stop_daemon() {
 }
 
 # restart_daemon restarts the daemon on the binary now at $bin and waits until it answers with
-# version $1. Under launchd, killing the daemon would only make launchd start it again, so the
-# service is restarted through launchd (`onett service install` on an installed service).
+# version $1. $2 labels the attempt as candidate or rollback in the log. Under launchd, killing
+# the daemon would only make launchd start it again, so restart through `onett service install`.
 restart_daemon() {
+  local expected=$1 phase=$2 status observed probe
+  local diagnostics=$tmp/restart-diagnostics
+  restart_failure="daemon launch failed"
   if [ "$service" = yes ]; then
-    "$bin" service install >/dev/null || return 1
+    "$bin" service install >"$diagnostics" 2>&1 || {
+      status=$?
+      echo "update.sh: $phase ($expected) launch failed (exit $status; daemon log: $log)" >&2
+      tail -c 512 "$diagnostics" >&2
+      echo >&2
+      return 1
+    }
   else
+    echo "update.sh: $phase ($expected) restarting on port $port"
     stop_daemon
     if [ -x "$DOGFOOD/run-daemon.sh" ]; then
       nohup "$DOGFOOD/run-daemon.sh" >>"$log" 2>&1 </dev/null &
@@ -124,10 +134,25 @@ restart_daemon() {
     fi
     disown
   fi
+  restart_failure="daemon health check failed"
   for _ in $(seq 1 60); do
-    [ "$(curl -sf "http://$addr/api/v1/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')" = "$1" ] && return 0
+    if observed=$(curl -sfS "http://$addr/api/v1/health" 2>"$diagnostics" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'); then
+      if [ "$observed" = "$expected" ]; then
+        echo "update.sh: $phase ($expected) is healthy"
+        return 0
+      fi
+      probe="reported version: ${observed:-missing}"
+    else
+      probe="probe exited $?"
+    fi
     sleep 0.5
   done
+  printf 'update.sh: %s (%s) health check failed at %s (%.160s; daemon log: %s)\n' \
+    "$phase" "$expected" "$addr" "$probe" "$log" >&2
+  if [ -s "$diagnostics" ]; then
+    tail -c 512 "$diagnostics" >&2
+    echo >&2
+  fi
   return 1
 }
 
@@ -156,11 +181,11 @@ preflight_state() {
 }
 
 # rollback puts the previous binary back and restarts the daemon on it. $1 is the reason for the
-# result file, empty for a daemon that did not come up.
+# result file.
 rollback() {
-  write_result rolled_back "${1:-}"
+  write_result rolled_back "$1"
   cp "$bin.prev" "$bin.new" && mv "$bin.new" "$bin"
-  restart_daemon "$old" || echo "update.sh: $old did not come up either" >&2
+  restart_daemon "$old" rollback
 }
 
 old=$("$bin" version | awk '{print $2}')
@@ -170,9 +195,9 @@ preflight_before=$(preflight_state)
 cp "$bin" "$bin.prev"
 cp "$tmp/onett" "$bin.new" && mv "$bin.new" "$bin"
 write_result ok
-if ! restart_daemon "$new"; then
-  echo "update.sh: $new did not come up healthy; restoring $old (see $log)" >&2
-  rollback
+if ! restart_daemon "$new" candidate; then
+  echo "update.sh: restoring $old" >&2
+  rollback "$restart_failure"
   exit 1
 fi
 # The new daemon runs its first preflight when the scheduler next passes; give it 30 seconds.
