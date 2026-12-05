@@ -177,7 +177,7 @@ export function Loops() {
       setProjectEnabled(loopEnabledChoice(enabledValue));
       setProjectEnabledEdited(false);
       setProjectEvery(typeof everyValue === 'string' ? everyValue : list.find((item) => item.project === project && item.name === loop)?.every ?? '5m');
-      setProjectEveryOverridden(typeof everyValue === 'string');
+      setProjectEveryOverridden(everyValue !== undefined);
       setProjectEveryEdited(false);
     } else if (factoryOpen) {
       const settings = asRecord(asRecord(latest.data.document).loops);

@@ -674,6 +674,36 @@ describe('Loops settings', () => {
     ]);
   });
 
+  it('keeps a numeric zero project interval override clearable after conflict recovery', async () => {
+    const { ConfigApiError } = await import('../api');
+    const latest = {
+      ...configDoc,
+      version: 'v2',
+      document: {
+        ...configDoc.document,
+        projects: { ...configDoc.document.projects, home: { loops: { issue_intake: { enabled: false, every: 0 } } } },
+      },
+    };
+    mocks.document = latest;
+    mocks.documentRefetch.mockResolvedValue({ isError: false, data: latest });
+    mocks.save.mockRejectedValueOnce(new ConfigApiError(409, 'changed', []));
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Load latest settings' }))[0]);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Use factory interval' })[0]).toBeEnabled());
+    expect(screen.getAllByRole('combobox', { name: 'Enabled' })[0]).toHaveValue('off');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Use factory interval' })[0]);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
+    ]);
+  });
+
   it('restores keyboard focus to Edit factory defaults after Cancel', () => {
     renderPage();
     const opener = screen.getByRole('button', { name: 'Edit factory defaults' });
