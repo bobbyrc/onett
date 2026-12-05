@@ -53,7 +53,9 @@ function LoopName({ name }: { name: string }) {
 function Problem({ text }: { text: string }) {
   if (!text) return null;
   if (text.startsWith('Configure a factory update command before turning Self-update on.')) return <p className="error-line" role="alert">Configure a factory update command before turning Self-update on. <Link to="/config?section=self-update">Self-update settings</Link></p>;
+  if (text.startsWith('Configure a project update command before turning Self-update on.')) return <p className="error-line" role="alert">Configure an update command for this project before turning Self-update on. <Link to="/config?section=projects">Project settings</Link></p>;
   if (text.startsWith('Onett couldn’t save Self-update as On.')) return <p className="error-line" role="alert">Onett couldn’t save Self-update as On. Configure an update command in <Link to="/config?section=self-update">Self-update settings</Link>, or choose a different Enabled setting.</p>;
+  if (text.startsWith('Onett couldn’t save Self-update as On for this project.')) return <p className="error-line" role="alert">Onett couldn’t save Self-update as On for this project. Configure an update command in <Link to="/config?section=projects">Project settings</Link>, or choose a different Enabled setting.</p>;
   return <p className="error-line" role="alert">{text}</p>;
 }
 
@@ -205,6 +207,9 @@ export function Loops() {
         setRuntimeStale(true);
         return { rows: runtime.data, failed: true };
       }
+      if (settings.data) setDraftDocument(settings.data);
+      setError('');
+      setNotice('');
       setRuntimeStale(false);
       return { rows: runtime.data, failed: false };
     }
@@ -248,10 +253,11 @@ export function Loops() {
         ? failure.problems.map((p) => p.message).join(' ') || (err instanceof Error ? err.message : 'Loop settings were refused.')
         : err instanceof Error ? err.message : 'Loop settings couldn’t be saved.');
       const missingUpdateCommand = failure.kind === 'problems'
-        ? failure.problems.some((problem) => problem.path.includes('loops.self_update.command') && /required/i.test(problem.message))
-        : failure.kind === 'error' && err instanceof Error && /loops\.self_update\.command.*required/i.test(err.message);
+        ? failure.problems.find((problem) => problem.path.includes('loops.self_update.command') && /required/i.test(problem.message))
+        : failure.kind === 'error' && err instanceof Error && /(?:projects\.[^.]+\.)?loops\.self_update\.command.*required/i.test(err.message) ? { path: err.message.includes('projects.') ? 'projects' : 'loops' } : undefined;
       if (loop === 'self_update' && values.enabled === true && missingUpdateCommand) {
-        const hint = 'Configure a factory update command before turning Self-update on.';
+        const isProjectCommand = missingUpdateCommand.path.startsWith('projects.');
+        const hint = isProjectCommand ? 'Configure a project update command before turning Self-update on.' : 'Configure a factory update command before turning Self-update on.';
         if (project) setProjectErrors((previous) => ({ ...previous, [projectEditKey(project, loop)]: hint }));
         else setError(hint);
       }

@@ -467,6 +467,41 @@ describe('Loops settings', () => {
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
   });
 
+  it('reconciles the draft with the applied config after a later refresh succeeds', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was applied, but the daemon could not reload it: listener failed'));
+    const applied = { ...configDoc, version: 'v2', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: true, every: '10m' } } } };
+    mocks.documentRefetch.mockImplementation(async () => {
+      mocks.document = applied;
+      return { isError: false, data: applied };
+    });
+    mocks.refreshedRows = [row('onett', true, '10m'), row('home', false, '12m')];
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Settings saved. Onett couldn’t reload the settings:');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.queryAllByText(/Settings saved\. Onett couldn’t reload the settings/)).toHaveLength(0));
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Factory loop defaults' })).toBeNull());
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('points project Self-update command refusals to project settings', async () => {
+    mocks.loopRows = [{ ...row('onett', false), name: 'self_update' }];
+    const { ConfigApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ConfigApiError(422, 'invalid', [{ path: 'projects.onett.loops.self_update.command', message: 'required' }]));
+    renderPage();
+    fireEvent.change(screen.getAllByLabelText('Enabled for Self Update for onett')[0], { target: { value: 'on' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    const links = await screen.findAllByRole('link', { name: 'Project settings' });
+    expect(links.every((link) => link.getAttribute('href') === '/config?section=projects')).toBe(true);
+    expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('for this project'))).toBe(true);
+    expect(screen.getAllByLabelText('Enabled').some((control) => (control as HTMLSelectElement).value === 'on')).toBe(true);
+  });
+
   it('clears only the factory interval when the enabled override is Off', async () => {
     mocks.document = { ...configDoc, document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: false, every: '10m', label: 'preserve-me' } } } };
     renderPage();
