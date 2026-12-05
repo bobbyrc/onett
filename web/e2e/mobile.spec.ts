@@ -1189,12 +1189,13 @@ for (const vp of VIEWPORTS) {
       });
       await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
         logRequests += 1;
-        if (logRequests < 2) return route.fallback();
+        if (logRequests === 1) return route.fulfill({ json: [] });
         await new Promise<void>((resolve) => {
           const request = logRequests;
           heldLogs.push(async () => {
-            if (request === 2) await route.fulfill({ status: 503, body: 'log catch-up failed' });
-            else await route.fulfill({ json: [] });
+            await route.fulfill({ json: request === 2
+              ? [{ run_id: RUN_ID, seq: 2, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'live catch-up line' }]
+              : [{ run_id: RUN_ID, seq: 3, time: '2026-11-05T12:00:01Z', kind: 'text', text: 'finished log line' }] });
             resolve();
           });
         });
@@ -1215,11 +1216,14 @@ for (const vp of VIEWPORTS) {
       await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
       await expect.poll(() => heldRuns.length).toBeGreaterThan(0);
+      // Let live catch-up succeed before the run response changes the visible log mode.
+      const liveCatchUp = page.waitForResponse((response) => response.url().includes(`/api/v1/runs/${RUN_ID}/logs`) && response.status() === 200);
+      await heldLogs[0]!();
+      await liveCatchUp;
+      await expect(warning).toBeVisible();
       await heldRuns[0]!();
       await expect.poll(() => page.getByText('Exit code').count()).toBe(1);
       await expect.poll(() => heldLogs.length).toBeGreaterThanOrEqual(2);
-      await expect(warning).toBeVisible();
-      await heldLogs[0]!();
       await expect(warning).toBeVisible();
       await heldLogs.at(-1)!();
       await expect(warning).toHaveCount(0);

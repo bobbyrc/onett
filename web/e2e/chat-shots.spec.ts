@@ -313,7 +313,11 @@ const SCENES: Scene[] = [
       await page.addInitScript((id) => localStorage.setItem(`onett.chat.draft.${id}`, 'unsent stale-view draft'), CONV_ID);
       const live = conv({ busy: true, active_run_id: RUN_ID });
       await json(page, '**/api/v1/conversations', [live]);
-      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: THREAD.slice(0, 1) });
+      await json(page, '**/api/v1/conversations/*', { conversation: live, messages: Array.from({ length: 24 }, (_, i) => ({
+        ...THREAD[0]!,
+        id: `offline-message-${i}`,
+        text: `Offline thread history ${i + 1}: the transcript remains available while updates reconnect.`,
+      })) });
       await json(page, '**/api/v1/runs/*/logs*', RUNNING_LOGS);
       await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => void ws.close());
       await page.route('**/api/v1/**', (route) => (route.request().method() === 'GET' ? route.fallback() : route.abort()));
@@ -463,6 +467,20 @@ for (const v of VARIANTS) {
         if (scene.name === 'chat-offline') {
           await page.getByLabel('Message the orchestrator').fill('unsent offline draft');
           await page.context().setOffline(true);
+          const warning = page.locator('.connection-warning');
+          await expect(warning).toContainText('Reconnecting…');
+          await expect(warning).toContainText('Updates may be out of date.');
+          await expect(page.getByLabel('Message the orchestrator')).toHaveValue('unsent offline draft');
+          const bounds = await page.evaluate(() => {
+            const composer = document.querySelector('.composer-dock')!.getBoundingClientRect();
+            return {
+              documentHeight: document.documentElement.scrollHeight,
+              viewportHeight: window.innerHeight,
+              composerBottom: composer.bottom,
+            };
+          });
+          expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+          expect(bounds.composerBottom).toBeLessThanOrEqual(bounds.viewportHeight + 1);
         }
         if (scene.name !== 'chat-loading') await page.waitForLoadState('networkidle');
         await expect(page.getByText('Loading…')).toHaveCount(0);

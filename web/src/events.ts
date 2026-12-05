@@ -124,6 +124,17 @@ export class EventStream {
             runLogs.forEach((target) => this.refreshPendingRunLogs.add(runLogKey(target)));
             this.refreshRouteChanging = true;
           }
+          // Run Detail can switch from its live log reader to the finished-log query after the
+          // refreshed run response commits. Reserve that dependency before readiness is checked,
+          // including when the live catch-up already completed earlier in this reconnect.
+          if (event.query.queryKey?.[0] === 'run'
+            && typeof event.query.queryKey[1] === 'string'
+            && this.visibleRunLogs.has(runLogKey({ runId: event.query.queryKey[1], mode: 'live' }))) {
+            const run = event.query.state.data as { status?: string } | undefined;
+            if (run?.status && run.status !== 'starting' && run.status !== 'running') {
+              this.refreshPendingRunLogs.add(runLogKey({ runId: event.query.queryKey[1], mode: 'finished' }));
+            }
+          }
           if (event.query.queryKey?.[0] === 'run-logs' && typeof event.query.queryKey[1] === 'string') {
             this.refreshPendingRunLogs.delete(runLogKey({ runId: event.query.queryKey[1], mode: 'finished' }));
           }

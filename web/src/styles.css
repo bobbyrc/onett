@@ -489,6 +489,28 @@ pre,
   font-size: 14px;
 }
 
+@media (min-width: 760px) {
+  /* Keep Chat and its reconnect notice within the viewport. The transcript owns the remaining
+     space and scrolls internally, so the notice never pushes the composer below the window. */
+  .main:has(.chat-page) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .main:has(.chat-page) .chat-page {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+  }
+
+  .main:has(.chat-page) .connection-warning {
+    flex: none;
+  }
+}
+
 .page-header {
   display: flex;
   align-items: center;
