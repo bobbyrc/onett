@@ -83,6 +83,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
         modeRef.current = 'signin';
         setMode('signin');
+        setError(null);
         setNotice('An owner account already exists. Sign in.');
         setPassword('');
         setConfirm('');
