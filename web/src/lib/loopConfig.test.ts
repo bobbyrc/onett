@@ -44,5 +44,7 @@ describe('loopConfig', () => {
     expect(validLoopDuration('1ns')).toBe(true);
     expect(validLoopDuration('0.1ns1ns')).toBe(true);
     expect(validLoopDuration('.5h')).toBe(true);
+    expect(validLoopDuration('+5m')).toBe(true);
+    expect(validLoopDuration('-5m')).toBe(false);
   });
 });

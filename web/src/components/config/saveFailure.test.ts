@@ -3,19 +3,19 @@ import { ApiError, ConfigApiError } from '../../api';
 import { classifySaveFailure } from './saveFailure';
 
 describe('classifySaveFailure', () => {
-  it('does not claim a config was saved when reload rollback may have restored the old file', () => {
+  it('classifies the config API rollback response', () => {
     const err = new ConfigApiError(500, 'the config was saved, but the daemon could not reload it: listen tcp: address in use', []);
-    expect(classifySaveFailure(err)).toEqual({ kind: 'rolled-back', restored: true, message: 'listen tcp: address in use' });
+    expect(classifySaveFailure(err)).toEqual({ kind: 'rolled-back', message: 'listen tcp: address in use' });
   });
 
   it('classifies the API rollback response separately from a persisted save', () => {
     const message = 'the config was saved, but the daemon could not reload it: listen failed';
-    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'rolled-back', restored: true, message: 'listen failed' });
+    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'rolled-back', message: 'listen failed' });
   });
 
   it('does not claim rollback when restoration also failed', () => {
     const message = 'the config was saved, but the daemon could not reload it: listen failed (also failed to restore config: disk full)';
-    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'rolled-back', restored: false, message: 'listen failed (also failed to restore config: disk full)' });
+    expect(classifySaveFailure(new ApiError(500, message))).toEqual({ kind: 'restore-failed', message: 'listen failed (also failed to restore config: disk full)' });
   });
 
   it('keeps a generic server error as a refused write', () => {

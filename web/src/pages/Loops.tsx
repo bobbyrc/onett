@@ -202,7 +202,9 @@ export function Loops() {
         setError(`Settings saved. Onett couldn’t reload the settings: ${failure.message}`);
         setRuntimeStale(true);
       } else if (failure.kind === 'rolled-back') {
-        setError(`Save failed; ${failure.restored ? 'Onett restored the previous settings.' : 'Onett could not confirm restoration of the previous settings.'} Your draft is still here. Daemon reload failed: ${failure.message}`);
+        setError(`Save failed; Onett restored the previous settings. Your draft is still here. Daemon reload failed: ${failure.message}`);
+      } else if (failure.kind === 'restore-failed') {
+        setError(`Save failed; Onett could not restore the previous settings. The attempted settings may remain on disk and take effect after restart. Your draft is still here. Daemon reload failed: ${failure.message}`);
       } else if (failure.kind === 'conflict') {
         setConflict(true);
         setError('Settings changed while you were editing.');
@@ -236,7 +238,7 @@ export function Loops() {
   return <>
     <PageHeader title="Loops" />
     <ErrorLine error={loops.error} />
-    {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" disabled={editorBusy || Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? () => setFactoryOpen(false) : openFactory}>Edit factory defaults</Button></div> : null}
+    {isOwner ? <div className="loop-factory-actions"><Button variant="secondary" disabled={editorBusy || Boolean(projectEdit) || (!factoryOpen && !doc.data)} onClick={factoryOpen ? () => { setFactoryOpen(false); setPendingFactoryLoop(null); setError(''); } : openFactory}>Edit factory defaults</Button></div> : null}
     {isOwner && doc.error && !doc.data ? <div className="loop-load-error" role="alert"><span>Couldn’t load loop settings. Factory defaults are unavailable until settings load.</span><Button variant="secondary" onClick={() => void doc.refetch()}>Try again</Button></div> : null}
     {notice ? <p className="muted small" role="status">{notice}</p> : null}
     {!projectEdit && !factoryOpen ? <Problem text={error} /> : null}

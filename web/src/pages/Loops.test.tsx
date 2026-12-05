@@ -260,8 +260,20 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Onett could not confirm restoration of the previous settings.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The attempted settings may remain on disk and take effect after restart.');
     expect(screen.getByRole('alert')).not.toHaveTextContent('the config was saved');
+    expect(screen.getByLabelText('Run every')).toHaveValue('10m');
+  });
+
+  it('explains that settings may remain on disk when restoring the previous config fails', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValue(new ApiError(500, 'the config was saved, but the daemon could not reload it: listen failed (also failed to restore config: disk full)'));
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The attempted settings may remain on disk and take effect after restart.');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Onett restored the previous settings.');
     expect(screen.getByLabelText('Run every')).toHaveValue('10m');
   });
 
@@ -460,6 +472,19 @@ describe('Loops settings', () => {
     expect(await screen.findByRole('group', { name: 'Unsaved loop changes' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    expect(screen.queryByRole('group', { name: 'Unsaved loop changes' })).toBeNull();
+    expect(screen.getByLabelText('Loop')).toHaveValue('issue_intake');
+    expect(screen.getByLabelText('Run every')).toHaveValue('5m');
+  });
+
+  it('clears a pending loop choice when closing factory defaults from the header', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '10m' } });
+    fireEvent.change(screen.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    expect(await screen.findByRole('group', { name: 'Unsaved loop changes' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
     expect(screen.queryByRole('group', { name: 'Unsaved loop changes' })).toBeNull();
     expect(screen.getByLabelText('Loop')).toHaveValue('issue_intake');
