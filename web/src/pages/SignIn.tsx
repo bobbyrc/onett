@@ -37,6 +37,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
     const onHashChange = () => {
       const pasted = setupCodeFromHash(window.location.hash);
       if (pasted) {
+        // Clear every received fragment immediately, even if it repeats the current code.
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
         currentCode.current = pasted;
         setCode(pasted);
         setError(null);
@@ -55,6 +57,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     if (creating) {
       if (password !== confirm) return setError('The passwords do not match.');
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
@@ -75,7 +78,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         setPassword('');
         setConfirm('');
       } else if (err instanceof ApiError && creating && err.status === 403) {
-        setError('This setup link didn’t work. Run onett open on the machine running onett, then open the link it gives you.');
+        setError('This setup link didn’t work.');
       } else if (err instanceof ApiError && !creating && err.status === 401) {
         setError('Wrong username or password.');
       } else if (err instanceof ApiError && !creating && err.status === 429) {
@@ -150,7 +153,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
             {error ? (
               <p className="error-line" role="alert">
-                {error.includes('onett open') ? (
+                {error === 'This setup link didn’t work.' ? (
                   <>This setup link didn’t work. Run <code>onett open</code> on the machine running onett, then open the link it gives you.</>
                 ) : error}
               </p>
