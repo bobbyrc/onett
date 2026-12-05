@@ -719,11 +719,21 @@ for (const vp of VIEWPORTS) {
     test('a newly opened route can satisfy the latest reconnect refresh', async ({ page }) => {
       await mockBackend(page);
       const held: Array<() => Promise<void>> = [];
+      const heldUsers: Array<() => Promise<void>> = [];
       const sockets: Array<{ drop: () => void }> = [];
       await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
         if (sockets.length < 2) return route.fallback();
         await new Promise<void>((resolve) => {
           held.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.route('**/api/v1/users', async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldUsers.push(async () => {
             await route.fallback();
             resolve();
           });
@@ -747,6 +757,9 @@ for (const vp of VIEWPORTS) {
       await page.getByRole('button', { name: 'Menu' }).click();
       await page.getByRole('link', { name: 'Users' }).click();
       await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+      await expect.poll(() => heldUsers.length).toBe(1);
+      await expect(warning).toBeVisible();
+      await heldUsers[0]!();
       await expect(warning).toHaveCount(0);
       expect(held).toHaveLength(1);
     });

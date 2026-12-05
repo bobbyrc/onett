@@ -57,8 +57,10 @@ export class EventStream {
   private stale = false;
   private refreshGeneration = 0;
   private refreshQueries: Set<string> | null = null;
-  private refreshFetches = new Set<string>();
   private refreshSucceeded = new Set<string>();
+  private refreshFetchOwners = new Map<string, number>();
+  private refreshCheckScheduled = false;
+  private refreshRouteChanging = false;
   private unsubscribeQueryCache: (() => void) | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly statusListeners = new Set<() => void>();
@@ -74,24 +76,37 @@ export class EventStream {
     this.queryClient = queryClient;
     this.unsubscribeQueryCache?.();
     this.unsubscribeQueryCache = queryClient.getQueryCache().subscribe((event) => {
-      if (event.type === 'observerAdded' && this.refreshQueries && event.query.isActive()
-        && !this.refreshQueries.has(event.query.queryHash)) {
+      if (event.type === 'observerAdded' && this.refreshQueries) this.refreshRouteChanging = false;
+      if (event.type === 'observerAdded' && this.refreshQueries && event.query.isActive()) {
         const query = event.query;
-        this.refreshQueries.add(query.queryHash);
-        // Navigation can mount a query after the reconnect's initial invalidation batch. Fetch
-        // that route too, so the warning follows the view the owner is looking at now.
-        void queryClient.invalidateQueries({ predicate: (candidate) => candidate.queryHash === query.queryHash }, { throwOnError: true })
-          .catch(() => {
-            // Keep the warning until a later successful fetch of this active query.
-          });
+        const hash = query.queryHash;
+        const needsRefresh = !this.refreshQueries.has(hash)
+          || (!this.refreshSucceeded.has(hash) && query.state.fetchStatus !== 'fetching');
+        if (needsRefresh) {
+          this.refreshQueries.add(hash);
+          if (query.state.fetchStatus === 'fetching') this.ownRefreshFetch(hash);
+          // Navigation can mount a query after the reconnect's initial invalidation batch. Fetch
+          // that route too, so the warning follows the view the owner is looking at now.
+          void queryClient.invalidateQueries({ predicate: (candidate) => candidate.queryHash === hash }, { throwOnError: true })
+            .catch(() => {
+              // Keep the warning until a later successful fetch of this active query.
+            });
+        }
       }
-      if (event.type === 'updated' && event.action.type === 'fetch' && this.refreshQueries && event.query.state.isInvalidated) {
-        this.refreshFetches.add(event.query.queryHash);
-        this.refreshSucceeded.delete(event.query.queryHash);
+      if (event.type === 'observerRemoved' && this.refreshQueries && !event.query.isActive()) this.refreshRouteChanging = true;
+      if (event.type === 'updated' && event.action.type === 'fetch' && this.refreshQueries) {
+        this.ownRefreshFetch(event.query.queryHash);
       } else if (event.type === 'updated' && event.action.type === 'success' && !event.action.manual) {
-        if (this.refreshFetches.delete(event.query.queryHash)) this.refreshSucceeded.add(event.query.queryHash);
+        const hash = event.query.queryHash;
+        if (this.refreshFetchOwners.get(hash) === this.refreshGeneration) {
+          this.refreshFetchOwners.delete(hash);
+          this.refreshSucceeded.add(hash);
+        }
       }
-      this.finishRefreshIfReady();
+      // Observer removal precedes destination observer addition during route changes. Defer only
+      // removals so the destination can register, while successful fetches settle immediately.
+      if (event.type === 'observerRemoved') this.scheduleRefreshCheck();
+      else this.finishRefreshIfReady();
     });
     this.running = true;
     window.addEventListener('online', this.retryNow);
@@ -104,8 +119,9 @@ export class EventStream {
     this.unsubscribeQueryCache?.();
     this.unsubscribeQueryCache = null;
     this.refreshQueries = null;
-    this.refreshFetches.clear();
     this.refreshSucceeded.clear();
+    this.refreshFetchOwners.clear();
+    this.refreshRouteChanging = false;
     window.removeEventListener('online', this.retryNow);
     document.removeEventListener('visibilitychange', this.retryNow);
     if (this.timer !== null) {
@@ -192,6 +208,7 @@ export class EventStream {
 
   private finishRefreshIfReady(): void {
     if (!this.refreshQueries || !this.queryClient) return;
+    if (this.refreshRouteChanging) return;
     const queries = this.queryClient.getQueryCache().getAll();
     const active = queries.filter((query) => query.isActive());
     for (const query of active) {
@@ -201,16 +218,30 @@ export class EventStream {
       if (!active.some((query) => query.queryHash === hash)) {
         this.refreshQueries.delete(hash);
         this.refreshSucceeded.delete(hash);
-        this.refreshFetches.delete(hash);
+        this.refreshFetchOwners.delete(hash);
       }
     }
     const ready = active.length > 0 && active.every((query) => this.refreshSucceeded.has(query.queryHash)
       && query.state.status === 'success' && !query.state.isInvalidated);
     if (!ready) return;
     this.refreshQueries = null;
-    this.refreshFetches.clear();
     this.refreshSucceeded.clear();
+    this.refreshRouteChanging = false;
     this.setStale(false);
+  }
+
+  private ownRefreshFetch(hash: string): void {
+    this.refreshFetchOwners.set(hash, this.refreshGeneration);
+    this.refreshSucceeded.delete(hash);
+  }
+
+  private scheduleRefreshCheck(): void {
+    if (this.refreshCheckScheduled) return;
+    this.refreshCheckScheduled = true;
+    setTimeout(() => {
+      this.refreshCheckScheduled = false;
+      this.finishRefreshIfReady();
+    }, 0);
   }
 
   // Live when the socket is open and every gated watch is confirmed (or released). Components run
@@ -284,8 +315,12 @@ export class EventStream {
         const client = this.queryClient;
         this.refreshQueries = new Set(client?.getQueryCache().getAll()
           .filter((query) => query.isActive()).map((query) => query.queryHash) ?? []);
-        this.refreshFetches.clear();
         this.refreshSucceeded.clear();
+        this.refreshFetchOwners.clear();
+        this.refreshRouteChanging = false;
+        for (const query of client?.getQueryCache().getAll() ?? []) {
+          if (query.isActive() && query.state.fetchStatus === 'fetching') this.ownRefreshFetch(query.queryHash);
+        }
         const refresh = client?.invalidateQueries(undefined, { throwOnError: true });
         void refresh?.then(() => {
           if (this.open && generation === this.refreshGeneration) this.finishRefreshIfReady();
@@ -304,10 +339,13 @@ export class EventStream {
       for (const entry of this.watches.values()) entry.acked = false;
       if (this.everConnected) {
         this.refreshGeneration += 1;
-        const superseded = new Set(this.refreshFetches);
+        const superseded = new Set([...this.refreshFetchOwners]
+          .filter(([, generation]) => generation === this.refreshGeneration - 1)
+          .map(([hash]) => hash));
         this.refreshQueries = null;
-        this.refreshFetches.clear();
         this.refreshSucceeded.clear();
+        this.refreshFetchOwners.clear();
+        this.refreshRouteChanging = false;
         this.setStale(true);
         // A request from this connection must not update the cache and satisfy a later
         // connection's refresh. Leave unrelated first loads alone.
