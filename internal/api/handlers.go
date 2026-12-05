@@ -855,7 +855,7 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		if a.PromptText != "" {
 			v.PromptText = a.PromptText
 		} else if text, err := ctl.AgentPrompt(rawAgents[name]); err != nil {
-			v.PromptError = err.Error()
+			v.PromptError = safeAgentPromptError(err, rawAgents[name].Prompt, a.Prompt)
 		} else {
 			v.PromptText = text
 		}
@@ -867,6 +867,20 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func safeAgentPromptError(err error, rawPrompt, redactedPrompt string) string {
+	if strings.HasPrefix(rawPrompt, "builtin:") {
+		return "unknown built-in prompt"
+	}
+	if rawPrompt == "" {
+		return "configured prompt could not be loaded"
+	}
+	message := strings.ReplaceAll(err.Error(), rawPrompt, redactedPrompt)
+	if strings.Contains(message, rawPrompt) {
+		return "configured prompt could not be loaded"
+	}
+	return message
 }
 
 // harnessCLIFound reports whether the CLI a harness runs is on PATH. It only looks the program

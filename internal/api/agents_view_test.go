@@ -69,6 +69,21 @@ func TestAgentsViewMissingPromptFileStill200(t *testing.T) {
 	assert.Contains(t, agents, "senior-engineer")
 }
 
+func TestAgentsViewMasksExpandedPromptPathOnReadError(t *testing.T) {
+	secretPath := filepath.Join(t.TempDir(), "private-prompt-path.md")
+	t.Setenv("ONETT_PRIVATE_PROMPT_PATH", secretPath)
+	x := newHarness(t)
+	withConfig(t, x, "agents:\n  reviewer:\n    harness: claude\n    prompt: ${ONETT_PRIVATE_PROMPT_PATH}\n")
+
+	rec := x.call(t, http.MethodGet, "/api/v1/agents", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.NotContains(t, rec.Body.String(), secretPath)
+	reviewer := agentViews(t, x, "/api/v1/agents")["code-reviewer"]
+	assert.Contains(t, reviewer.Prompt, "***")
+	assert.NotEmpty(t, reviewer.PromptError)
+	assert.Contains(t, reviewer.PromptError, "***")
+}
+
 func TestAgentsViewListsDisabled(t *testing.T) {
 	x := newHarness(t)
 	withConfig(t, x, "routing:\n  improve: triager\nagents:\n  improver:\n    disabled: true\n")
