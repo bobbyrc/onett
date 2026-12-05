@@ -132,7 +132,11 @@ Until someone signs in, the page shows one sheet on the charcoal board. If onett
 accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
 (at least 12 characters) and "Create account". That first account is the owner. The form shows
 only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says to run `onett open` on the machine that runs onett.
+`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
+prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
+Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
+replacement link into the open tab clears that error and says: “Setup link received. Select Create
+account to continue.” The setup code is removed from the address after it is read.
 Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.

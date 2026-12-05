@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
 import { setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
@@ -31,11 +31,18 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   // `onett open` puts the setup code after # in the address. It is read once, then removed
   // from the address bar so it does not stay in the page's address.
   const [code, setCode] = useState(() => setupCodeFromHash(window.location.hash));
+  const currentCode = useRef(code);
   useEffect(() => {
     // A link pasted into a page that is already open changes only the hash, with no reload.
     const onHashChange = () => {
       const pasted = setupCodeFromHash(window.location.hash);
-      if (pasted) setCode(pasted);
+      if (pasted) {
+        currentCode.current = pasted;
+        setCode(pasted);
+        setError(null);
+        setNotice('Setup link received. Select Create account to continue.');
+        setBusy(false);
+      }
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -53,11 +60,13 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
     }
     setBusy(true);
+    const submittedCode = code;
     try {
       if (creating) await setUp(username, password, code);
       else await signIn(username, password);
       // On success the App switches to the signed-in screen and this sheet unmounts.
     } catch (err) {
+      if (creating && currentCode.current !== submittedCode) return;
       setBusy(false);
       if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
@@ -66,7 +75,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
         setPassword('');
         setConfirm('');
       } else if (err instanceof ApiError && creating && err.status === 403) {
-        setError('This setup link is not valid. Run onett open again.');
+        setError('This setup link didn’t work. Run onett open on the machine running onett, then open the link it gives you.');
       } else if (err instanceof ApiError && !creating && err.status === 401) {
         setError('Wrong username or password.');
       } else if (err instanceof ApiError && !creating && err.status === 429) {
@@ -88,8 +97,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
         {needsLink ? (
           <p className="muted">
-            To create the first account, run <code>onett open</code> in a terminal on the machine that runs onett. It
-            opens this page with a setup link.
+            On the machine running onett, run <code>onett open</code>. If it prints a link, open that link in this
+            browser.
           </p>
         ) : (
           <>
@@ -141,7 +150,9 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
             {error ? (
               <p className="error-line" role="alert">
-                {error}
+                {error.includes('onett open') ? (
+                  <>This setup link didn’t work. Run <code>onett open</code> on the machine running onett, then open the link it gives you.</>
+                ) : error}
               </p>
             ) : null}
             <Button type="submit" variant="primary" disabled={busy}>

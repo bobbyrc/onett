@@ -3,6 +3,7 @@
 // the sheet only says how to get one; with it, the code goes to the server with the new account.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
 
 const auth = vi.hoisted(() => ({ setUp: vi.fn(), signIn: vi.fn() }));
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), ...auth }));
@@ -63,6 +64,45 @@ describe('SignIn setup code', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy());
     expect(screen.queryByText(/onett open/)).toBeNull();
+  });
+
+  it('clears a rejected-link error on replacement and preserves drafts', async () => {
+    auth.setUp.mockRejectedValueOnce(new ApiError(403, 'rejected'));
+    window.location.hash = '#setup=0a1b2c';
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('This setup link didn’t work'));
+
+    window.location.hash = '#setup=1a2b3c';
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Setup link received. Select Create account to continue.')).toBeTruthy();
+    expect(screen.getByLabelText(/^Username/)).toHaveProperty('value', 'owner');
+    expect(screen.getByLabelText(/^Password/)).toHaveProperty('value', 'a-long-password-123');
+    await waitFor(() => expect(window.location.hash).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await waitFor(() => expect(auth.setUp).toHaveBeenLastCalledWith('owner', 'a-long-password-123', '1a2b3c'));
+  });
+
+  it('ignores a late rejection for a superseded setup code', async () => {
+    let rejectSetup!: (error: Error) => void;
+    auth.setUp.mockImplementationOnce(() => new Promise((_, reject) => { rejectSetup = reject; }));
+    window.location.hash = '#setup=0a1b2c';
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    window.location.hash = '#setup=1a2b3c';
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    await waitFor(() => expect(screen.getByText('Setup link received. Select Create account to continue.')).toBeTruthy());
+
+    await act(async () => rejectSetup(new ApiError(403, 'rejected')));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps sign-in mode unchanged without a code', () => {
