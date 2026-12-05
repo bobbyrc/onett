@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api';
-import { setUp, signIn } from '../auth';
+import { checkAuthState, setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
@@ -26,6 +26,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [uncertainCreate, setUncertainCreate] = useState(false);
   const creating = mode === 'setup';
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
   // `onett open` puts the setup code after # in the address. It is read once, then removed
@@ -45,6 +47,31 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   }, [code]);
   const needsLink = creating && !code;
 
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setTimeout(() => setSlow(true), 5_000);
+    return () => clearTimeout(timer);
+  }, [busy]);
+
+  const checkCreate = async () => {
+    setSlow(false);
+    setBusy(true);
+    try {
+      const current = await checkAuthState();
+      setUncertainCreate(false);
+      setBusy(false);
+      if (current.status === 'signed-out') {
+        setMode('signin');
+        setPassword('');
+        setConfirm('');
+      }
+    } catch {
+      setSlow(false);
+      setBusy(false);
+      setError('Couldn’t check the connection. Try again.');
+    }
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -52,6 +79,8 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (password !== confirm) return setError('The passwords do not match.');
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
     }
+    if (busy) return;
+    setSlow(false);
     setBusy(true);
     try {
       if (creating) await setUp(username, password, code);
@@ -59,7 +88,13 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       // On success the App switches to the signed-in screen and this sheet unmounts.
     } catch (err) {
       setBusy(false);
-      if (err instanceof ApiError && creating && err.status === 409) {
+      setSlow(false);
+      if (creating && !(err instanceof ApiError)) {
+        setUncertainCreate(true);
+        setError('Couldn’t confirm that the account was created.');
+      } else if (!creating && !(err instanceof ApiError)) {
+        setError('Couldn’t finish signing in. Check your connection and try again.');
+      } else if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
         setMode('signin');
         setNotice('An owner account already exists. Sign in.');
@@ -79,7 +114,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   return (
     <div className="connect">
-      <form className="card connect-card auth-card" onSubmit={(event) => void submit(event)}>
+      <form className="card connect-card auth-card" onSubmit={(event) => void submit(event)} aria-busy={busy}>
         <span className="auth-wordmark">
           <BrandMark />
           onett
@@ -101,6 +136,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             ) : null}
             {!creating && expired ? <p className="muted">Your session ended. Sign in again.</p> : null}
             {notice ? <p className="muted">{notice}</p> : null}
+            {slow ? <p className="muted" role="status">Still waiting for onett. Check your connection.</p> : null}
 
             <Field
               label="Username"
@@ -144,8 +180,13 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                 {error}
               </p>
             ) : null}
-            <Button type="submit" variant="primary" disabled={busy}>
-              {creating ? 'Create account' : 'Sign in'}
+            {uncertainCreate ? (
+              <Button type="button" variant="secondary" disabled={busy} onClick={() => void checkCreate()}>
+                Check connection
+              </Button>
+            ) : null}
+            <Button type="submit" variant="primary" disabled={busy || uncertainCreate}>
+              {busy ? (creating ? 'Creating account…' : 'Signing in…') : creating ? 'Create account' : 'Sign in'}
             </Button>
           </>
         )}

@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const auth = vi.hoisted(() => ({ setUp: vi.fn(), signIn: vi.fn() }));
+const auth = vi.hoisted(() => ({ setUp: vi.fn(), signIn: vi.fn(), checkAuthState: vi.fn() }));
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), ...auth }));
 
 import { SignIn } from './SignIn';
@@ -13,10 +13,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.setUp.mockResolvedValue(undefined);
   auth.signIn.mockResolvedValue(undefined);
+  auth.checkAuthState.mockResolvedValue({ status: 'setup' });
 });
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   window.location.hash = '';
 });
 
@@ -73,5 +75,65 @@ describe('SignIn setup code', () => {
     expect(screen.getByLabelText('Password')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(screen.queryByText(/onett open/)).toBeNull();
+  });
+
+  it('sends one sign-in request and explains a lost response', async () => {
+    window.location.hash = '';
+    auth.signIn.mockRejectedValue(new TypeError('connection lost'));
+    render(<SignIn setup={false} expired={false} />);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    await waitFor(() => expect(auth.signIn).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t finish signing in. Check your connection and try again.');
+  });
+
+  it('shows the pending label and waiting message after five seconds', async () => {
+    window.location.hash = '';
+    vi.useFakeTimers();
+    auth.signIn.mockReturnValue(new Promise(() => {}));
+    render(<SignIn setup={false} expired={false} />);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled();
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByRole('status')).toHaveTextContent('Still waiting for onett. Check your connection.');
+    expect(auth.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps account creation unavailable after an uncertain response until auth is checked', async () => {
+    window.location.hash = '#setup=0a1b2c';
+    auth.setUp.mockRejectedValue(new TypeError('connection lost'));
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm that the account was created.');
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check connection' })).toBeEnabled();
+    expect(auth.setUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches to sign-in when auth check finds an existing account without a session', async () => {
+    window.location.hash = '#setup=0a1b2c';
+    auth.setUp.mockRejectedValue(new TypeError('connection lost'));
+    auth.checkAuthState.mockResolvedValue({ status: 'signed-out', expired: false });
+    render(<SignIn setup={true} expired={false} />);
+    fireEvent.change(screen.getByLabelText(/^Username/), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'a-long-password-123' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: 'a-long-password-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+    await screen.findByRole('button', { name: 'Check connection' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+    expect(auth.setUp).toHaveBeenCalledTimes(1);
+    expect(auth.checkAuthState).toHaveBeenCalledTimes(1);
   });
 });

@@ -137,6 +137,13 @@ Once accounts
 exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
 password says so, and too many wrong attempts are refused for a few minutes.
 
+While the browser checks its session, the page says it is connecting. After five seconds or a
+connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
+retry. Account creation and sign-in show a waiting message after five seconds. If the connection
+drops during account creation, the form stays locked until the browser checks whether setup or a
+signed-in session now exists; if it finds an existing account without a session, it switches to
+sign-in. A dropped sign-in response asks the person to check the connection and try again.
+
 Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
 it. The browser sends it with every request and with the live event stream. Nothing is kept
 in localStorage; the UI only remembers who is signed in (`src/auth.ts`). When a request
