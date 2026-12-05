@@ -64,6 +64,7 @@ export class EventStream {
   private refreshSucceeded = new Set<string>();
   private refreshPendingRunLogs = new Set<string>();
   private refreshRunLogReads = new Map<string, { generation: number; settled: boolean }>();
+  private visibleRunLogs = new Set<string>();
   private refreshFetchOwners = new Map<string, number>();
   private refreshRouteChanging = false;
   private unsubscribeQueryCache: (() => void) | null = null;
@@ -145,6 +146,7 @@ export class EventStream {
     this.refreshSucceeded.clear();
     this.refreshPendingRunLogs.clear();
     this.refreshRunLogReads.clear();
+    this.visibleRunLogs.clear();
     this.refreshFetchOwners.clear();
     this.refreshRouteChanging = false;
     window.removeEventListener('online', this.retryNow);
@@ -174,6 +176,8 @@ export class EventStream {
 
   /** Marks the router's destination view as mounted so reconnect readiness uses its queries. */
   routeSettled(runLogs?: readonly RunLogTarget[]): void {
+    if (runLogs) this.visibleRunLogs = new Set(runLogs.map(runLogKey));
+    else this.visibleRunLogs.clear();
     if (!this.refreshQueries) return;
     if (runLogs) {
       const visible = new Set(runLogs.map(runLogKey));
@@ -200,6 +204,25 @@ export class EventStream {
     this.refreshRunLogReads.set(key, { generation: this.refreshGeneration, settled: false });
     this.refreshPendingRunLogs.add(key);
     return this.refreshGeneration;
+  }
+
+  /** Keeps reconnect readiness tied to the log mode the committed view currently renders. */
+  runLogViewChanged(runId: string | undefined, mode: RunLogMode = 'live'): void {
+    if (!runId) {
+      this.visibleRunLogs.clear();
+      this.refreshPendingRunLogs.clear();
+      this.finishRefreshIfReady();
+      return;
+    }
+    const key = runLogKey({ runId, mode });
+    const supersededKey = runLogKey({ runId, mode: mode === 'live' ? 'finished' : 'live' });
+    this.visibleRunLogs.delete(supersededKey);
+    this.visibleRunLogs.add(key);
+    if (!this.refreshQueries) return;
+    this.refreshPendingRunLogs.delete(supersededKey);
+    const read = this.refreshRunLogReads.get(key);
+    if (!read || read.generation !== this.refreshGeneration || read.settled) this.refreshPendingRunLogs.add(key);
+    this.finishRefreshIfReady();
   }
 
   runLogReadSettled(runId: string, generation: number | null, mode: RunLogMode = 'live'): void {
@@ -401,6 +424,7 @@ export class EventStream {
         this.refreshPendingRunLogs.clear();
         this.refreshRunLogReads.clear();
         this.refreshFetchOwners.clear();
+        this.refreshPendingRunLogs = new Set(this.visibleRunLogs);
         this.refreshRouteChanging = false;
         for (const query of client?.getQueryCache().getAll() ?? []) {
           if (query.isActive() && (query.state.fetchStatus === 'fetching' || query.state.fetchStatus === 'paused')) {

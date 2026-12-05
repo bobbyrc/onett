@@ -976,6 +976,7 @@ for (const vp of VIEWPORTS) {
       await mockBackend(page);
       const sockets: Array<() => void> = [];
       const heldLogs: Array<() => Promise<void>> = [];
+      const delayedAcks: Array<() => void> = [];
       await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
         if (sockets.length < 2) return route.fallback();
         await new Promise<void>((resolve) => {
@@ -989,7 +990,10 @@ for (const vp of VIEWPORTS) {
         sockets.push(() => ws.close());
         ws.onMessage((raw) => {
           const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
-          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+          if (msg.kind !== 'subscribe') return;
+          const acknowledge = () => ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+          if (sockets.length > 1) delayedAcks.push(acknowledge);
+          else acknowledge();
         });
       });
       await page.goto(`/runs/${RUN_ID}`);
@@ -999,6 +1003,9 @@ for (const vp of VIEWPORTS) {
       sockets[0]!();
       await expect(warning).toBeVisible();
       await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect(warning).toBeVisible();
+      await expect.poll(() => delayedAcks.length).toBeGreaterThan(0);
+      delayedAcks[0]!();
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
       await expect(warning).toBeVisible();
       for (const release of heldLogs) await release();
@@ -1009,19 +1016,27 @@ for (const vp of VIEWPORTS) {
       await mockBackend(page);
       const sockets: Array<() => void> = [];
       const heldLogs: Array<() => Promise<void>> = [];
+      const heldRuns: Array<() => Promise<void>> = [];
       let disconnected = false;
       let logRequests = 0;
       await page.route(`**/api/v1/runs/${RUN_ID}`, async (route) => {
         if (!disconnected) return route.fallback();
         const finished = { ...runs[0]!, status: 'succeeded', ended_at: '2026-11-05T12:00:00Z', exit_code: 0 };
-        await route.fulfill({ json: finished });
+        await new Promise<void>((resolve) => {
+          heldRuns.push(async () => {
+            await route.fulfill({ json: finished });
+            resolve();
+          });
+        });
       });
       await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
         logRequests += 1;
         if (logRequests < 2) return route.fallback();
         await new Promise<void>((resolve) => {
+          const request = logRequests;
           heldLogs.push(async () => {
-            await route.fallback();
+            if (request === 2) await route.fulfill({ status: 503, body: 'log catch-up failed' });
+            else await route.fulfill({ json: [] });
             resolve();
           });
         });
@@ -1041,10 +1056,12 @@ for (const vp of VIEWPORTS) {
       await expect(warning).toBeVisible();
       await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
       await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+      await expect.poll(() => heldRuns.length).toBeGreaterThan(0);
+      await heldRuns[0]!();
       await expect.poll(() => page.getByText('Exit code').count()).toBe(1);
       await expect.poll(() => heldLogs.length).toBeGreaterThanOrEqual(2);
       await expect(warning).toBeVisible();
-      for (const release of heldLogs.slice(0, -1)) await release();
+      await heldLogs[0]!();
       await expect(warning).toBeVisible();
       await heldLogs.at(-1)!();
       await expect(warning).toHaveCount(0);

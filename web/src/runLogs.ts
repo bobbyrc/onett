@@ -38,6 +38,12 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const linesRef = useRef<LogLine[]>([]);
   const batcherRef = useRef<FrameBatcher<LogLine> | null>(null);
 
+  // Reconnect readiness follows the log mode the committed view currently renders, even when
+  // its next read is waiting for a WebSocket acknowledgement or the run becomes terminal.
+  useEffect(() => {
+    eventStream.runLogViewChanged(runId, logMode);
+  }, [runId, logMode]);
+
   useEffect(() => {
     linesRef.current = lines;
   }, [lines]);
