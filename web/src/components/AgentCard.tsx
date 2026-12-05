@@ -72,6 +72,7 @@ export function AgentCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [roleDetailsOpen, setRoleDetailsOpen] = useState(false);
 
   const promptText = reflowPrompt(agent.prompt_text);
   const builtinText = agent.builtin_prompt_text === undefined ? undefined : reflowPrompt(agent.builtin_prompt_text);
@@ -82,7 +83,7 @@ export function AgentCard({
   const canCompare = customized && agent.builtin_prompt_text !== undefined;
   const busy = controls?.busy ?? false;
   // A full prompt or a side-by-side compare needs the room of the whole grid row.
-  const wide = expanded || (canCompare && comparing);
+  const wide = roleDetailsOpen && (expanded || (canCompare && comparing));
   const commandCheck = commandCheckLabel(agent.harness_type, agent.harness_cli_found);
 
   return (
@@ -121,7 +122,7 @@ export function AgentCard({
           </details>
         ) : null}
       </section>
-      <details className="agent-role-details">
+      <details className="agent-role-details" onToggle={(event) => setRoleDetailsOpen(event.currentTarget.open)}>
         <summary>Role details</summary>
         <p className="muted">{agent.description || 'No description.'}</p>
         <AgentList label="Context" items={agent.context} mono />

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { AgentView } from '../types';
 import { AgentCard } from './AgentCard';
@@ -57,5 +57,21 @@ describe('AgentCard diagnostics', () => {
     expect(screen.getByText('Prompt could not be loaded')).toBeInTheDocument();
     expect(screen.getByText('Show details')).toBeInTheDocument();
     expect(screen.getByText('prompt file is missing')).not.toBeVisible();
+  });
+
+  it('returns to a normal grid span when role details close after expanding the prompt', async () => {
+    const prompt = Array.from({ length: 12 }, (_, i) => `# Instruction ${i + 1}`).join('\n');
+    const { container } = render(<AgentCard agent={agent({ prompt_text: prompt })} />);
+    const card = container.querySelector('article.agent-card')!;
+    const roleDetails = screen.getByText('Role details');
+
+    fireEvent.click(roleDetails);
+    await waitFor(() => expect(roleDetails.parentElement).toHaveAttribute('open'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
+    expect(card).toHaveClass('agent-card--wide');
+
+    fireEvent.click(roleDetails);
+    await waitFor(() => expect(roleDetails.parentElement).not.toHaveAttribute('open'));
+    expect(card).not.toHaveClass('agent-card--wide');
   });
 });

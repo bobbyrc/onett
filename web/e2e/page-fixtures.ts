@@ -957,6 +957,7 @@ const agent = (name: string, over: Partial<AgentView>): AgentView => ({
 export const agents: AgentView[] = [
   agent('senior-engineer', {
     title: 'Senior engineer',
+    harness_type: 'claude-code',
     origin: 'edited',
     prompt_updates: true,
     context: ['AGENTS.md', 'docs/design.md', 'tasks/lessons.md'],

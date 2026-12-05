@@ -30,7 +30,7 @@ describe('setupSteps', () => {
   it('checks each step off as it is done, and the default policy counts', () => {
     const steps = setupSteps({
       projects: [{ name: 'app', policy: '' }],
-      agents: [{ name: 'coder', disabled: false, harness_cli_found: true }],
+      agents: [{ name: 'coder', disabled: false, harness_type: 'claude-code', harness_cli_found: true }],
       stats: { owner_unreachable: false },
       secrets: [secret('A', true), secret('B', false, [])],
     });
@@ -39,20 +39,36 @@ describe('setupSteps', () => {
   });
 
   it('needs an enabled agent whose CLI was found', () => {
-    const agents = (list: { disabled: boolean; harness_cli_found?: boolean }[]) =>
+    const agents = (list: { disabled: boolean; harness_type?: string; harness_cli_found?: boolean }[]) =>
       setupSteps({ agents: list.map((a, i) => ({ name: `a${i}`, ...a })) })[0];
-    expect(agents([{ disabled: false, harness_cli_found: false }]).done).toBe(false);
-    expect(agents([{ disabled: true, harness_cli_found: true }]).done).toBe(false);
+    expect(agents([{ disabled: false, harness_type: 'codex', harness_cli_found: false }]).done).toBe(false);
+    expect(agents([{ disabled: true, harness_type: 'codex', harness_cli_found: true }]).done).toBe(false);
     const mixed = agents([
-      { disabled: false, harness_cli_found: true },
-      { disabled: false, harness_cli_found: false },
+      { disabled: false, harness_type: 'claude-code', harness_cli_found: true },
+      { disabled: false, harness_type: 'codex', harness_cli_found: false },
     ]);
     expect(mixed.done).toBe(true);
     expect(mixed.detail).toContain('1 enabled with no CLI found');
   });
 
+  it('lets commandless agents satisfy setup without counting them as command lookups', () => {
+    const step = (list: { harness_type: string; harness_cli_found?: boolean }[]) =>
+      setupSteps({ agents: list.map((a, i) => ({ name: `a${i}`, disabled: false, ...a })) })[0];
+    expect(step([{ harness_type: 'fake' }])).toMatchObject({
+      done: true,
+      detail: '1 enabled agent does not require an external command',
+    });
+    expect(step([
+      { harness_type: 'fake', harness_cli_found: false },
+      { harness_type: 'claude-code', harness_cli_found: undefined },
+    ])).toMatchObject({
+      done: true,
+      detail: '1 command checks unavailable; 1 enabled agent does not require an external command',
+    });
+  });
+
   it('distinguishes a missing command from an unavailable lookup', () => {
-    const step = (found?: boolean) => setupSteps({ agents: [{ name: 'coder', disabled: false, harness_cli_found: found }] })[0];
+    const step = (found?: boolean) => setupSteps({ agents: [{ name: 'coder', disabled: false, harness_type: 'codex', harness_cli_found: found }] })[0];
     expect(step(false)).toMatchObject({ done: false, detail: 'No enabled agent has its CLI installed: run onett doctor.' });
     expect(step(undefined)).toMatchObject({ done: false, detail: 'Command check unavailable for enabled agents.' });
   });
