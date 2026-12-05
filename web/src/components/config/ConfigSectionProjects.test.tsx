@@ -5,6 +5,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { SchemaNode } from '../../types';
 import { NodeEditor, type EditContext } from './ConfigSection';
+import { problemsByPath } from '../../lib/configDoc';
 
 const section = (key: string, fields: SchemaNode[]): SchemaNode => ({ key, type: 'section', fields });
 const str = (key: string): SchemaNode => ({ key, type: 'string' });
@@ -37,6 +38,7 @@ const initial = {
       repo: 'bobbyrc/onett', default_branch: 'main', policy: 'default',
       deploy: { type: 'command', health_url: 'http://localhost/health' },
       checks: [{ name: 'lint', run: 'go vet ./...' }], env: { FOO: 'bar' },
+      intake: [{ name: 'bugs', command: 'onett task create' }],
       loops: { issue_intake: { enabled: true } },
     },
     'home-lab': { repo: 'bobbyrc/home-lab' },
@@ -125,10 +127,11 @@ describe('project settings map', () => {
   });
 
   it('opens the subsection that contains a refused-save problem', () => {
-    render(undefined, new Map([['projects.onett.checks.0.run', ['must be set']]]));
-    const setup = button('Before every task · 0 setup, 1 check');
+    render(undefined, problemsByPath([{ path: 'projects.onett.intake[0].name', message: 'must be set' }]));
+    const setup = button('Issues');
     expect(setup.getAttribute('aria-expanded')).toBe('true');
-    const setupSection = [...host.querySelectorAll('.project-subsection')].find((section) => section.textContent?.includes('Before every task'));
-    expect(setupSection?.querySelector('.config-field')).not.toBeNull();
+    const issuesSection = [...host.querySelectorAll('.project-subsection')].find((section) => section.textContent?.includes('Issues'));
+    expect(issuesSection?.querySelector('.config-field')).not.toBeNull();
+    expect(issuesSection?.textContent).toContain('must be set');
   });
 });

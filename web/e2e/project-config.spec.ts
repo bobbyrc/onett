@@ -23,6 +23,39 @@ for (const viewport of [
         storedConfigDocument = { ...storedConfigDocument, version: 'v2', document: applyChanges(storedConfigDocument.document, request.changes) };
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 'v2', restart_required: [] }) });
       });
+      await page.route('**/api/v1/github/repos', async (route) => {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d.githubRepos) });
+      });
+      await page.route('**/api/v1/projects/inspect', async (route) => {
+        const result = {
+          name: 'tiny-weather', repo: 'bobbyrc/tiny-weather', github: true, private: false,
+          copy: { ok: true, error: '' }, default_branch: 'main', branch_from: 'github',
+          pull_requests: { ok: true, gh_user: 'bobbyrc', error: '' },
+          guess: { setup: [], checks: [], top_files: ['README.md'] }, suggest: '',
+        };
+        const lines = [
+          { step: { name: 'copy', state: 'done' } },
+          { step: { name: 'branch', state: 'done' } },
+          { step: { name: 'pull_requests', state: 'done' } },
+          { step: { name: 'guess', state: 'done' } },
+          { result },
+        ];
+        await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: `${lines.map((line) => JSON.stringify(line)).join('\n')}\n` });
+      });
+      await page.route('**/api/v1/projects', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        const request = route.request().postDataJSON() as { repo: string; name?: string; branch?: string; policy?: string; instructions?: string };
+        const projectName = request.name ?? request.repo.split('/').at(-1)!;
+        storedConfigDocument = {
+          ...storedConfigDocument,
+          version: 'v3',
+          document: applyChanges(storedConfigDocument.document, [{
+            op: 'set', path: ['projects', projectName],
+            value: { repo: request.repo, default_branch: request.branch ?? 'main', policy: request.policy ?? 'default', instructions: request.instructions ?? '' },
+          }]),
+        };
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ name: projectName }) });
+      });
 
       await page.goto('/config?section=projects');
       await page.locator('.project-entry').first().waitFor();
@@ -66,6 +99,14 @@ for (const viewport of [
       await page.getByRole('link', { name: /Add project/ }).click();
       await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await page.getByRole('button', { name: /bobbyrc\/tiny-weather/ }).click();
+      await page.getByRole('radio', { name: /No setup or checks/ }).check();
+      await page.getByRole('button', { name: 'Add tiny-weather', exact: true }).click();
+      await expect(page.getByText('Saved to onett.yaml and loaded.')).toBeVisible();
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      await page.goto('/config?section=projects');
+      await expect(page.locator('.project-entry')).toHaveCount(2);
+      await expect(page.locator('.project-entry').filter({ hasText: 'bobbyrc/tiny-weather · main' })).toBeVisible();
     });
   });
 }
