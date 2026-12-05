@@ -113,6 +113,12 @@ export function ConfigEditor({
           setChanges([]);
           setReloadFailed(failure.message);
           break;
+        case 'rolled-back':
+          setError(new Error(`Save failed; Onett restored the previous settings. ${failure.message}`));
+          break;
+        case 'restore-failed':
+          setError(new Error(`Save failed; Onett could not restore the previous settings. The attempted settings may remain on disk and take effect after restart. ${failure.message}`));
+          break;
         case 'error':
           setError(failure.error);
           break;

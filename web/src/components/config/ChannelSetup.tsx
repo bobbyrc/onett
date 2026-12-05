@@ -91,6 +91,8 @@ function useSetupSave(doc: ConfigDocument, secretName: string) {
       if (failure.kind === 'problems') setProblems(failure.problems);
       else if (failure.kind === 'conflict') setMessage('The config file changed since this page loaded. Reload the page and try again.');
       else if (failure.kind === 'written-not-reloaded') setMessage(failure.message);
+      else if (failure.kind === 'rolled-back') setMessage(`Save failed; Onett restored the previous settings. ${failure.message}`);
+      else if (failure.kind === 'restore-failed') setMessage(`Save failed; Onett could not restore the previous settings. The attempted settings may remain on disk and take effect after restart. ${failure.message}`);
       else if (err instanceof ConfigApiError) setMessage(err.message);
       else setError(err);
       return false;

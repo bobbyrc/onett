@@ -885,6 +885,18 @@ config paths use it. Set and Replace take the value in a password field that is 
 saving; Delete asks to confirm; no value is ever shown. A saved secret applies at once, including
 to chat bots and notifiers. "Reload from file" makes the daemon read the file again.
 
+## Loops
+
+The Loops page shows effective status and schedules per project. Owners can turn ordinary loops
+on or off in the row and open **Edit** to change a project's enabled choice or interval. The
+editor shows whether each setting is inherited and can clear only that setting or reset both
+project overrides. **Edit factory defaults** changes shared defaults and remains available when
+there are no project rows. Both editors save against the config version they opened with, so a
+concurrent change is refused with **Load latest settings** instead of overwriting newer values.
+Triggers remain read-only here and link to Triggers. Operators and viewers can see runtime state
+but cannot edit settings. A failed runtime refresh keeps the last confirmed rows visible and offers
+**Refresh settings**.
+
 ## Screenshots for UI PRs
 
 Every PR that touches `web/` shows before and after screenshots at desktop and phone width, and

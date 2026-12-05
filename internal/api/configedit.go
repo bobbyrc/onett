@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/bobbyrc/onett/internal/config"
 	agentharness "github.com/bobbyrc/onett/internal/harness"
@@ -181,6 +182,18 @@ func (s *server) saveConfigAsWithHooks(w http.ResponseWriter, r *http.Request, v
 		return
 	}
 	old := s.opts.Controller.Config()
+	previous, previousErr := config.Parse(current, path)
+	if previousErr != nil {
+		// A raw config edit can repair an invalid file. Compare Self-update with the
+		// active config so an unchanged legacy project command remains valid.
+		previous = old
+	}
+	if factorySelfUpdateCommandRequiredOnWrite(previous, cfg) {
+		writeErrorProblems(w, http.StatusUnprocessableEntity, "the config is not valid", config.ProblemsFrom(
+			fmt.Errorf("loops.self_update.command: required when factory self_update is explicitly enabled"),
+		))
+		return
+	}
 	if err := config.WriteFileAtomic(path, text); err != nil {
 		s.fail(w, err)
 		return
@@ -233,6 +246,22 @@ func (s *server) saveConfigAsWithHooks(w http.ResponseWriter, r *http.Request, v
 		Version:         config.Version(text),
 		RestartRequired: nonNil(config.RestartRequired(old, cfg)),
 	}, cfg))
+}
+
+// factorySelfUpdateCommandRequiredOnWrite guards new unusable factory defaults without
+// invalidating existing configurations that make Self-update eligible through a project command.
+func factorySelfUpdateCommandRequiredOnWrite(old, next *config.Config) bool {
+	if next == nil || next.Loops.SelfUpdate.Enabled == nil || !*next.Loops.SelfUpdate.Enabled {
+		return false
+	}
+	if strings.TrimSpace(next.Loops.SelfUpdate.Command) != "" {
+		return false
+	}
+	if old == nil {
+		return true
+	}
+	wasExplicitlyOn := old.Loops.SelfUpdate.Enabled != nil && *old.Loops.SelfUpdate.Enabled
+	return !wasExplicitlyOn || strings.TrimSpace(old.Loops.SelfUpdate.Command) != ""
 }
 
 // restartBlocker returns why a restart would leave no daemon running, or "". A restart onto a

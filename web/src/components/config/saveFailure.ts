@@ -8,16 +8,24 @@ export type SaveFailure =
   | { kind: 'conflict' }
   /** 422: the edited file is invalid. Nothing was written; `problems` says where. */
   | { kind: 'problems'; problems: ConfigProblem[] }
-  /**
-   * 500: onett writes the file before it reloads it, so the new text may already be on disk
-   * even though the save reports failure. The editor must show the file as it is now.
-   */
+  /** 500 after the API confirms it wrote the file but cannot reload it. */
   | { kind: 'written-not-reloaded'; message: string }
+  /** The API restored the previous config after its reload failed. */
+  | { kind: 'rolled-back'; message: string }
+  /** Restoring the previous config also failed, so the attempted text may remain on disk. */
+  | { kind: 'restore-failed'; message: string }
   | { kind: 'error'; error: unknown };
 
 export function classifySaveFailure(err: unknown): SaveFailure {
   if (err instanceof ConfigApiError && err.status === 409) return { kind: 'conflict' };
   if (err instanceof ConfigApiError && err.status === 422) return { kind: 'problems', problems: err.problems };
-  if (err instanceof ApiError && err.status === 500) return { kind: 'written-not-reloaded', message: err.message };
+  if (err instanceof ApiError && err.status === 500 && /^the config was saved, but the daemon could not reload it:/i.test(err.message)) {
+    const message = err.message.replace(/^the config was saved, but the daemon could not reload it:\s*/i, '');
+    const restoreFailed = /also failed to (?:restore|complete rollback|reload restored)/i.test(message);
+    return restoreFailed ? { kind: 'restore-failed', message } : { kind: 'rolled-back', message };
+  }
+  if (err instanceof ApiError && err.status === 500 && /^the config was applied, but/i.test(err.message)) {
+    return { kind: 'written-not-reloaded', message: err.message };
+  }
   return { kind: 'error', error: err };
 }
