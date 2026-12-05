@@ -36,7 +36,7 @@ export function SetupChecklist({ form, dismissed: dismissedProp, onDismiss }: { 
   // Only narrow screens collapse the card; on desktop CSS always shows the list.
   const [open, setOpen] = useState(false);
   if (dismissed || !owner) return null;
-  if (projects.data === undefined) return null;
+  if (projects.isError || projects.data === undefined) return null;
   if (form === 'stations' ? projects.data.length > 0 : projects.data.length === 0) return null;
 
   const steps = setupSteps({ projects: projects.data, agents: agents.data, stats: stats.data, secrets: secrets.data?.secrets });

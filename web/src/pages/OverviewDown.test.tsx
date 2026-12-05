@@ -52,4 +52,20 @@ describe('Overview when onett does not answer', () => {
     expect(screen.getByText(/this is what it last said/)).toBeTruthy();
     expect(screen.queryByText('Cannot reach onett')).toBeNull();
   });
+
+  it('does not claim setup is empty when a cached empty project list fails to refresh', async () => {
+    down();
+    const at = Date.now() - 5 * 60_000;
+    show((client) => {
+      client.setQueryData(keys.projectsAll, [], { updatedAt: at });
+      client.setQueryData(keys.problemsAll, [], { updatedAt: at });
+      client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    });
+
+    await waitFor(() => expect(screen.getByText(/Not updated since/)).toBeTruthy());
+    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Finish setting up onett')).toBeNull();
+    expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
+    expect(screen.getAllByText(/Failed to fetch/).length).toBeGreaterThan(0);
+  });
 });

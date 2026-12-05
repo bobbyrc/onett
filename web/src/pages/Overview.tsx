@@ -55,7 +55,8 @@ export function Overview() {
   const stale = !unreachable && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const verdict = verdictFor({
-    projects: count === undefined ? undefined : count === 0 || settled ? count : undefined,
+    // A cached empty list is not evidence of an empty daemon after a failed refresh.
+    projects: projects.isSuccess && (count === 0 || settled) ? count : undefined,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
