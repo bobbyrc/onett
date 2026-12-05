@@ -170,8 +170,13 @@ export class EventStream {
     this.finishRefreshIfReady();
   }
 
-  runLogReadSettled(runId: string): void {
-    if (!this.refreshQueries || !this.refreshPendingRunLogs.delete(runId)) return;
+  runLogReadStarted(runId: string): number | null {
+    return this.refreshPendingRunLogs.has(runId) ? this.refreshGeneration : null;
+  }
+
+  runLogReadSettled(runId: string, generation: number | null): void {
+    if (generation === null || generation !== this.refreshGeneration
+      || !this.refreshQueries || !this.refreshPendingRunLogs.delete(runId)) return;
     this.finishRefreshIfReady();
   }
 

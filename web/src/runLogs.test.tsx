@@ -7,6 +7,7 @@ type Listener = (ev: OnettEvent) => void;
 const listeners = new Set<Listener>();
 
 vi.mock('./events', () => ({
+  eventStream: { runLogReadStarted: () => null, runLogReadSettled: () => {} },
   subscribe: (l: Listener) => {
     listeners.add(l);
     return () => listeners.delete(l);

@@ -767,50 +767,55 @@ for (const vp of VIEWPORTS) {
     test('Chat waits for logs of a run discovered during reconnect', async ({ page }) => {
       await mockBackend(page);
       const discoveredRun = 'run-discovered-on-reconnect';
-      let sockets = 0;
-      let dropSocket: (() => void) | undefined;
-      let releaseConversation: (() => Promise<void>) | undefined;
-      let releaseLogs: (() => Promise<void>) | undefined;
+      const sockets: Array<() => void> = [];
+      const releaseConversation: Array<() => Promise<void>> = [];
+      const releaseLogs: Array<() => Promise<void>> = [];
       await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
-        if (sockets < 2) return route.fallback();
+        if (sockets.length < 2) return route.fallback();
         await new Promise<void>((resolve) => {
-          releaseConversation = async () => {
+          releaseConversation.push(async () => {
             await route.fulfill({ json: {
-              conversation: conversations[0],
+              conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
               messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
             } });
             resolve();
-          };
+          });
         });
       });
       await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
         await new Promise<void>((resolve) => {
-          releaseLogs = async () => {
+          releaseLogs.push(async () => {
             await route.fulfill({ json: [] });
             resolve();
-          };
+          });
         });
       });
       await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
-        sockets += 1;
-        dropSocket = () => ws.close();
+        sockets.push(() => ws.close());
         ws.onMessage((raw) => {
           const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
           if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
         });
       });
       await page.goto(`/chat/${CONV_ID}`);
-      await expect.poll(() => sockets).toBe(1);
+      await expect.poll(() => sockets.length).toBe(1);
       const warning = page.locator('.connection-warning');
-      dropSocket?.();
+      sockets[0]!();
       await expect(warning).toBeVisible();
-      await expect.poll(() => sockets, { timeout: 10_000 }).toBe(2);
-      await expect.poll(() => releaseConversation).toBeDefined();
-      await releaseConversation!();
-      await expect.poll(() => releaseLogs).toBeDefined();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseConversation.length).toBe(1);
+      await releaseConversation[0]!();
+      await expect.poll(() => releaseLogs.length).toBe(1);
       await expect(page.getByText('Loading…')).toHaveCount(0);
       await expect(warning).toBeVisible();
-      await releaseLogs!();
+      sockets[1]!();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(3);
+      await expect.poll(() => releaseConversation.length).toBe(2);
+      await releaseConversation[1]!();
+      await releaseLogs[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(2);
+      await releaseLogs[1]!();
       await expect(warning).toHaveCount(0);
     });
 
