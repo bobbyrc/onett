@@ -35,10 +35,11 @@ const initial = {
   projects: {
     onett: {
       repo: 'bobbyrc/onett', default_branch: 'main', policy: 'default',
+      deploy: { type: 'command', health_url: 'http://localhost/health' },
       checks: [{ name: 'lint', run: 'go vet ./...' }], env: { FOO: 'bar' },
       loops: { issue_intake: { enabled: true } },
     },
-    'home-lab': { repo: 'bobbyrc/home-lab', default_branch: 'trunk' },
+    'home-lab': { repo: 'bobbyrc/home-lab' },
   },
 };
 
@@ -96,9 +97,12 @@ describe('project settings map', () => {
   it('keeps projects compact and opens only Basics, with the deep link opening its entry', () => {
     render();
     expect(host.querySelectorAll('.project-entry')).toHaveLength(2);
-    expect(host.textContent).toContain('bobbyrc/onett · main · No deploy · 1 check');
+    expect(host.textContent).toContain('bobbyrc/onett · main · Run a command · 1 check');
+    expect(host.querySelectorAll('.project-entry')[1].textContent).toContain('bobbyrc/home-lab · main');
     expect(host.querySelectorAll('.config-field-label')).toHaveLength(0);
     act(() => button('Edit').click());
+    expect(host.textContent).toContain('Deploy · Run a command, health check');
+    act(() => button('Deploy · Run a command, health check').click());
     expect([...host.querySelectorAll('.config-field-label')].some((label) => label.textContent === 'Repo')).toBe(true);
     expect(host.querySelector('.project-subsection-content label[for="projects.onett.checks.0.run"]')).toBeNull();
     act(() => root?.unmount());

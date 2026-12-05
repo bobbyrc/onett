@@ -2,7 +2,7 @@
 // fields on the right. Edits go into a change list; the draft shown is the file with those
 // changes applied. Save sends the list in one request; nothing is written before that.
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useSaveConfigDocument } from '../../queries';
 import type { ConfigChange, ConfigDocument, ConfigProblem } from '../../types';
 import { addChange, applyChanges, clearChange, problemsByPath } from '../../lib/configDoc';
@@ -36,6 +36,7 @@ export function ConfigEditor({
 }) {
   const save = useSaveConfigDocument();
   const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
   const [changes, setChanges] = useState<ConfigChange[]>([]);
   const [problems, setProblems] = useState<ConfigProblem[]>([]);
   const [conflict, setConflict] = useState(false);
@@ -43,8 +44,8 @@ export function ConfigEditor({
   const [saved, setSaved] = useState(false);
   const [reloadFailed, setReloadFailed] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [sectionKey, setSectionKey] = useParamState('section');
-  const [entryKey, setEntryKey] = useParamState('entry');
+  const [sectionKey] = useParamState('section');
+  const [entryKey] = useParamState('entry');
 
   const dirty = changes.length > 0;
   useEffect(() => {
@@ -135,8 +136,12 @@ export function ConfigEditor({
       navigate(group.link);
       return;
     }
-    setSectionKey(group.id);
-    if (entryKey) setEntryKey('');
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set('section', group.id);
+      next.delete('entry');
+      return next;
+    }, { replace: true });
   };
 
   return (

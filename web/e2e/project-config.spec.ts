@@ -44,6 +44,14 @@ for (const viewport of [
       if (viewport.name === 'phone') {
         expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(3 * viewport.height);
       }
+      if (viewport.name === 'phone') {
+        await page.getByRole('combobox', { name: 'Settings group' }).selectOption('policies');
+      } else {
+        await page.getByRole('button', { name: 'Policies', exact: true }).click();
+      }
+      await expect(page).toHaveURL(/section=policies(?!.*entry=)/);
+
+      await page.goto('/config?section=projects&entry=onett');
       await page.getByLabel('Repo', { exact: true }).fill('bobbyrc/onett-updated');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByLabel('Repo', { exact: true })).toHaveValue('bobbyrc/onett-updated');

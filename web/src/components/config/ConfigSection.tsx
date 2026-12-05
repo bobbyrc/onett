@@ -463,7 +463,7 @@ function ProjectMapEditor({
     const deploy = project.deploy as Record<string, unknown> | undefined;
     const deploySummary = deploy?.type === 'command' ? 'Run a command' : deploy?.type === 'noop' ? 'No deploy' : 'No deploy';
     const repo = typeof project.repo === 'string' && project.repo ? project.repo : 'Repository not set';
-    const branch = typeof project.default_branch === 'string' && project.default_branch ? project.default_branch : 'Default branch';
+    const branch = typeof project.default_branch === 'string' && project.default_branch ? project.default_branch : 'main';
     const rowSummary = [repo, branch, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
     const observerSummary = observers.map((observer) => String(observer.name || observer.type || 'observer')).join(', ') || 'none';
     const agentSummary = [...Object.keys(roles), ...Object.keys(routing).map((key) => `${key} route`)].join(', ') || 'none';
@@ -487,7 +487,7 @@ function ProjectMapEditor({
         {renderField(name, 'checks')}
       </>),
       byId('environment', 'Environment for agents', ['env'], `${Object.keys(env).length} ${Object.keys(env).length === 1 ? 'variable' : 'variables'}`, renderField(name, 'env')),
-      byId('deploy', 'Deploy', ['deploy'], `${deploySummary}${project.deploy && project.health_url ? ', health check' : ''}`, renderField(name, 'deploy')),
+      byId('deploy', 'Deploy', ['deploy'], `${deploySummary}${deploy?.health_url ? ', health check' : ''}`, renderField(name, 'deploy')),
       byId('watch', 'Watch production', ['observe'], observerSummary, renderField(name, 'observe')),
       byId('issues', 'Issues', ['intake'], '', renderField(name, 'intake')),
       byId('agents', 'Agents and routing for this project', ['agents', 'routing'], agentSummary, <>
