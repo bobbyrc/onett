@@ -58,6 +58,7 @@ export class EventStream {
   private lastId = 0;
   private running = false;
   private status: LiveStatus = 'reconnecting';
+  private connectionGeneration = 0;
   private stale = false;
   private refreshGeneration = 0;
   private refreshQueries: Set<string> | null = null;
@@ -168,6 +169,10 @@ export class EventStream {
 
   getStatus(): LiveStatus {
     return this.status;
+  }
+
+  getConnectionGeneration(): number {
+    return this.connectionGeneration;
   }
 
   isStale(): boolean {
@@ -452,6 +457,8 @@ export class EventStream {
       for (const entry of this.watches.values()) entry.acked = false;
       if (this.everConnected) {
         this.refreshGeneration += 1;
+        this.connectionGeneration += 1;
+        this.statusListeners.forEach((listener) => listener());
         const superseded = new Set([...this.refreshFetchOwners]
           .filter(([, generation]) => generation === this.refreshGeneration - 1)
           .map(([hash]) => hash));
@@ -558,6 +565,14 @@ export function useLiveStatus(): LiveStatus {
     (listener) => eventStream.onStatus(listener),
     () => eventStream.getStatus(),
     () => 'reconnecting' as LiveStatus,
+  );
+}
+
+export function useLiveConnectionGeneration(): number {
+  return useSyncExternalStore(
+    (listener) => eventStream.onStatus(listener),
+    () => eventStream.getConnectionGeneration(),
+    () => 0,
   );
 }
 

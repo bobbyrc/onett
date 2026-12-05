@@ -6,6 +6,7 @@ import type { OnettEvent, LogLine } from './types';
 type Listener = (ev: OnettEvent) => void;
 const listeners = new Set<Listener>();
 let liveStatus: 'live' | 'reconnecting' = 'live';
+let connectionGeneration = 0;
 const readStarted = vi.fn(() => null);
 const readSettled = vi.fn();
 
@@ -17,6 +18,7 @@ vi.mock('./events', () => ({
   },
   watch: () => ({ ready: Promise.resolve(), release: () => {} }),
   useLiveStatus: () => liveStatus,
+  useLiveConnectionGeneration: () => connectionGeneration,
 }));
 vi.mock('./api', () => ({ getRunLogs: vi.fn(async () => []) }));
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   readSettled.mockClear();
   frames = [];
   liveStatus = 'live';
+  connectionGeneration = 0;
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
   vi.stubGlobal('cancelAnimationFrame', () => {
     frames = [];
@@ -65,6 +68,48 @@ async function mount(runId = 'r1', active = true) {
 }
 
 describe('useRunLogLines batching', () => {
+  it('recovers when the initial stored-log read fails before subscription acknowledgement', async () => {
+    liveStatus = 'reconnecting';
+    vi.mocked(getRunLogs)
+      .mockRejectedValueOnce(new Error('temporary initial read failure'))
+      .mockResolvedValueOnce([line(1)]);
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+    expect(hook.result.current.error).toBeInstanceOf(Error);
+
+    liveStatus = 'live';
+    hook.rerender();
+    await act(async () => {});
+
+    expect(getRunLogs).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.lines.map((item) => item.seq)).toEqual([1]);
+    expect(hook.result.current.error).toBeUndefined();
+  });
+
+  it('retires a held poll when the socket generation changes without a status change', async () => {
+    liveStatus = 'reconnecting';
+    let poll!: () => void;
+    vi.stubGlobal('setInterval', (callback: () => void) => { poll = callback; return 1; });
+    vi.stubGlobal('clearInterval', () => {});
+    let release!: (lines: LogLine[]) => void;
+    vi.mocked(getRunLogs)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const hook = renderHook(() => useRunLogLines('r1', true));
+    await act(async () => {});
+    readSettled.mockClear();
+    act(() => poll());
+    await act(async () => {});
+
+    connectionGeneration += 1;
+    hook.rerender();
+    await act(async () => {});
+    await act(async () => { release([line(1)]); await Promise.resolve(); });
+
+    expect(hook.result.current.lines).toEqual([]);
+    expect(readSettled).not.toHaveBeenCalled();
+  });
+
   it('does not treat the previous socket acknowledgement as current during reconnect', async () => {
     liveStatus = 'reconnecting';
     vi.mocked(getRunLogs).mockResolvedValueOnce([line(1)]).mockResolvedValueOnce([line(2)]);

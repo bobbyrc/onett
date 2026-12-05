@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { getRunLogs } from './api';
-import { eventStream, subscribe, useLiveStatus, watch } from './events';
+import { eventStream, subscribe, useLiveConnectionGeneration, useLiveStatus, watch } from './events';
 import { keys } from './keys';
 import { createFrameBatcher, type FrameBatcher } from './lib/frameBatch';
 import { maxSeq, mergeLogLines } from './lib/logs';
@@ -31,6 +31,7 @@ interface CatchUpOwner {
   runId: string;
   mode: 'live' | 'finished';
   epoch: number;
+  connectionGeneration: number;
   mounted: boolean;
   retired: boolean;
   inFlight: Promise<void> | null;
@@ -50,6 +51,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
   const [subscribedRunId, setSubscribedRunId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const live = useLiveStatus() === 'live';
+  const connectionGeneration = useLiveConnectionGeneration();
   const logMode = active ? 'live' : 'finished';
   const linesRef = useRef<LogLine[]>([]);
   // Live events can be ahead of the durable log while the server is installing a watch. Keep the
@@ -68,16 +70,16 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     liveRef.current = live;
     requestEpochRef.current += 1;
   }
-  const ownerKey = runId ? `${runId}:${logMode}:${requestEpochRef.current}` : '';
+  const ownerKey = runId ? `${runId}:${logMode}:${requestEpochRef.current}:${connectionGeneration}` : '';
   let owner = catchUpOwnerRef.current;
-  if (!owner || `${owner.runId}:${owner.mode}:${owner.epoch}` !== ownerKey) {
+  if (!owner || `${owner.runId}:${owner.mode}:${owner.epoch}:${owner.connectionGeneration}` !== ownerKey) {
     if (owner) {
       owner.retired = true;
       if (owner.retryTimer !== null) window.clearTimeout(owner.retryTimer);
       owner.retryTimer = null;
     }
     owner = runId ? {
-      runId, mode: logMode, epoch: requestEpochRef.current, retired: false,
+      runId, mode: logMode, epoch: requestEpochRef.current, connectionGeneration, retired: false,
       mounted: false, inFlight: null, queuedAfterSubscription: false, retryTimer: null,
     } : null;
     catchUpOwnerRef.current = owner;
@@ -134,7 +136,12 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
         eventStream.runLogReadSettled(runId, refreshGeneration, logMode);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err);
+        if (!cancelled) {
+          setError(err);
+          // Keep the reader active so the acknowledged catch-up (or offline poll) can retry
+          // the initial request from sequence zero.
+          setLoaded(true);
+        }
       });
     return () => {
       cancelled = true;
@@ -185,6 +192,8 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
         if (!isOwnerCurrent(requestOwner) || more === null) return;
         storedSeqRef.current = Math.max(storedSeqRef.current, maxSeq(more));
         if (more.length > 0) setLines((prev) => mergeLogLines(prev, more));
+        setError(null);
+        setLoaded(true);
         eventStream.runLogReadSettled(requestOwner.runId, refreshGeneration, requestOwner.mode);
       } catch {
         // Live mode disables fallback polling, so retry a failed acknowledged catch-up on this
@@ -244,7 +253,7 @@ export function useRunLogLines(runId: string | undefined, active: boolean): { li
     return () => window.clearInterval(timer);
     // catchUp only reads runId and refs, so the effect's own deps are enough.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, active, live, runId]);
+  }, [loaded, active, live, runId, connectionGeneration]);
 
   return { lines, loading: !!runId && !loaded && !error, error: error ? (error as Error) : undefined };
 }
