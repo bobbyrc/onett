@@ -958,6 +958,42 @@ to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>
 `raw.githubusercontent.com` image links to the PR description. This needs a GitHub project
 (`repo: owner/name`); a failure is logged and does not fail the run.
 
+#### Capture and export the baseline
+
+From the repository root, use the run's base ref (`ONETT_BASE_REF`) to extract a disposable
+checkout into a fresh scratch directory outside the task checkout. This keeps the task branch
+and its edits available for the after shots. Run the steps in the same Bash or Zsh shell.
+
+```sh
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/onett-shots.XXXXXXXX") &&
+  (set -o pipefail; git archive "${ONETT_BASE_REF:?set the base ref}" | tar -xf - -C "$scratch")
+```
+
+After extraction succeeds, install dependencies from the base's lockfile and capture in the
+foreground. Use `npm run shots:chat` for Chat and `npm run shots` for other pages. If both are
+touched, run both.
+
+```sh
+(cd "$scratch/web" && npm ci && npm run shots)
+```
+
+Once capture succeeds, export the touched pages' PNGs in a separate step. For example, these
+commands export Overview at both widths and in both colour schemes:
+
+```sh
+mkdir -p "$ONETT_OUTBOX/shots/before" &&
+  cp "$scratch/web/e2e-results/shots"/overview-{desktop,phone}-{dark,light}.png \
+    "$ONETT_OUTBOX/shots/before/"
+```
+
+For Chat, select the relevant PNGs from `web/e2e-results/chat-shots/` in the scratch checkout.
+Capture after shots from the task checkout and export them to `$ONETT_OUTBOX/shots/after/`.
+Open the exported images and check them before reporting.
+
+Leave scratch for the environment's lifecycle cleanup when agent cleanup is restricted. Keep
+optional cleanup out of capture and export commands. The usual rule still applies to every
+command: if a tool denies it, stop and report the denial without retrying or working around it.
+
 ### Real-app shots: `scripts/shoot-live.mjs`
 
 `npm run shots:chat` shows mocked data. To see the real app with real data, point
