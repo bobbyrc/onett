@@ -396,8 +396,11 @@ the eleven group chips fill the first screen ([nav-config-phone](shots/nav-confi
   intake", "Advanced".
 - Basics: Repository, Branch, Who merges (change 3), **Instructions for agents** as a 4-row text
   area — "Added to every agent's instructions for this project."
-- Advanced › Path: "Leave empty. onett keeps its own copy in its data directory; set this only to
-  reuse a copy you already have."
+- Advanced › Path: "Leave blank to let onett keep its own copy in its data directory. Set a path
+  only for a checkout dedicated to onett. onett can rewrite that checkout's Git settings, replace
+  its `origin` remote with the configured repository, and, if the checkout is clean, switch it to
+  the latest commit on the project's configured branch without keeping a branch checked out
+  (detached HEAD)."
 - Loop overrides empty: "This project uses the global loop settings. Change them under Loops." Add
   control: **Override a loop for this project** (select of loops not yet overridden).
 - Phone group select label: **Settings group**.
@@ -416,6 +419,9 @@ select), the Config CSS, `docs/ui.md`. The summary uses the policy labels from c
 - [ ] Opening the dogfood-shaped project with only Basics open is at most three phone screens.
 - [ ] `/config?section=projects&entry=onett` opens that project and scrolls to it.
 - [ ] Each closed section's summary matches the file (counts and words).
+- [ ] At desktop and phone widths, opening Advanced shows the Path guidance before saving. It
+      explains what happens when Path is blank, reserves a custom path for a dedicated checkout,
+      and names the possible Git settings, origin and checkout changes.
 - [ ] At desktop and phone widths, a project without an explicit policy that inherits a
       configured `default` with a high-risk approval gate shows "default · Custom policy" in both
       the closed row and Basics. Remove the custom policy and the row and picker show
