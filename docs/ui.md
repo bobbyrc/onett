@@ -809,6 +809,11 @@ to the same `pr-assets/<branch>/<label>` branch and adds a "Screenshots: <label>
 `raw.githubusercontent.com` image links to the PR description. This needs a GitHub project
 (`repo: owner/name`); a failure is logged and does not fail the run.
 
+A worker that needs a second checkout (the base, for before shots) puts it under
+`$ONETT_SCRATCH`, a directory onett makes for each run outside the worktree and deletes once the
+run has ended. The worker never deletes it itself: some agent CLIs refuse `rm -rf`, and a refused
+command blocks the task.
+
 ### Real-app shots: `scripts/shoot-live.mjs`
 
 `npm run shots:chat` shows mocked data. To see the real app with real data, point
