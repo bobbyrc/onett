@@ -96,12 +96,24 @@ describe('SignIn setup code', () => {
     render(<SignIn setup={false} expired={false} />);
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'owner' } });
     fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled();
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(screen.getByRole('status')).toHaveTextContent('Still waiting for onett. Check your connection.');
     expect(auth.signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains an interrupted sign-in after a gateway error', async () => {
+    window.location.hash = '';
+    auth.signIn.mockRejectedValue(new (await import('../api')).ApiError(502, 'Bad Gateway'));
+    render(<SignIn setup={false} expired={false} />);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'owner' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t finish signing in. Check your connection and try again.');
   });
 
   it('keeps account creation unavailable after an uncertain response until auth is checked', async () => {

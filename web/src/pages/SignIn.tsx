@@ -29,6 +29,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [slow, setSlow] = useState(false);
   const [uncertainCreate, setUncertainCreate] = useState(false);
   const [checkingCreate, setCheckingCreate] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
   const checkID = useRef(0);
   const creating = mode === 'setup';
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
@@ -51,7 +52,10 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   useEffect(() => {
     if (!busy && !checkingCreate) return;
-    const timer = setTimeout(() => setSlow(true), 5_000);
+    const timer = setTimeout(() => {
+      setSlow(true);
+      setStatusMessage('Still waiting for onett. Check your connection.');
+    }, 5_000);
     return () => clearTimeout(timer);
   }, [busy, checkingCreate]);
 
@@ -59,6 +63,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
     if (checkingCreate && !slow) return;
     const id = ++checkID.current;
     setSlow(false);
+    setStatusMessage('');
     setCheckingCreate(true);
     try {
       const current = await checkAuthState();
@@ -82,6 +87,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    setStatusMessage('');
     if (creating) {
       if (password !== confirm) return setError('The passwords do not match.');
       if (password.length < MIN_PASSWORD) return setError(`The password must be at least ${MIN_PASSWORD} characters.`);
@@ -99,7 +105,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
       if (creating && (!(err instanceof ApiError) || err.status >= 500)) {
         setUncertainCreate(true);
         setError('Couldn’t confirm that the account was created.');
-      } else if (!creating && !(err instanceof ApiError)) {
+      } else if (!creating && (!(err instanceof ApiError) || err.status >= 500)) {
         setError('Couldn’t finish signing in. Check your connection and try again.');
       } else if (err instanceof ApiError && creating && err.status === 409) {
         // Someone else finished setup first: the owner exists, so this is a sign-in now.
@@ -122,7 +128,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   return (
     <div className="connect">
       <div className="card connect-card auth-card">
-        {slow && busy ? <p className="muted" role="status" aria-live="polite">Still waiting for onett. Check your connection.</p> : null}
+        <p className="muted pending-status" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
         <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
         <span className="auth-wordmark">
           <BrandMark />
