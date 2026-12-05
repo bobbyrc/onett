@@ -35,7 +35,7 @@ function setup() {
   vi.stubGlobal('window', target);
   vi.stubGlobal('document', Object.assign(target, { visibilityState: 'visible' }));
   const stream = new EventStream();
-  stream.start({ invalidateQueries: vi.fn().mockResolvedValue(undefined) } as unknown as QueryClient);
+  stream.start({ invalidateQueries: vi.fn().mockResolvedValue(undefined), getQueryCache: () => ({ subscribe: () => () => {}, getAll: () => [] }) } as unknown as QueryClient);
   return stream;
 }
 

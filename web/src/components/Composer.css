@@ -18,6 +18,12 @@
   box-shadow: var(--chat-shadow-composer);
 }
 
+.chat-page .chat-offline {
+  margin: 0 0 var(--chat-space-2);
+  color: var(--chat-fg-muted);
+  font-size: var(--chat-text-sm);
+}
+
 /* One rounded card: chips and field at the top, the footer row below, no shadow. */
 .chat-page .composer {
   position: static;
