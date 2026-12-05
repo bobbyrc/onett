@@ -1,11 +1,12 @@
 // One row of a project's lane on the Overview board: a problem or an approval that needs the owner,
 // with the words that say how long it has waited and the buttons that act on it.
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { shortTime } from '../lib/activity';
 import { cx, humanize } from '../lib/format';
 import { loopLabel } from '../lib/loopLabel';
 import type { Need } from '../lib/needs';
+import { needAnchor } from '../lib/verdict';
 import { formatRelative, parseTime } from '../lib/time';
 import { useTask } from '../queries';
 import type { Approval, Problem, Task } from '../types';
@@ -169,12 +170,48 @@ function approvalShape(approval: Approval, task: Task | undefined, now: number):
   };
 }
 
+/**
+ * The evidence under a need: a tool's error (monospace) or the words of a reason. It is clamped,
+ * an error to two lines and a reason to three, so one row cannot push the next project off the
+ * screen; a link button opens the rest. The button appears only when the text really overflows,
+ * which is measured (as in BlockedReason), so a short line has none.
+ */
+function NeedLine({ text, mono }: { text: string; mono: boolean }) {
+  const id = useId();
+  const body = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || open) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [text, mono, open]);
+
+  const label = mono ? (open ? 'Hide error' : 'Show full error') : open ? 'Show less' : 'Show more';
+  return (
+    <>
+      <p ref={body} id={id} className={cx('ov-need-line', mono && 'mono', !open && 'is-clamped')}>
+        {text}
+      </p>
+      {overflows || open ? (
+        <button type="button" className="link-button ov-need-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {label}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 /** `first` marks the row to start with ("Start here"); the page passes it for the most urgent need. */
 export function NeedRow({ need, first, now }: { need: Need; first: boolean; now: number }) {
   const task = useTask(need.kind === 'approval' ? need.approval.task_id : '').data?.task;
   const shape = need.kind === 'approval' ? approvalShape(need.approval, task, now) : problemShape(need.problem, now);
   return (
-    <div className="ov-need">
+    <div className="ov-need" id={needAnchor(need.key)}>
       <span className={`lamp lamp-${need.lamp}`} aria-hidden="true" />
       <div className="ov-need-text">
         <p className="ov-need-title">
@@ -182,7 +219,7 @@ export function NeedRow({ need, first, now }: { need: Need; first: boolean; now:
           <Link to={shape.href}>{shape.title}</Link>
         </p>
         <p className="ov-need-meta">{joinParts(shape.meta)}</p>
-        {shape.line ? <p className={cx('ov-need-line', shape.line.mono && 'mono')}>{shape.line.text}</p> : null}
+        {shape.line ? <NeedLine text={shape.line.text} mono={shape.line.mono} /> : null}
       </div>
       <div className="ov-need-actions">{shape.actions}</div>
     </div>

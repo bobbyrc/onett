@@ -51,11 +51,30 @@ func TestSchemaShowsProviderSections(t *testing.T) {
 		}
 		require.NotNil(t, sec, key)
 		require.Equal(t, "section", sec.Type)
-		require.Len(t, sec.Fields, 1)
+		if key == "codex" {
+			require.Len(t, sec.Fields, 2)
+		} else {
+			require.Len(t, sec.Fields, 1)
+		}
 		fa := sec.Fields[0]
 		assert.Equal(t, "full_access", fa.Key)
 		assert.Equal(t, "bool", fa.Type)
 		assert.Equal(t, false, fa.Default)
 		assert.Contains(t, fa.Help, "Off:")
 	}
+}
+
+func TestCodexAppServerDefaultsOffParsesAndIsCodexOnly(t *testing.T) {
+	cfg, err := Parse([]byte("harnesses:\n  codex:\n    type: codex\n"), "")
+	require.NoError(t, err)
+	assert.False(t, cfg.Harness["codex"].CodexAppServer())
+
+	cfg, err = Parse([]byte("harnesses:\n  codex:\n    type: codex\n    codex:\n      app_server: true\n"), "")
+	require.NoError(t, err)
+	assert.True(t, cfg.Harness["codex"].CodexAppServer())
+	assert.False(t, cfg.Harness["codex"].CodexFullAccess())
+
+	_, err = Parse([]byte("harnesses:\n  x:\n    type: claude-code\n    codex:\n      app_server: true\n"), "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "only valid when type is codex")
 }

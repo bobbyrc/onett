@@ -49,6 +49,10 @@ type Spec struct {
 	// both fields and run each Start as its own process.
 	ConversationID string
 	KeepAlive      time.Duration
+	// Images are absolute paths of image files to hand to the model with Prompt, for adapters
+	// whose agent cannot view an image from a path in the prompt (codex: -i). Claude Code reads
+	// images by path and ignores it.
+	Images []string
 }
 
 // Event is one item of a session's output stream.
@@ -71,6 +75,10 @@ type Event struct {
 	// model request just made, so a caller can show the context filling during the turn rather
 	// than only after it. Same meaning as Result.ContextTokens.
 	ContextTokens int64
+	// Synthetic marks a note onett's harness wrote about the process (for example "no output
+	// for 2m"), not output the agent produced. A caller's stall clock must not count it as
+	// output, or the notes would keep a hung process alive.
+	Synthetic bool
 }
 
 // Result is how a session ended.
@@ -136,6 +144,13 @@ type Harness interface {
 	Start(ctx context.Context, spec Spec) (Session, error)
 }
 
+// LoginChecker is a Harness that can say whether its CLI is logged in, without starting an agent
+// turn. known is false when the answer could not be read (the binary is missing, the output is
+// unrecognised); callers must then treat the login as unknown, not as logged out.
+type LoginChecker interface {
+	LoggedIn(ctx context.Context) (loggedIn, known bool)
+}
+
 // ErrDetached is returned by Wait on a session that was detached while its agent was still
 // running: there is no result, because the run has not ended.
 var ErrDetached = errors.New("harness: session detached from a run that is still running")
@@ -188,6 +203,9 @@ type Config struct {
 	// have such a mode (claude-code, codex). It replaces only the adapter's built-in default:
 	// a mode chosen in the Spec or a flag in Args wins.
 	FullAccess bool
+	// AppServer asks the codex adapter to drive `codex app-server` instead of `codex exec`
+	// (codex.app_server). Other adapters ignore it.
+	AppServer bool
 	// Shim, when set, runs the harness's processes behind a per-run shim (limits.run_shim).
 	Shim *ShimOptions
 }

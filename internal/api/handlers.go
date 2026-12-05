@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -47,6 +49,8 @@ type NewTask struct {
 	ParentID string          `json:"parent_id"`
 	Source   string          `json:"source"`
 	GoalID   string          `json:"goal_id"`
+	// WaitingOn lists tasks that must merge before this one starts. The controller validates it.
+	WaitingOn []string `json:"waiting_on"`
 	// Attachments are IDs of stored chat attachments to copy into the task agent's worktree.
 	Attachments []string `json:"attachments"`
 }
@@ -66,11 +70,12 @@ type TaskDetail struct {
 // always an array ([] when none) and deploy is an object or null.
 type ProjectView struct {
 	config.Project
-	Observe  []config.Observer `json:"observe"`
-	Deploy   *config.Deploy    `json:"deploy"`
-	Paused   bool              `json:"paused"`
-	PausedBy string            `json:"paused_by"`
-	Counts   map[string]int    `json:"counts"`
+	ProjectID string            `json:"project_id"`
+	Observe   []config.Observer `json:"observe"`
+	Deploy    *config.Deploy    `json:"deploy"`
+	Paused    bool              `json:"paused"`
+	PausedBy  string            `json:"paused_by"`
+	Counts    map[string]int    `json:"counts"`
 }
 
 // Stats is the body of GET /stats.
@@ -129,15 +134,15 @@ func (s *server) controlState(ctx context.Context) (ControlState, error) {
 // the instructions it runs with, and what it is used for. Anyone who can read the view sees
 // PromptText and BuiltinPromptText in full, so prompts must never hold secrets.
 type AgentView struct {
-	Name        string             `json:"name"`
-	Origin      config.AgentOrigin `json:"origin"`
-	Disabled    bool               `json:"disabled"`
-	Harness     string             `json:"harness"`
-	HarnessType string             `json:"harness_type"`
-	// HarnessCLIFound is false when the harness's CLI (claude, codex, an exec command) is not
-	// on onett's PATH, so a run on this agent would fail to start. It is true for a harness
-	// that runs no external program.
-	HarnessCLIFound bool   `json:"harness_cli_found"`
+	Name                string             `json:"name"`
+	Origin              config.AgentOrigin `json:"origin"`
+	Disabled            bool               `json:"disabled"`
+	Harness             string             `json:"harness"`
+	HarnessType         string             `json:"harness_type"`
+	HarnessCommandCheck string             `json:"harness_command_check,omitempty"`
+	// HarnessCLIFound is present when the command lookup can be determined from the daemon's
+	// PATH. Relative paths depend on the run worktree, which is not known on this page.
+	HarnessCLIFound *bool  `json:"harness_cli_found,omitempty"`
 	Model           string `json:"model"`
 	// Effort and PermissionMode are the role's defaults; empty is the harness's own.
 	Effort         string `json:"effort,omitempty"`
@@ -186,8 +191,20 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 	// The CLI sends the run it is called from, so a task an agent creates names that run. Only
 	// the API token is trusted to say so: a signed-in person's header is ignored.
 	var createdByRun string
+	projectID := ""
+	scoped := false
 	if p, ok := principalFrom(r.Context()); ok && p.token {
 		createdByRun = r.Header.Get(RunIDHeader)
+		if p.scoped {
+			projectID = p.projectID
+			scoped = true
+			source = domain.SourceChatPrefix + p.conversationID
+		}
+	}
+	if projectID == "" && in.Project != "" {
+		if identity, err := s.opts.Store.GetProjectIdentity(r.Context(), in.Project); err == nil && !identity.Archived {
+			projectID = identity.ID
+		}
 	}
 	atts, err := s.taskAttachments(r.Context(), in.Attachments)
 	if err != nil {
@@ -197,6 +214,8 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 	t, err := s.opts.Controller.CreateTask(r.Context(), domain.Task{
 		Attachments:  atts,
 		Project:      in.Project,
+		ProjectID:    projectID,
+		Scoped:       scoped,
 		Kind:         in.Kind,
 		Title:        in.Title,
 		Body:         in.Body,
@@ -204,6 +223,7 @@ func (s *server) createTask(w http.ResponseWriter, r *http.Request) {
 		Priority:     in.Priority,
 		ParentID:     in.ParentID,
 		GoalID:       in.GoalID,
+		WaitingOn:    in.WaitingOn,
 		Source:       source,
 		CreatedByRun: createdByRun,
 	})
@@ -365,15 +385,26 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	all, err := s.opts.Store.ListApprovals(ctx, "")
-	if err != nil {
-		s.fail(w, err)
-		return
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := runs[:0]
+		for _, run := range runs {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
+				filtered = append(filtered, run)
+			}
+		}
+		runs = filtered
 	}
 	var approvals []domain.Approval
-	for _, a := range all {
-		if a.TaskID == id {
-			approvals = append(approvals, a)
+	if p, ok := principalFrom(r.Context()); !ok || !p.scoped {
+		all, err := s.opts.Store.ListApprovals(ctx, "")
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		for _, a := range all {
+			if a.TaskID == id && (a.Kind != "command" || s.opts.Controller.CommandApprovalVisible(a)) {
+				approvals = append(approvals, a)
+			}
 		}
 	}
 	children, err := s.opts.Store.ListTasks(ctx, store.TaskFilter{ParentID: id, Limit: defaultLimit})
@@ -381,12 +412,33 @@ func (s *server) getTask(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := children[:0]
+		for _, child := range children {
+			if child.ProjectID == p.projectID {
+				filtered = append(filtered, child)
+			}
+		}
+		children = filtered
+	}
 	writeJSON(w, http.StatusOK, TaskDetail{
 		Task:      task,
 		Runs:      nonNil(runs),
 		Approvals: nonNil(approvals),
 		Children:  nonNil(children),
 	})
+}
+
+func scopedRunAuthority(ctx context.Context, st store.Store, run domain.Run, projectID string) bool {
+	if run.ProjectID != projectID {
+		return false
+	}
+	if run.ConversationID != "" {
+		conv, err := st.GetConversation(ctx, run.ConversationID)
+		return err == nil && conv.ProjectID == projectID
+	}
+	task, err := st.GetTask(ctx, run.TaskID)
+	return err == nil && task.ProjectID == projectID && task.Scoped
 }
 
 func (s *server) cancelTask(w http.ResponseWriter, r *http.Request) {
@@ -422,14 +474,24 @@ func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runs, err := s.opts.Store.ListRuns(r.Context(), store.RunFilter{
-		TaskID:   q.Get("task_id"),
-		Project:  q.Get("project"),
-		Statuses: csvQuery[domain.RunStatus](q, "status"),
-		Limit:    limit,
+		TaskID:    q.Get("task_id"),
+		Project:   q.Get("project"),
+		ProjectID: q.Get("project_id"),
+		Statuses:  csvQuery[domain.RunStatus](q, "status"),
+		Limit:     limit,
 	})
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := runs[:0]
+		for _, run := range runs {
+			if scopedRunAuthority(r.Context(), s.opts.Store, run, p.projectID) {
+				filtered = append(filtered, run)
+			}
+		}
+		runs = filtered
 	}
 	writeJSON(w, http.StatusOK, nonNil(runs))
 }
@@ -488,7 +550,7 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		filter = domain.ApprovalPending
 	case "all":
 		filter = ""
-	case string(domain.ApprovalApproved), string(domain.ApprovalRejected):
+	case string(domain.ApprovalApproved), string(domain.ApprovalRejected), string(domain.ApprovalDeciding), string(domain.ApprovalExpired), string(domain.ApprovalInvalidated):
 		filter = domain.ApprovalStatus(status)
 	default:
 		s.fail(w, invalidf("status must be pending, approved, rejected or all"))
@@ -499,7 +561,20 @@ func (s *server) listApprovals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	approvals = visibleApprovals(s.opts.Controller, approvals)
 	writeJSON(w, http.StatusOK, nonNil(approvals))
+}
+
+func visibleApprovals(controller Controller, approvals []domain.Approval) []domain.Approval {
+	out := approvals[:0]
+	for _, approval := range approvals {
+		// Pending command rows are visible only when their exact live reply binding
+		// exists. This also hides stale snapshots after the binding is revoked.
+		if approval.Kind != "command" || controller.CommandApprovalVisible(approval) {
+			out = append(out, approval)
+		}
+	}
+	return out
 }
 
 func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
@@ -520,7 +595,34 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 		writeErrorMsg(w, http.StatusBadRequest, "approve is required")
 		return
 	}
+	if a, err := s.opts.Store.GetApproval(r.Context(), chi.URLParam(r, "id")); err == nil && a.Kind == "command" {
+		writeErrorMsg(w, http.StatusNotFound, "approval not found")
+		return
+	}
 	a, err := s.opts.Controller.DecideApproval(r.Context(), chi.URLParam(r, "id"), *body.Approve, body.Note)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *server) decideCommandApproval(w http.ResponseWriter, r *http.Request) {
+	decision, err := readCommandDecision(w, r)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if decision != "approve" && decision != "decline" {
+		writeErrorMsg(w, http.StatusBadRequest, "decision must be approve or decline")
+		return
+	}
+	p, _ := principalFrom(r.Context())
+	actor := "owner"
+	if p.user.Username != "" {
+		actor = "owner:" + p.user.Username
+	}
+	a, err := s.opts.Controller.DecideCommandApproval(r.Context(), chi.URLParam(r, "id"), decision, actor)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -530,6 +632,11 @@ func (s *server) decideApproval(w http.ResponseWriter, r *http.Request) {
 
 // --- deployments, signals, friction ---
 
+type deploymentListItem struct {
+	domain.Deployment
+	IncidentTaskID string `json:"incident_task_id,omitempty"`
+}
+
 func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, err := queryLimit(q, defaultLimit)
@@ -537,10 +644,38 @@ func (s *server) listDeployments(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	out, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
+	deployments, err := s.opts.Store.ListDeployments(r.Context(), q.Get("project"), limit)
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	failed := make([]domain.Deployment, 0, len(deployments))
+	for _, d := range deployments {
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			failed = append(failed, d)
+		}
+	}
+	incidents, err := s.opts.Store.FindIncidentTaskIDs(r.Context(), failed)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := make([]deploymentListItem, 0, len(deployments))
+	for _, d := range deployments {
+		item := deploymentListItem{Deployment: d}
+		if d.State == domain.DeployFailed || d.State == domain.DeployRolledBack {
+			item.IncidentTaskID = incidents[d.Project+"\x00deploy:"+d.ID]
+		}
+		out = append(out, item)
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
 	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
@@ -557,6 +692,15 @@ func (s *server) listSignals(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
+	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
 
@@ -571,6 +715,15 @@ func (s *server) listFriction(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.fail(w, err)
 		return
+	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, item := range out {
+			if item.ProjectID == p.projectID {
+				filtered = append(filtered, item)
+			}
+		}
+		out = filtered
 	}
 	writeJSON(w, http.StatusOK, nonNil(out))
 }
@@ -587,10 +740,16 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 		if p == nil {
 			p = &config.Project{Name: name}
 		}
+		identity, err := s.opts.Store.GetProjectIdentity(ctx, name)
+		if err != nil {
+			s.fail(w, fmt.Errorf("project identity %q: %w", name, err))
+			return
+		}
 		tasks, err := s.opts.Store.ListTasks(ctx, store.TaskFilter{
-			Project:  name,
-			Statuses: projectCountStatuses,
-			Limit:    10000,
+			Project:   name,
+			ProjectID: identity.ID,
+			Statuses:  projectCountStatuses,
+			Limit:     10000,
 		})
 		if err != nil {
 			s.fail(w, err)
@@ -609,12 +768,13 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			observe = []config.Observer{}
 		}
 		out = append(out, ProjectView{
-			Project:  *p,
-			Observe:  observe,
-			Deploy:   p.Deploy,
-			Paused:   pausedBy != "",
-			PausedBy: pausedBy,
-			Counts:   counts,
+			Project:   *p,
+			ProjectID: identity.ID,
+			Observe:   observe,
+			Deploy:    p.Deploy,
+			Paused:    pausedBy != "",
+			PausedBy:  pausedBy,
+			Counts:    counts,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -658,42 +818,47 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	builtins := config.BuiltinAgents()
 	out := make([]AgentView, 0, len(agents))
-	cliFound := make(map[string]bool) // per harness: several agents share one
+	cliFound := make(map[string]*bool) // per harness: several agents share one
 	for _, name := range sortedKeys(agents) {
 		a := agents[name]
-		found, seen := cliFound[a.Harness]
+		rawAgent := rawAgents[name]
+		found, seen := cliFound[rawAgent.Harness]
 		if !seen {
-			found = harnessCLIFound(cfg.Harness[a.Harness])
-			cliFound[a.Harness] = found
+			// The raw config holds the expanded command used by the runner. The redacted
+			// copy masks environment values, which would make a valid command look missing.
+			found = harnessCLIFound(raw.Harness[rawAgent.Harness])
+			cliFound[rawAgent.Harness] = found
 		}
+		check := harnessCommandCheck(raw.Harness[rawAgent.Harness], found)
 		kinds := kindsByAgent[name]
 		sort.Strings(kinds)
 		ownBuiltin := a.Prompt == "builtin:"+name && a.PromptText == ""
 		v := AgentView{
-			Name:            name,
-			Origin:          a.Origin,
-			Disabled:        a.Disabled,
-			Harness:         a.Harness,
-			HarnessType:     cfg.Harness[a.Harness].Type,
-			HarnessCLIFound: found,
-			Model:           a.Model,
-			Effort:          a.Effort,
-			PermissionMode:  a.PermissionMode,
-			Prompt:          a.Prompt,
-			PromptUpdates:   strings.HasPrefix(a.Prompt, "builtin:") && a.PromptText == "",
-			Description:     a.Description,
-			Title:           a.Title,
-			Context:         a.Context,
-			Tools:           a.Tools,
-			Args:            nonNil(a.Args),
-			Kinds:           nonNil(kinds),
-			Uses:            nonNil(uses[name]),
+			Name:                name,
+			Origin:              a.Origin,
+			Disabled:            a.Disabled,
+			Harness:             a.Harness,
+			HarnessType:         cfg.Harness[rawAgent.Harness].Type,
+			HarnessCLIFound:     found,
+			HarnessCommandCheck: check,
+			Model:               a.Model,
+			Effort:              a.Effort,
+			PermissionMode:      a.PermissionMode,
+			Prompt:              a.Prompt,
+			PromptUpdates:       strings.HasPrefix(a.Prompt, "builtin:") && a.PromptText == "",
+			Description:         a.Description,
+			Title:               a.Title,
+			Context:             a.Context,
+			Tools:               a.Tools,
+			Args:                nonNil(a.Args),
+			Kinds:               nonNil(kinds),
+			Uses:                nonNil(uses[name]),
 		}
 		// Inline text comes from the redacted copy; a file is read from its raw path.
 		if a.PromptText != "" {
 			v.PromptText = a.PromptText
 		} else if text, err := ctl.AgentPrompt(rawAgents[name]); err != nil {
-			v.PromptError = err.Error()
+			v.PromptError = safeAgentPromptError(err, rawAgents[name].Prompt, a.Prompt)
 		} else {
 			v.PromptText = text
 		}
@@ -707,28 +872,65 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+func harnessCommandCheck(h config.Harness, found *bool) string {
+	if h.Type == "fake" {
+		return "not_required"
+	}
+	if found == nil {
+		return "unavailable"
+	}
+	if *found {
+		return "found"
+	}
+	return "missing"
+}
+
+func safeAgentPromptError(err error, rawPrompt, redactedPrompt string) string {
+	if strings.HasPrefix(rawPrompt, "builtin:") {
+		return "unknown built-in prompt"
+	}
+	if rawPrompt == "" {
+		return "configured prompt could not be loaded"
+	}
+	message := strings.ReplaceAll(err.Error(), rawPrompt, redactedPrompt)
+	if strings.Contains(message, rawPrompt) {
+		return "configured prompt could not be loaded"
+	}
+	return message
+}
+
 // harnessCLIFound reports whether the CLI a harness runs is on PATH. It only looks the program
 // up (onett doctor also runs it with --version), so GET /agents stays cheap.
-func harnessCLIFound(h config.Harness) bool {
+func harnessCLIFound(h config.Harness) *bool {
 	var cli string
 	switch h.Type {
-	case "claude-code", "codex", "exec":
+	case "claude-code", "codex", "agy", "exec":
 		// A configured command (a path or wrapper) replaces the default binary, as the runners do.
 		if len(h.Command) > 0 {
 			cli = h.Command[0]
 		} else if h.Type == "exec" {
-			return false
+			return boolPointer(false)
 		} else if h.Type == "claude-code" {
 			cli = "claude"
+		} else if h.Type == "agy" {
+			cli = "agy"
 		} else {
 			cli = "codex"
 		}
 	default:
-		return true
+		if h.Type == "fake" {
+			return boolPointer(true)
+		}
+		return nil
+	}
+	if !filepath.IsAbs(cli) && (strings.ContainsRune(cli, filepath.Separator) || (filepath.Separator != '/' && strings.ContainsRune(cli, '/'))) {
+		return nil
 	}
 	_, err := exec.LookPath(cli)
-	return err == nil
+	return boolPointer(err == nil)
 }
+
+func boolPointer(value bool) *bool { return &value }
 
 func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -757,6 +959,7 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	pending = visibleApprovals(s.opts.Controller, pending)
 	runs, err := s.opts.Store.ListRuns(ctx, store.RunFilter{Limit: 10000})
 	if err != nil {
 		s.fail(w, err)
@@ -849,6 +1052,8 @@ func (s *server) getConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) reloadConfig(w http.ResponseWriter, r *http.Request) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	if err := s.opts.Controller.ReloadConfig(r.Context()); err != nil {
 		s.fail(w, err)
 		return
@@ -882,8 +1087,53 @@ func (s *server) listConversations(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
+	if p, ok := principalFrom(r.Context()); ok && p.scoped {
+		filtered := out[:0]
+		for _, c := range out {
+			if c.ID == p.conversationID {
+				filtered = append(filtered, c)
+			}
+		}
+		out = filtered
+	}
 	s.backfillTitles(r.Context(), out)
-	writeJSON(w, http.StatusOK, nonNil(out))
+	ids := make([]string, len(out))
+	for i, c := range out {
+		ids[i] = c.ID
+	}
+	sums, err := s.opts.Store.ConversationSummaries(r.Context(), ids)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	rows := make([]conversationRow, len(out))
+	for i, c := range out {
+		rows[i] = conversationRow{Conversation: c, Queued: sums[c.ID].Queued}
+		if run := sums[c.ID].LastRun; run != nil {
+			rows[i].LastTurn = &lastTurn{
+				RunID:       run.ID,
+				Status:      run.Status,
+				RateLimited: strings.HasPrefix(run.Error, "rate limited:"),
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, rows)
+}
+
+// conversationRow is one entry of GET /conversations: the conversation plus what a list needs to
+// say which ones want the owner without opening each.
+type conversationRow struct {
+	domain.Conversation
+	// LastTurn is the run of the newest message that has one; absent before any turn ran.
+	LastTurn *lastTurn `json:"last_turn,omitempty"`
+	// Queued counts the owner's messages held until the current run finishes.
+	Queued int `json:"queued"`
+}
+
+type lastTurn struct {
+	RunID       string           `json:"run_id"`
+	Status      domain.RunStatus `json:"status"`
+	RateLimited bool             `json:"rate_limited"` // the run's error starts "rate limited:"
 }
 
 // backfillTitles names conversations that were created untitled and never renamed, from their
@@ -925,23 +1175,84 @@ func (s *server) backfillTitles(ctx context.Context, convs []domain.Conversation
 
 func (s *server) createConversation(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Title   string `json:"title"`
-		Project string `json:"project"`
+		Title          string `json:"title"`
+		Project        string `json:"project"`
+		ProjectID      string `json:"project_id"`
+		FirstMessage   string `json:"first_message,omitempty"`
+		IdempotencyKey string `json:"idempotency_key,omitempty"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		s.fail(w, err)
 		return
 	}
-	if in.Project != "" {
-		if _, ok := s.opts.Controller.Config().Projects[in.Project]; !ok {
-			s.fail(w, invalidf("unknown project %q", in.Project))
+	var identity domain.ProjectIdentity
+	cfg := s.opts.Controller.Config()
+	if in.Project != "" && cfg.Projects[in.Project] == nil {
+		s.fail(w, invalidf("unknown project %q", in.Project))
+		return
+	}
+	if in.ProjectID != "" {
+		var err error
+		identity, err = s.opts.Store.GetProjectIdentityByID(r.Context(), in.ProjectID)
+		if err != nil {
+			s.fail(w, invalidf("unknown project identity"))
+			return
+		}
+		if identity.Archived || cfg.Projects[identity.Name] == nil || in.Project != "" && in.Project != identity.Name {
+			s.fail(w, invalidf("project identity does not match an active project"))
+			return
+		}
+		in.Project = identity.Name
+	}
+	if in.FirstMessage != "" && (identity.ID == "" || in.ProjectID == "" || in.IdempotencyKey == "") {
+		s.fail(w, invalidf("first_message requires project_id and idempotency_key"))
+		return
+	}
+	if in.FirstMessage != "" {
+		p, ok := principalFrom(r.Context())
+		if !ok || p.token || p.user.Role != domain.RoleOwner {
+			writeErrorMsg(w, http.StatusForbidden, "only a signed-in owner may start project chat")
 			return
 		}
 	}
-	c, err := s.opts.Store.CreateConversation(r.Context(), domain.Conversation{
-		Title:   in.Title,
-		Project: in.Project,
-	})
+	if in.FirstMessage == "" && in.IdempotencyKey != "" {
+		s.fail(w, invalidf("idempotency_key requires first_message"))
+		return
+	}
+	conversation := domain.Conversation{
+		Title:     in.Title,
+		Project:   in.Project,
+		ProjectID: identity.ID,
+	}
+	if in.FirstMessage != "" {
+		if conversation.Untitled() {
+			if title := domain.TitleFromMessage(in.FirstMessage, ""); title != "" {
+				conversation.Title = title
+			}
+		}
+		c, message, created, err := s.opts.Store.CreateConversationWithFirstMessage(r.Context(), conversation, domain.ChatMessage{
+			Role: "user", Text: in.FirstMessage, Queued: true,
+		}, in.IdempotencyKey)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if err := s.opts.Controller.StartStoredChatMessage(r.Context(), c.ID, message.ID); err != nil {
+			s.fail(w, err)
+			return
+		}
+		status := http.StatusOK
+		if created {
+			status = http.StatusCreated
+		}
+		writeJSON(w, status, struct {
+			Conversation domain.Conversation `json:"conversation"`
+			Message      domain.ChatMessage  `json:"message"`
+			Created      bool                `json:"created"`
+		}{c, message, created})
+		return
+	}
+	c, err := s.opts.Store.CreateConversation(r.Context(), conversation)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -1082,6 +1393,22 @@ func (s *server) flushConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.opts.Controller.FlushChat(r.Context(), chi.URLParam(r, "id")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// retryConversation starts a new orchestrator turn from the last turn's owner messages. Retrying
+// a stopped turn is a person's decision, so the agent token is refused.
+func (s *server) retryConversation(w http.ResponseWriter, r *http.Request) {
+	if s.refuseTaskConversation(w, r) {
+		return
+	}
+	if refused(w, r, auth.WriteConversation) {
+		return
+	}
+	if err := s.opts.Controller.RetryChat(r.Context(), chi.URLParam(r, "id")); err != nil {
 		s.fail(w, err)
 		return
 	}

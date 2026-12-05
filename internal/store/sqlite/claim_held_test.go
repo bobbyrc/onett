@@ -31,3 +31,21 @@ func TestClaimNextTaskSkipsHeldProjectRoles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "implementer", c.Role, "with no hold the task is claimable again")
 }
+
+func TestClaimNextTaskSkipsArchivedProjectIdentity(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	require.NoError(t, s.ReconcileProjects(ctx, []domain.ProjectIdentity{{Name: "alpha", Repo: "org/old"}}))
+	identity, err := s.GetProjectIdentity(ctx, "alpha")
+	require.NoError(t, err)
+	task, err := s.CreateTask(ctx, domain.Task{Project: "alpha", ProjectID: identity.ID, Status: domain.TaskQueued})
+	require.NoError(t, err)
+	require.NoError(t, s.ReconcileProjects(ctx, nil))
+
+	_, err = s.ClaimNextTask(ctx, nil)
+	assert.ErrorIs(t, err, store.ErrNotFound)
+	stored, err := s.GetTask(ctx, task.ID)
+	require.NoError(t, err)
+	assert.Equal(t, domain.TaskQueued, stored.Status)
+	assert.Zero(t, stored.Attempts)
+}

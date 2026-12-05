@@ -15,17 +15,25 @@ describe('groupTasks', () => {
       t('q2', 'queued'),
       t('w', 'queued', { waiting_on: ['run'] }),
       t('b', 'blocked'),
+      t('ap', 'awaiting_approval'),
       t('d', 'done'),
       t('f', 'failed'),
     ]);
     expect(groups.map((g) => [g.key, g.tasks.map((x) => x.id)])).toEqual([
+      ['needs_you', ['b', 'ap']],
       ['running', ['run']],
       ['in_progress', ['rev', 'dep']],
       ['queued', ['q1', 'q2']],
       ['waiting', ['w']],
-      ['blocked', ['b']],
       ['finished', ['d', 'f']],
     ]);
+  });
+
+  it('lists blocked before awaiting approval in Needs you, keeping the server order within each', () => {
+    const groups = groupTasks([t('a1', 'awaiting_approval'), t('b1', 'blocked'), t('a2', 'awaiting_approval'), t('b2', 'blocked')]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].key).toBe('needs_you');
+    expect(groups[0].tasks.map((x) => x.id)).toEqual(['b1', 'b2', 'a1', 'a2']);
   });
 
   it('leaves out empty groups', () => {

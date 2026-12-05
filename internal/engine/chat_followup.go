@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/api"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/store"
@@ -136,10 +137,33 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 		}
 		return
 	}
+	cur, err = e.validateChatProject(ctx, cur)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, api.ErrConflict) {
+			drop()
+		} else {
+			e.d.Logger.Error("chat followup: validate project scope", "conversation", convID, "err", err)
+		}
+		return
+	}
 	// A goal's conversation is woken by the goals loop, not here.
 	if cur.TaskID != "" || cur.GoalID != "" || cur.ClosedAt != nil {
 		drop()
 		return
+	}
+	if cur.ProjectID != "" {
+		f.mu.Lock()
+		if pending := f.pending[convID]; pending != nil {
+			for id := range pending.tasks {
+				if task, ok := byID[id]; !ok || task.ProjectID != cur.ProjectID {
+					delete(pending.tasks, id)
+				}
+			}
+			if len(pending.tasks) == 0 {
+				delete(f.pending, convID)
+			}
+		}
+		f.mu.Unlock()
 	}
 	if e.Paused() || (cur.Project != "" && e.projectPaused(cur.Project)) || cur.Busy {
 		return
@@ -176,8 +200,9 @@ func (e *Engine) chatFollowupStart(ctx context.Context, convID string, byID map[
 		return
 	}
 	e.d.Bus.Emit(ctx, domain.EvChatMessage, conv.Project, "", "", "tasks settled; orchestrator follows up", msg)
-	if err := e.startTurn(ctx, conv, []string{prompt}, nil); err != nil {
-		return // shutting down; startTurn released the conversation
+	if err := e.startTurn(ctx, conv, []string{prompt}, nil, nil); err != nil {
+		e.releaseClaimedConversation(ctx, conv.ID)
+		return // shutting down; the claimed conversation has been released
 	}
 	f.mu.Lock()
 	delete(f.pending, convID)

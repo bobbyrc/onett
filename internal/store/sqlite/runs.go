@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -19,6 +20,7 @@ var runs = entity[domain.Run]{
 			{"id", r.ID},
 			{"task_id", r.TaskID},
 			{"project", r.Project},
+			{"project_id", r.ProjectID},
 			{"status", string(r.Status)},
 			{"started_at", nanos(r.StartedAt)},
 		}
@@ -33,7 +35,28 @@ func (s *Store) CreateRun(ctx context.Context, r domain.Run) (domain.Run, error)
 	if r.StartedAt.IsZero() {
 		r.StartedAt = nowUTC()
 	}
-	if err := runs.insert(ctx, s.db, r); err != nil {
+	if err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		if r.ProjectID == "" && r.TaskID != "" {
+			if task, err := queryOne[domain.Task](ctx, tx, "run task", `SELECT data FROM tasks WHERE id = ?`, r.TaskID); err == nil {
+				r.ProjectID = task.ProjectID
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		if r.ProjectID == "" && r.ConversationID != "" {
+			if conv, err := queryOne[domain.Conversation](ctx, tx, "run conversation", `SELECT data FROM conversations WHERE id = ?`, r.ConversationID); err == nil {
+				r.ProjectID = conv.ProjectID
+			} else if !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
+		var err error
+		r.ProjectID, err = resolveProjectID(ctx, tx, r.Project, r.ProjectID)
+		if err != nil {
+			return err
+		}
+		return runs.insert(ctx, tx, r)
+	}); err != nil {
 		return domain.Run{}, fmt.Errorf("create run: %w", err)
 	}
 	return r, nil
@@ -52,6 +75,15 @@ func (s *Store) ListRuns(ctx context.Context, f store.RunFilter) ([]domain.Run, 
 	}
 	if f.Project != "" {
 		c.add("project = ?", f.Project)
+	}
+	if f.ProjectID != "" {
+		c.add("project_id = ?", f.ProjectID)
+	}
+	if f.ConversationID != "" {
+		c.add("json_extract(data, '$.conversation_id') = ?", f.ConversationID)
+	}
+	if f.SessionID != "" {
+		c.add("json_extract(data, '$.session_id') = ?", f.SessionID)
 	}
 	if len(f.Statuses) > 0 {
 		c.in("status", false, toAny(f.Statuses))

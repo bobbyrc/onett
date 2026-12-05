@@ -85,8 +85,11 @@ func (r Run) CacheHitRate() (rate float64, ok bool) {
 
 // Task is one unit of work for one agent role in one project.
 type Task struct {
-	ID          string     `json:"id"`
-	Project     string     `json:"project"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped preserves project-chat authority separately from ProjectID ownership.
+	Scoped      bool       `json:"scoped,omitempty"`
 	ParentID    string     `json:"parent_id,omitempty"`
 	Kind        TaskKind   `json:"kind"`
 	Title       string     `json:"title"`
@@ -162,12 +165,13 @@ const (
 
 // Run is one harness session working on a task.
 type Run struct {
-	ID      string `json:"id"`
-	TaskID  string `json:"task_id"`
-	Project string `json:"project"`
-	Role    string `json:"role"`
-	Harness string `json:"harness"`
-	Model   string `json:"model,omitempty"`
+	ID        string `json:"id"`
+	TaskID    string `json:"task_id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	Role      string `json:"role"`
+	Harness   string `json:"harness"`
+	Model     string `json:"model,omitempty"`
 	// Effort and PermissionMode are the reasoning effort and permission mode the run started
 	// with, when the owner chose them or the harness was told; "" means the harness default.
 	Effort         string     `json:"effort,omitempty"`
@@ -291,19 +295,29 @@ const (
 type ApprovalStatus string
 
 const (
-	ApprovalPending  ApprovalStatus = "pending"
-	ApprovalApproved ApprovalStatus = "approved"
-	ApprovalRejected ApprovalStatus = "rejected"
+	ApprovalPending     ApprovalStatus = "pending"
+	ApprovalApproved    ApprovalStatus = "approved"
+	ApprovalRejected    ApprovalStatus = "rejected"
+	ApprovalDeciding    ApprovalStatus = "deciding"
+	ApprovalExpired     ApprovalStatus = "expired"
+	ApprovalInvalidated ApprovalStatus = "invalidated"
 )
 
 // Approval is a decision onett is waiting for you to make.
 type Approval struct {
-	ID      string `json:"id"`
-	TaskID  string `json:"task_id"`
-	Project string `json:"project"`
-	Kind    string `json:"kind"` // "merge", "unblock"
-	Title   string `json:"title"`
-	Reason  string `json:"reason"`
+	ID        string     `json:"id"`
+	TaskID    string     `json:"task_id,omitempty"`
+	Project   string     `json:"project"`
+	Kind      string     `json:"kind"` // "merge", "unblock", "command"
+	Title     string     `json:"title"`
+	Reason    string     `json:"reason"`
+	RunID     string     `json:"run_id,omitempty"`
+	Command   string     `json:"command,omitempty"`
+	CWD       string     `json:"cwd,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	DecidedBy string     `json:"decided_by,omitempty"`
+	// Decision records the owner's attempted command decision, including uncertain delivery.
+	Decision string `json:"decision,omitempty"`
 	// HeadSHA is the PR head the approval is for; a different head needs a new approval.
 	HeadSHA   string         `json:"head_sha,omitempty"`
 	Status    ApprovalStatus `json:"status"`
@@ -327,6 +341,7 @@ const (
 type Deployment struct {
 	ID         string      `json:"id"`
 	Project    string      `json:"project"`
+	ProjectID  string      `json:"project_id,omitempty"`
 	TaskID     string      `json:"task_id,omitempty"`
 	Ref        string      `json:"ref"`         // commit SHA
 	ProviderID string      `json:"provider_id"` // the deployer's own ID
@@ -357,9 +372,10 @@ type SignalObservation struct {
 
 // Signal is a deduplicated production problem, keyed by project, source and fingerprint.
 type Signal struct {
-	ID      string `json:"id"`
-	Project string `json:"project"`
-	Source  string `json:"source"` // observer name
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	Source    string `json:"source"` // observer name
 	SignalObservation
 	TaskID    string    `json:"task_id,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
@@ -370,6 +386,7 @@ type Signal struct {
 type Friction struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"` // the project whose repo should get the issue
+	ProjectID   string `json:"project_id,omitempty"`
 	RunID       string `json:"run_id,omitempty"`
 	Title       string `json:"title"`
 	Body        string `json:"body"`
@@ -412,7 +429,8 @@ func (t Task) ChatConversationID() string {
 type Conversation struct {
 	ID        string    `json:"id"`
 	Title     string    `json:"title"`
-	Project   string    `json:"project,omitempty"` // default project for delegated work
+	Project   string    `json:"project,omitempty"`    // default project for delegated work
+	ProjectID string    `json:"project_id,omitempty"` // immutable scope for project chat
 	SessionID string    `json:"session_id,omitempty"`
 	Busy      bool      `json:"busy"` // the orchestrator is replying
 	CreatedAt time.Time `json:"created_at"`
@@ -460,8 +478,13 @@ type ChatMessage struct {
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Kind is "internal" for a prompt onett wrote to the orchestrator itself (a follow-up after
 	// tasks settle, a goal check-in). Clients hide these from the owner and never forward them to a
-	// chat app. Empty for every ordinary message.
+	// chat app. It is "turn_error" for a reply onett wrote because a turn did not finish: clients
+	// show it as a note about the turn, not as agent prose, and chat apps still forward it. Empty
+	// for every ordinary message.
 	Kind string `json:"kind,omitempty"`
+	// HoldUntil is, on a turn_error message caused by a rate limit, when the harness's hold lifts
+	// and a new turn can start. Nil otherwise.
+	HoldUntil *time.Time `json:"hold_until,omitempty"`
 	// Author names a sender other than the owner: "orchestrator" for a message the API token sent
 	// to a task agent. Empty for the owner's own words and for every other message.
 	Author string `json:"author,omitempty"`
@@ -486,6 +509,10 @@ type Attachment struct {
 
 // ChatKindInternal marks a ChatMessage as onett's own prompt to an agent, not conversation.
 const ChatKindInternal = "internal"
+
+// ChatKindTurnError marks a ChatMessage as onett's own note that an orchestrator turn stopped
+// before it finished (see ChatMessage.Kind).
+const ChatKindTurnError = "turn_error"
 
 // TaskConversation is the owner's view of a task agent: the root task, its conversation, the
 // follow-up tasks and runs, and the messages.
@@ -549,11 +576,15 @@ const (
 // Goal is an objective the owner stated once. While it is active, the goals loop wakes the
 // orchestrator in the goal's own conversation each time the previous step has settled.
 type Goal struct {
-	ID      string     `json:"id"`
-	Project string     `json:"project"`
-	Title   string     `json:"title"`
-	Body    string     `json:"body"`
-	Status  GoalStatus `json:"status"`
+	ID        string `json:"id"`
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id,omitempty"`
+	// Scoped records that the goal was created by a project-scoped conversation. ProjectID is
+	// ownership for every goal; Scoped controls authority for its orchestrator conversation.
+	Scoped bool       `json:"scoped,omitempty"`
+	Title  string     `json:"title"`
+	Body   string     `json:"body"`
+	Status GoalStatus `json:"status"`
 	// ConversationID is the orchestrator conversation the goal's turns run in.
 	ConversationID string `json:"conversation_id"`
 	// Turns counts the orchestrator turns the loop has started; LastTurnAt is when the last began.
@@ -563,9 +594,11 @@ type Goal struct {
 	// next blocks the goal. A turn with progress resets it.
 	StalledTurns int `json:"stalled_turns,omitempty"`
 	// Summary is why the goal is done or blocked.
-	Summary   string    `json:"summary,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Summary string `json:"summary,omitempty"`
+	// CreatedByRun is the run that created this goal, when an agent created it through the CLI.
+	CreatedByRun string    `json:"created_by_run,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // HarnessHold says new runs on a harness are held because it hit a subscription or provider

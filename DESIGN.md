@@ -533,6 +533,17 @@ Each component is a square or a 2px-cornered control, with a word that carries i
   Under 760px an open thread replaces the list with one bar: a "Conversations" back link (a quiet
   44px button with a drawn left chevron) to the full list, and the open conversation's title beside
   it in muted 14px, one line and ellipsed. With no conversation open, the full list shows first.
+- **Thread head on a phone:** under 760px, with a thread open, the page's "Chat" heading is
+  visually hidden (still the h1, as on the Overview) and the head is two 44px rows over the 1px
+  rule, so the transcript starts at most 180px from the top. Row 1 is the back bar above; in a task
+  thread Close sits at its right end and the title takes the space between. Row 2 is one muted
+  13.5px line, ellipsed: "Orchestrator · {harness} · {model}", or "{Role} · {status word} · task ›"
+  with "task ›" linking to the task page. The middle part gives way first; the link is never cut.
+  The title and the branch are not repeated. At its right, the Conversation/Terminal switch is
+  compact: 36px segments that take a 44px tap, labels unchanged. The desktop head is unchanged.
+- **Task-thread hint:** "You're talking directly to this task's agent. For anything beyond this
+  task, ask the orchestrator." is a muted 13px line above the composer, with no fill and no border,
+  at every width. It is guidance, not a state, so it takes no lamp colour (the Lamp Is State Rule).
 - **Thread:** the title in the condensed face, 22px caps. User messages are right-aligned Sheet Mist
   bubbles with a 1px outer rule, 72ch maximum. Assistant messages are unboxed, rendered Markdown,
   72ch maximum.

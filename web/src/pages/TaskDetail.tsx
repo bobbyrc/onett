@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { Approval, Run, Task } from '../types';
 import { usePausedProjects, useTask } from '../queries';
+import { useCan } from '../auth';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { BlockedReason } from '../components/BlockedReason';
 import { Callout } from '../components/Callout';
@@ -17,11 +18,35 @@ import { Table, type Column } from '../components/Table';
 import { TaskLine } from '../components/TaskLine';
 import { CancelTaskButton, RetryTaskControl } from '../components/TaskActions';
 import { formatCost, safeHref } from '../lib/format';
-import { elapsedMs, formatDuration, parseTime } from '../lib/time';
+import { elapsedMs, formatDuration, formatRelative, parseTime } from '../lib/time';
+import { NO_REASON } from '../lib/taskWhy';
+import { splitAttemptNotes } from '../lib/attemptNotes';
 import { useNow } from '../lib/clock';
+import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
 import './TaskDetail.css';
+
+/** One task this one waits for: its title and status, an id chip while it loads, "a deleted task" on a 404. */
+function WaitingFor({ id }: { id: string }) {
+  const dep = useTask(id);
+  const gone = dep.isError && isNotFound(dep.error);
+  return (
+    <p className="muted">
+      Waiting for{' '}
+      {dep.data ? (
+        <>
+          <Link to={`/tasks/${id}`}>{dep.data.task.title}</Link> <StatusPill status={dep.data.task.status} />
+        </>
+      ) : gone ? (
+        'a deleted task'
+      ) : (
+        <IdChip id={id} />
+      )}{' '}
+      to merge.
+    </p>
+  );
+}
 
 const TERMINAL_NO_CANCEL = ['done', 'failed', 'cancelled'];
 const RETRYABLE = ['blocked', 'failed', 'cancelled'];
@@ -30,8 +55,13 @@ export function TaskDetail() {
   const { id = '' } = useParams();
   const detail = useTask(id);
   const pausedProjects = usePausedProjects();
+  const canOperate = useCan('operate');
+  const now = useNow();
 
-  if (detail.isError) return isNotFound(detail.error) ? <NotFound what="task" /> : <ErrorLine error={detail.error} />;
+  if (detail.isError && isNotFound(detail.error)) return <NotFound what="task" />;
+  const down = detail.isError && isUnreachable(detail.error);
+  if (!detail.data && down) return <p className="muted">Cannot reach onett. This task will load when it answers.</p>;
+  if (!detail.data && detail.isError) return <ErrorLine error={detail.error} />;
   if (!detail.data) return <p className="muted">Loading task…</p>;
 
   const { task, runs, approvals, children } = detail.data;
@@ -41,7 +71,13 @@ export function TaskDetail() {
   const pendingApprovals = approvals.filter((a) => a.status === 'pending');
   const decidedApprovals = approvals.filter((a) => a.status !== 'pending');
   const needsYou = task.status === 'blocked' || queuedInPausedProject || pendingApprovals.length > 0;
+  const blockedAt = parseTime(task.blocked_at) ?? parseTime(task.updated_at);
+  const blockedTitle = blockedAt ? `Blocked ${formatRelative(blockedAt, now)}` : 'Blocked';
   const source = taskSourceLabel(task);
+  const { body, notes } = splitAttemptNotes(task.body ?? '');
+  const newestFirst = [...notes].reverse();
+  const lastAttempt =
+    ['queued', 'running', 'review', 'awaiting_approval'].includes(task.status) && task.attempts >= task.max_attempts;
   const kicker = [task.kind, task.project, agentLabel(task.role)].filter(Boolean).join(' · ');
   const actions = (
     <>
@@ -60,6 +96,13 @@ export function TaskDetail() {
         }
         actions={task.status === 'blocked' ? null : actions}
       />
+      {down ? (
+        <p className="muted">
+          Cannot reach onett. Showing this task as of <RelTime value={new Date(detail.dataUpdatedAt).toISOString()} />.
+        </p>
+      ) : detail.isError ? (
+        <ErrorLine error={detail.error} />
+      ) : null}
       <p className="task-meta muted">
         <span>
           {kicker} · from {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
@@ -68,27 +111,24 @@ export function TaskDetail() {
         {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
       </p>
       <TaskLine status={task.status} hasPR={Boolean(task.pr_number)} approvalCount={approvals.length} />
-      {task.status === 'queued' && task.waiting_on?.length ? (
-        <p className="muted">
-          Waiting for{' '}
-          {task.waiting_on.map((id, i) => (
-            <span key={id}>
-              {i > 0 ? ', ' : ''}
-              <Link to={`/tasks/${id}`}>{id}</Link>
-            </span>
-          ))}{' '}
-          to merge.
-        </p>
-      ) : null}
+      {task.status === 'queued' && task.waiting_on?.length
+        ? task.waiting_on.map((depId) => <WaitingFor key={depId} id={depId} />)
+        : null}
 
       <div className="task-body">
         <div className="task-main">
           {needsYou ? (
-            <Section title="Needs you" className="task-needs">
+            <Section title={task.status === 'blocked' && !canOperate ? 'Waiting on an operator' : 'Needs you'} className="task-needs">
               {task.status === 'blocked' ? (
                 <>
-                  <BlockedReason title="Blocked">{task.blocked_reason || 'No reason was recorded.'}</BlockedReason>
-                  <div className="task-needs-actions">{actions}</div>
+                  <BlockedReason title={blockedTitle} detail={task.blocked_detail}>
+                    {task.blocked_reason || NO_REASON}
+                  </BlockedReason>
+                  {canOperate ? (
+                    <div className="task-needs-actions">{actions}</div>
+                  ) : (
+                    <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
+                  )}
                 </>
               ) : null}
               {queuedInPausedProject ? (
@@ -99,6 +139,11 @@ export function TaskDetail() {
               ))}
             </Section>
           ) : null}
+          {task.status === 'cancelled' || task.status === 'failed' ? (
+            <Section title="Stopped" className="task-stopped">
+              <StoppedReason task={task} runs={runs} />
+            </Section>
+          ) : null}
 
           <div className="task-rest">
             {task.summary ? (
@@ -106,13 +151,23 @@ export function TaskDetail() {
                 <Markdown text={task.summary} />
               </Section>
             ) : null}
-            {task.body ? (
+            {notes.length > 0 ? (
+              <Section title={`Attempt notes (${notes.length})`} className="task-notes">
+                {newestFirst.map((n, i) => (
+                  <details key={notes.length - i} className="task-note" open={i === 0}>
+                    <summary>{n.title}</summary>
+                    {n.text ? <Markdown text={n.text} /> : <p className="muted">Nothing was written under this heading.</p>}
+                  </details>
+                ))}
+              </Section>
+            ) : null}
+            {body ? (
               <Section title="Body">
-                <Markdown text={task.body} />
+                <Markdown text={body} />
               </Section>
             ) : null}
             <Section title="Runs">
-              <RunsTable runs={runs} />
+              <RunsTable runs={runs} status={task.status} />
             </Section>
             {children.length > 0 ? (
               <Section title="Subtasks">
@@ -164,7 +219,7 @@ export function TaskDetail() {
               <span className="mono">{task.branch}</span>
             </SpecItem>
           ) : null}
-          <SpecItem label="Attempts">{`${task.attempts} of ${task.max_attempts}`}</SpecItem>
+          <SpecItem label="Attempts">{`${task.attempts} of ${task.max_attempts}${lastAttempt ? ' · last attempt' : ''}`}</SpecItem>
           <SpecItem label="Project">{task.project}</SpecItem>
           <SpecItem label="Kind">{task.kind}</SpecItem>
           {task.role ? <SpecItem label="Role">{agentLabel(task.role)}</SpecItem> : null}
@@ -227,7 +282,12 @@ function DecidedApprovals({ approvals }: { approvals: Approval[] }) {
   );
 }
 
-function RunsTable({ runs }: { runs: Run[] }) {
+/** What the empty Runs box says: only a queued task will still be picked up. */
+export function runsEmptyText(status: string): string {
+  return status === 'queued' ? 'No runs yet. A run starts when the task is picked up.' : 'No agent ran this task.';
+}
+
+function RunsTable({ runs, status }: { runs: Run[]; status: string }) {
   const now = useNow();
   // The attempt number counts runs in the order they started, from 1.
   const attempt = new Map(
@@ -261,5 +321,32 @@ function RunsTable({ runs }: { runs: Run[] }) {
     { key: 'cost', header: 'Cost', cell: (r) => formatCost(r.cost_usd, r.cost_estimated) },
     { key: 'link', header: 'Run', cell: (r) => <Link to={`/runs/${r.id}`}><IdChip id={r.id} /></Link> },
   ];
-  return <Table columns={columns} rows={runs} rowKey={(r) => r.id} empty="No runs yet. A run starts when the task is picked up." />;
+  return <Table columns={columns} rows={runs} rowKey={(r) => r.id} empty={runsEmptyText(status)} />;
+}
+
+const CANCELLED_PREFIX = 'cancelled: ';
+
+/** The words of a cancelled task's callout; see StoppedReason. */
+export function cancelledText(reason: string | undefined): string {
+  const r = (reason ?? '').trim();
+  if (r.startsWith(CANCELLED_PREFIX)) {
+    const rest = r.slice(CANCELLED_PREFIX.length);
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  }
+  return r ? `It was blocked when it was cancelled: ${r}` : NO_REASON;
+}
+
+/** Why a task stopped for good: the cancel reason, or the newest run error of a failed task. */
+function StoppedReason({ task, runs }: { task: Task; runs: Run[] }) {
+  if (task.status === 'cancelled') {
+    return (
+      <BlockedReason title="Cancelled" tone="muted">
+        {cancelledText(task.blocked_reason)}
+      </BlockedReason>
+    );
+  }
+  const newest = [...runs]
+    .sort((a, b) => (parseTime(b.started_at)?.getTime() ?? 0) - (parseTime(a.started_at)?.getTime() ?? 0))
+    .find((r) => r.error?.trim());
+  return <BlockedReason title="Failed">{newest?.error?.trim() || NO_REASON}</BlockedReason>;
 }

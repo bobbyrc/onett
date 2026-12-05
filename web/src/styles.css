@@ -232,6 +232,14 @@ pre,
   vertical-align: bottom;
 }
 
+/* Why a task waits on its owner: one line on a desktop, two on a phone. */
+.task-why {
+  font-size: 0.875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1427,6 +1435,30 @@ a.board-window:hover .board-name {
   height: 12px;
 }
 
+.board-line-pause {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.board-line-note {
+  font-size: 13.5px;
+  color: var(--board-muted);
+}
+
+/* The filled action on the charcoal board is Board Text with charcoal text. */
+.btn.board-line-resume {
+  padding: 4px 12px;
+  background: var(--board-text);
+  border-color: var(--board-text);
+  color: var(--board);
+}
+
+.btn.board-line-resume:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--board-text) 85%, var(--board));
+}
+
 .board-line-stats {
   display: flex;
   flex-wrap: wrap;
@@ -1705,6 +1737,7 @@ a.board-window:hover .board-name {
 /* ---- run log ---- */
 
 .log-panel {
+  position: relative;
   margin-top: 16px;
   display: flex;
   flex-direction: column;
@@ -1727,6 +1760,39 @@ a.board-window:hover .board-name {
   background: var(--panel);
   border: 1px solid var(--border);
   padding: 8px 0;
+}
+
+/* "Jump to latest" floats over the bottom of the log box (the box is the panel's last child). */
+.log-panel .log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  max-width: calc(100% - 16px);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.log-panel .log-jump .jump-count {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .log-panel .log-jump {
+    min-height: 44px;
+  }
 }
 
 .log-line {
@@ -1862,6 +1928,47 @@ a.board-window:hover .board-name {
   overflow-wrap: anywhere;
 }
 
+.agent-diagnostics {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--panel-2);
+  overflow-wrap: anywhere;
+}
+
+.agent-diagnostic {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.agent-diagnostic:last-child {
+  margin-bottom: 0;
+}
+
+.agent-diagnostic-note {
+  color: var(--muted);
+}
+
+.agent-prompt-error {
+  margin-top: 8px;
+  color: var(--danger);
+}
+
+.agent-prompt-error summary,
+.agent-role-details > summary {
+  cursor: pointer;
+}
+
+.agent-role-details {
+  margin-top: 10px;
+}
+
+.agent-role-details > summary {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .agent-card .agent-uses {
   list-style: none;
   margin: 0;
@@ -1946,7 +2053,8 @@ a.board-window:hover .board-name {
 .agent-editor-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  /* Top-aligned: hints of different lengths below the inputs must not push their labels up. */
+  align-items: flex-start;
   gap: 12px;
 }
 
@@ -2228,6 +2336,13 @@ a.board-window:hover .board-name {
     text-align: left;
   }
 
+  .task-why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+
   .table td:first-child {
     display: block;
     padding-bottom: 6px;
@@ -2313,6 +2428,16 @@ a.board-window:hover .board-name {
   gap: 14px;
 }
 
+.connect-card.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pending-status:empty {
+  margin: 0;
+}
+
 .auth-wordmark {
   display: inline-flex;
   align-items: center;
@@ -2381,7 +2506,7 @@ a.board-window:hover .board-name {
 .users-form-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 12px;
 }
 
@@ -2422,6 +2547,10 @@ a.board-window:hover .board-name {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--rule);
+}
+
+.config-nav-select-label {
+  display: none;
 }
 
 .config-nav-item {
@@ -2493,6 +2622,11 @@ a.board-window:hover .board-name {
   margin: 2px 0 8px;
 }
 
+.config-field-help code {
+  font-size: 12.5px;
+  font-variant-ligatures: none;
+}
+
 .config-field {
   padding: 12px 0;
   border-bottom: 1px solid var(--rule);
@@ -2514,6 +2648,9 @@ a.board-window:hover .board-name {
 .config-field-path {
   font-size: 12px;
   color: var(--muted);
+  /* Long dotted paths have no spaces; let them wrap on a phone. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .config-field-input {
@@ -2553,6 +2690,93 @@ a.board-window:hover .board-name {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
+}
+
+.project-entry-head {
+  align-items: flex-start;
+}
+
+.project-entry-title {
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.project-entry-summary {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.project-sections {
+  margin-top: 12px;
+  border-top: 1px solid var(--rule);
+}
+
+.project-subsection {
+  border-bottom: 1px solid var(--rule);
+}
+
+.project-subsection-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.project-subsection-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-subsection-toggle > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.project-subsection-toggle:hover {
+  color: var(--accent);
+}
+
+.project-subsection-content {
+  padding: 2px 2px 14px;
+}
+
+.project-subsection-content > .config-field:first-child,
+.project-subsection-content > .config-section:first-child {
+  margin-top: 0;
+}
+
+.config-textarea {
+  min-height: 96px;
+  resize: vertical;
+  font: inherit;
+}
+
+.project-loop-add {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.project-loop-add label {
+  flex: 1 1 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.project-loop-add select {
+  flex: 1 1 180px;
+  max-width: 320px;
 }
 
 .config-entry-name {
@@ -2611,6 +2835,21 @@ a.board-window:hover .board-name {
 
 .config-notes .callout {
   margin: 0 0 12px;
+}
+
+.config-channel-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--rule);
+  background: var(--panel-2);
+}
+
+.config-channel-setup p {
+  margin: 0;
 }
 
 .config-saved {
@@ -2708,40 +2947,46 @@ a.board-window:hover .board-name {
   color: var(--board);
 }
 
-/* Under 760px the section list becomes a row of chips that scrolls sideways. */
+/* Under 760px, use a compact group picker instead of wrapping the full navigation. */
 @media (max-width: 760px) {
   .config-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
 
+  .config-nav-select-label {
+    display: grid;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
   .config-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 8px;
-    border-top: 0;
-    padding-bottom: 4px;
-  }
-
-  .config-nav-item {
-    flex: none;
-    white-space: nowrap;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    padding: 6px 12px;
-  }
-
-  .config-nav-item.active {
-    border-color: var(--text);
-  }
-
-  .config-nav-item > span:first-child {
-    flex: none;
+    display: none;
   }
 
   .config-indent {
     padding-left: 12px;
+  }
+
+  .project-entry-head {
+    gap: 6px 12px;
+  }
+
+  .project-entry-focus {
+    scroll-margin-top: calc(var(--topbar-h) + 12px);
+  }
+
+  .project-entry-title {
+    flex-basis: 100%;
+  }
+
+  .project-entry .row-actions {
+    margin-left: auto;
+  }
+
+  .project-subsection-toggle {
+    align-items: flex-start;
   }
 }
 

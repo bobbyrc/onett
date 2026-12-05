@@ -2,7 +2,7 @@
 // `npm run test:mobile`): a dialog holds keyboard focus, a field's hint is its description, each
 // page names its tab, the first Tab stop skips the navigation, and small controls take a tap.
 import { expect, test, type Locator } from '@playwright/test';
-import { RUN_ID, TASK_ID } from './fixtures';
+import { CONV_ID, RUN_ID, TASK_ID } from './fixtures';
 import { mockBackend } from './mock';
 
 test.beforeEach(async ({ page }) => {
@@ -103,5 +103,22 @@ test.describe('tap targets, phone', () => {
     const link = page.getByRole('button', { name: 'Set password' }).first();
     await link.waitFor();
     expect(await takesTapBeyondEdges(link, 3.5)).toBe(true);
+  });
+});
+
+test.describe('chat thread, phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // With a thread open the "Chat" heading is hidden from sight to save the screen, but it is still
+  // the page's h1 for a screen reader, and the tab is still named after it.
+  test('the Chat heading stays the h1 while hidden', async ({ page }) => {
+    await page.goto(`/chat/${CONV_ID}`);
+    await page.locator('.chat-page .composer').waitFor();
+    const h1 = page.getByRole('heading', { level: 1, name: 'Chat' });
+    await expect(h1).toHaveCount(1);
+    const box = (await page.locator('.chat-page > .page-header').boundingBox())!;
+    expect(box.width).toBeLessThanOrEqual(1);
+    expect(box.height).toBeLessThanOrEqual(1);
+    await expect(page).toHaveTitle('Chat · onett');
   });
 });

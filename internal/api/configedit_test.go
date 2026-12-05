@@ -84,6 +84,21 @@ func TestConfigFileValidSaveWritesReloadsAndReportsRestart(t *testing.T) {
 	assert.Equal(t, next, string(got))
 }
 
+func TestConfigSaveKeepsFileWhenReloadHookFailsAfterApply(t *testing.T) {
+	x, path, text := configHarness(t)
+	c := x.newUserSession(t, "boss", domain.RoleOwner)
+	x.ctl.errs["ReloadConfig"] = fmt.Errorf("%w: channel rebuild failed", ErrConfigApplied)
+	next := strings.Replace(text, "127.0.0.1:7777", "127.0.0.1:9999", 1)
+	body := fmt.Sprintf(`{"version":%q,"text":%q}`, config.Version([]byte(text)), next)
+
+	rec := x.authReq(t, http.MethodPut, "/api/v1/config/file", body, withCookie(c))
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), "config was applied")
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, next, string(got), "the durable file remains aligned with the runtime config")
+}
+
 func TestConfigGetFileRequiresOwner(t *testing.T) {
 	x, path, _ := configHarness(t)
 	c := x.newUserSession(t, "boss", domain.RoleOwner)

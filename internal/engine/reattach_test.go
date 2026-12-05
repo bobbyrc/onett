@@ -20,6 +20,7 @@ import (
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/events"
 	"github.com/bobbyrc/onett/internal/harness"
+	"github.com/bobbyrc/onett/internal/harness/codex/appservertest"
 	_ "github.com/bobbyrc/onett/internal/harness/exec" // registers the "exec" harness type
 	"github.com/bobbyrc/onett/internal/runshim"
 	"github.com/bobbyrc/onett/internal/runshim/shimtest"
@@ -36,6 +37,10 @@ const shimReexec = "ONETT_ENGINE_TEST_RUNSHIM"
 func TestMain(m *testing.M) {
 	if os.Getenv(shimReexec) == "1" {
 		os.Exit(shimtest.Main())
+	}
+	// The codex app-server tests use this binary as the fake `codex app-server`.
+	if os.Getenv(appservertest.EnvVar) == "1" {
+		os.Exit(appservertest.Main())
 	}
 	// No test may reach a real host: git refuses every remote that is not a local path, so a
 	// fixture that names a GitHub project fails at once instead of calling GitHub.
@@ -85,7 +90,20 @@ type reattachFixture struct {
 	scm     *scmfake.Fake
 	cfg     *config.Config
 	// logOut, when set, receives the engines' log; nil discards it.
-	logOut io.Writer
+	logOut       io.Writer
+	recoveryDone chan struct{}
+}
+
+type recoverySignalStore struct {
+	store.Store
+	done chan struct{}
+	once sync.Once
+}
+
+func (s *recoverySignalStore) ListConversations(ctx context.Context, limit int) ([]domain.Conversation, error) {
+	convs, err := s.Store.ListConversations(ctx, limit)
+	s.once.Do(func() { close(s.done) })
+	return convs, err
 }
 
 func newReattachFixture(t *testing.T, stall, runTimeout time.Duration) *reattachFixture {
@@ -143,9 +161,10 @@ func (f *reattachFixture) engine(now func() time.Time) (e *Engine, stop func()) 
 		out = f.logOut
 	}
 	logger := slog.New(slog.NewTextHandler(out, nil))
+	f.recoveryDone = make(chan struct{})
 	e, err := New(Deps{
 		Config:     f.cfg,
-		Store:      f.st,
+		Store:      &recoverySignalStore{Store: f.st, done: f.recoveryDone},
 		Bus:        events.NewBus(f.st, logger),
 		Workspaces: workspace.New(filepath.Join(f.dataDir, "worktrees")),
 		Logger:     logger,
@@ -416,4 +435,31 @@ func TestReattachStopsTheShimWhenItsTaskIsNoLongerRunning(t *testing.T) {
 	// recover still has the conversation sweep to do after failing the run; let it finish so the
 	// engine is not cancelled in the middle of it.
 	time.Sleep(500 * time.Millisecond)
+}
+
+func TestReattachRejectsTaskFromArchivedProjectIdentity(t *testing.T) {
+	f := newReattachFixture(t, time.Hour, time.Hour)
+	e1, stop1 := f.engine(time.Now)
+	task := f.create(e1)
+	run := f.waitStoredBothLines(task.ID)
+	stop1()
+
+	oldIdentity, err := f.st.GetProjectIdentity(context.Background(), task.Project)
+	require.NoError(t, err)
+	require.NoError(t, f.st.ReconcileProjects(context.Background(), nil))
+	require.NoError(t, f.st.ReconcileProjects(context.Background(), configuredProjectIdentities(f.cfg)))
+	newIdentity, err := f.st.GetProjectIdentity(context.Background(), task.Project)
+	require.NoError(t, err)
+	require.NotEqual(t, oldIdentity.ID, newIdentity.ID)
+	status := f.shimStatus(run.ID)
+
+	_, _ = f.engine(time.Now)
+	select {
+	case <-f.recoveryDone:
+	case <-time.After(30 * time.Second):
+		t.Fatal("engine recovery did not finish")
+	}
+	f.waitShimGone(run.ID)
+	rtWait(t, 15*time.Second, "old agent to stop", func() bool { return syscall.Kill(-status.AgentPGID, 0) == syscall.ESRCH })
+	rtWait(t, 15*time.Second, "recovery to settle the run", func() bool { return f.run(task.ID).Status != domain.RunRunning })
 }

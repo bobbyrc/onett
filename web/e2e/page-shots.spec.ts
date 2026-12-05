@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewBad' | 'emptyTriggers' | 'viewer';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -31,8 +31,9 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
   };
   const [head, a, b] = path.split('/').filter(Boolean);
   // The three Overview states answer from their own state; anything not listed falls through.
-  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewBad') {
+  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
     const o = d[variant];
+    if (head === 'control' && o.control) return o.control;
     if (head === 'problems') return o.problems;
     if (head === 'projects') return o.projects;
     if (head === 'stats') return o.stats;
@@ -51,19 +52,21 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     case 'auth':
       return a === 'state' ? { setup_required: false, user: variant === 'viewer' ? d.viewer : d.owner } : undefined;
     case 'stats':
-      return d.stats;
+      return variant === 'rateLimited' ? d.endingStats : d.stats;
     case 'users':
       return d.users;
     case 'secrets':
       return { secrets: d.secrets };
     case 'projects':
       return variant === 'oneProject' ? d.oneProject : d.projects;
+    case 'github':
+      return a === 'repos' ? d.githubRepos : undefined;
     case 'tasks':
       if (!a) return variant === 'emptyTasks' ? [] : byStatus(d.tasks);
       if (b === 'conversation') return d.taskConversation;
       return {
-        task: d.tasks.find((t) => t.id === a) ?? d.tasks[0],
-        runs: d.runs.filter((r) => r.task_id === a),
+        task: [...d.tasks, d.gaveUpTask, d.cancelledTask, d.lastAttemptTask, ...d.endingTasks].find((t) => t.id === a) ?? d.tasks[0],
+        runs: [...d.runs, ...d.endingRuns].filter((r) => r.task_id === a),
         approvals: d.approvals.filter((x) => x.task_id === a),
         children: a === d.IDS.task ? d.tasks.slice(6, 8) : [],
       };
@@ -78,9 +81,9 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     case 'trigger-firings':
       return variant === 'emptyTriggers' ? [] : d.triggerFirings;
     case 'runs':
-      if (!a) return variant === 'emptyRuns' ? [] : byStatus(d.runs);
-      if (b === 'logs') return a === d.IDS.chatRun ? d.chatRunLogs : a === d.IDS.goalRun ? d.goalRunLogs : d.runLogs;
-      return d.runs.find((r) => r.id === a) ?? d.runs[0];
+      if (!a) return variant === 'emptyRuns' ? [] : byStatus([...d.runs, ...d.endingRuns]);
+      if (b === 'logs') return d.endingLogs[a] ?? (a === d.IDS.chatRun ? d.chatRunLogs : a === d.IDS.goalRun ? d.goalRunLogs : d.runLogs);
+      return [...d.runs, ...d.endingRuns].find((r) => r.id === a) ?? d.runs[0];
     case 'problems':
       return d.problems;
     case 'approvals':
@@ -123,6 +126,7 @@ const SCREENSHOT_SVG =
   '<rect x="24" y="232" width="400" height="40" rx="6"/></g></svg>';
 
 async function install(page: Page, variant: Variant) {
+  const mockUsers: { username: string; role: string; created_at: string; updated_at: string }[] = [...d.users];
   await mockBackend(page);
   // The stream stays "reconnecting…" until a chat or run watch is confirmed, so answer subscribes.
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
@@ -135,11 +139,20 @@ async function install(page: Page, variant: Variant) {
     const req = route.request();
     const url = new URL(req.url());
     const path = url.pathname.replace(/^\/api\/v1/, '');
+    if (req.method() === 'POST' && path === '/users') {
+      const body = req.postDataJSON() as { username: string; role: string };
+      const user = { username: body.username, role: body.role, created_at: d.FROZEN, updated_at: d.FROZEN };
+      mockUsers.push(user);
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(user) });
+    }
     if (req.method() !== 'GET') return route.fallback();
+    if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
+    // The Overview lists stay pending for good; the page is shot while it waits.
+    if (variant === 'overviewLoading' && /^\/(projects|problems|approvals|stats|control)(\/|$)/.test(path)) return new Promise<void>(() => {});
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
       return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SCREENSHOT_SVG });
     }
-    const body = respond(path, variant, url.searchParams);
+    const body = path === '/users' ? mockUsers : respond(path, variant, url.searchParams);
     if (body === undefined) return route.fallback();
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -173,17 +186,41 @@ const SCENES: Scene[] = [
     if (!route) throw new Error(`page-shots: no fixture id for route ${r}; add it to PARAMS`);
     return { route, variant: 'default' as Variant };
   }),
+  { route: '/deploys', variant: 'default', name: 'deploys_release_log', press: 'View release log' },
   // App.tsx guards /users with a redirect on the same line, so the scan above skips it.
   { route: '/users', variant: 'default' },
+  { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
+  { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
   // Extra shots for data shapes and empty states the plain routes do not show.
+  { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
+  { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
+  { route: `/tasks/${d.IDS.cancelledTask}`, variant: 'default', name: 'task_detail_cancelled' },
+  { route: `/tasks/${d.IDS.lastAttemptTask}`, variant: 'default', name: 'task_detail_last_attempt' },
+  { route: `/tasks/${d.IDS.waitingTask}`, variant: 'default', name: 'task_detail_waiting' },
   { route: `/runs/${d.IDS.chatRun}`, variant: 'default' },
+  // Run detail: how each run ended. The rate-limited scene answers /stats with a hold on its harness.
+  { route: `/runs/${d.ENDING_IDS.denied}`, variant: 'default', name: 'run_ending_denied' },
+  { route: `/runs/${d.ENDING_IDS.stalled}`, variant: 'default', name: 'run_ending_stalled' },
+  { route: `/runs/${d.ENDING_IDS.rateLimited}`, variant: 'rateLimited', name: 'run_ending_rate_limited' },
+  { route: `/runs/${d.ENDING_IDS.interrupted}`, variant: 'default', name: 'run_ending_interrupted' },
+  { route: `/runs/${d.ENDING_IDS.cancelled}`, variant: 'default', name: 'run_ending_cancelled' },
+  { route: `/runs/${d.ENDING_IDS.failedLong}`, variant: 'default', name: 'run_ending_failed_long' },
   { route: `/chat/${d.IDS.goalChat}`, variant: 'default' },
   { route: `/goals/${d.IDS.doneGoal}`, variant: 'default' },
   { route: '/', variant: 'oneProject', name: 'overview_one_project' },
   { route: '/', variant: 'overviewFresh', name: 'overview_fresh' },
   { route: '/', variant: 'overviewBusy', name: 'overview_busy' },
+  { route: '/', variant: 'overviewPaused', name: 'overview_paused' },
   { route: '/', variant: 'overviewBad', name: 'overview_bad' },
+  // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
+  { route: '/', variant: 'overviewDown', name: 'overview_down' },
+  { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
   { route: '/tasks', variant: 'emptyTasks', name: 'tasks_empty' },
+  // Tasks pages while onett does not answer: the first-load lines, not the raw "Failed to fetch".
+  { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },
+  { route: `/tasks/${d.IDS.task}`, variant: 'tasksDown', name: 'task_down' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
   // second tab and the dialog.
@@ -195,6 +232,7 @@ const SCENES: Scene[] = [
   { route: '/triggers', variant: 'default', name: 'triggers_new', press: 'New trigger' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_schedule', press: 'Edit Weekday dependency check' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_issue', press: 'Edit Bug reports' },
+  { route: '/projects?add=1', variant: 'default', name: 'projects_add_repository_picker' },
 ];
 
 const fileName = (s: Scene) =>
@@ -219,20 +257,79 @@ for (const vp of VIEWPORTS) {
         test(fileName(scene), async ({ page }) => {
           await page.clock.setFixedTime(new Date(d.FROZEN));
           await install(page, scene.variant);
+          if (scene.route === '/config') {
+            expect(d.configDocument.schema.fields?.map((field) => field.key)).toHaveLength(12);
+          }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
+          if (scene.route === '/agents') await expect(page.getByText('Command found', { exact: true }).first()).toBeVisible();
           // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
           await page.locator('.live.live-on').first().waitFor({ state: 'attached' });
           // Chat threads fetch each run's log after the conversation loads, so settle twice.
-          await page.waitForLoadState('networkidle');
+          // (Requests that never answer keep the network from going idle, so the loading scene skips this.)
+          const idle = scene.variant !== 'overviewLoading';
+          if (idle) await page.waitForLoadState('networkidle');
           await page.waitForTimeout(400);
-          await page.waitForLoadState('networkidle');
+          if (idle) await page.waitForLoadState('networkidle');
           // Fully loaded: no "Loading…" text and no chat skeleton.
-          await expect(page.getByText(/Loading/)).toHaveCount(0);
+          // The overview_loading scene is the one place that text is the point.
+          if (scene.variant === 'overviewLoading') await expect(page.getByText(/Loading/).first()).toBeVisible();
+          else await expect(page.getByText(/Loading/)).toHaveCount(0);
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
-            await page.getByRole('button', { name: scene.press, exact: true }).click();
-            await page.getByRole('dialog').waitFor();
+            await page.getByRole('button', { name: scene.press, exact: true }).first().click();
+            if (scene.name === 'config_project_advanced') {
+              await expect(page.getByText(/Leave blank to let onett keep its own copy/)).toBeVisible();
+              await expect(page.getByText(/detached HEAD/)).toBeVisible();
+            } else if (scene.name === 'users_add') {
+              await page.locator('form.users-add').waitFor();
+              const role = page.locator('form.users-add select');
+              await expect(role).toHaveValue('operator');
+              await expect(role.locator('option').first()).toHaveAttribute('value', 'viewer');
+              await expect(role.locator('option').first()).toHaveText('Viewer');
+              await expect(role.locator('option').nth(1)).toHaveAttribute('value', 'operator');
+              await expect(role.locator('option').nth(1)).toHaveText('Operator');
+              await expect(role.locator('option').nth(2)).toHaveAttribute('value', 'owner');
+              await expect(role.locator('option').nth(2)).toHaveText('Owner');
+              await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Operator — also approves merges, retries and cancels tasks, chats');
+              await role.selectOption('viewer');
+              await expect(page.locator('form.users-add .field-hint').nth(1)).toHaveText('Viewer — reads operational data and can change their own password');
+              await role.selectOption('operator');
+              await expect(page.locator('form.users-add input[name="password"]')).toHaveAttribute('type', 'password');
+              await expect(page.getByText('At least 12 characters.')).toBeVisible();
+            }
+            else await page.getByRole('dialog').waitFor();
+          }
+          if (scene.name === 'config_project_entry' || scene.route === '/config') {
+            await expect(page.locator('.project-entry')).toHaveCount(2);
+            await expect(page.getByText('bobbyrc/onett · main · Run a command · 1 check')).toBeVisible();
+            if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
+          }
+          if (scene.name === 'projects_add_repository_picker') {
+            await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();
+            await expect(page.getByRole('button', { name: /bobbyrc\/retro-diffusion/ })).toBeVisible();
+            await expect(page.getByText('added as home-lab')).toBeVisible();
+          }
+          if (scene.name === 'config_channels') {
+            await expect(page.getByText('Setting up Telegram, Discord or ntfy? The Setup tab does it step by step, token included.')).toBeVisible();
+            await expect(page.getByText('Telegram channel', { exact: true })).toBeVisible();
+            await expect(page.getByText('Discord channel', { exact: true })).toBeVisible();
+            await expect(page.getByText('ntfy notifier', { exact: true })).toBeVisible();
+            await expect(page.getByText('Log notifier', { exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Add channel', exact: true })).toHaveCount(1);
+            await expect(page.getByRole('button', { name: 'Add allowed user id', exact: true })).toHaveCount(2);
+            await expect(page.getByRole('button', { name: 'Add notifier', exact: true })).toHaveCount(1);
+            await expect(page.locator('input[type="password"]')).toHaveCount(0);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
+            await page.getByRole('button', { name: 'Open Setup', exact: true }).click();
+            await expect(page).toHaveURL(/mode=setup/);
+            await expect(page.getByRole('group', { name: 'Setup flow' })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Telegram', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Discord', exact: true })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'ntfy', exact: true })).toBeVisible();
+            await page.getByRole('button', { name: 'Visual', exact: true }).click();
+            await expect(page).not.toHaveURL(/mode=setup/);
+            await expect(page.getByRole('button', { name: 'Open Setup', exact: true })).toBeVisible();
           }
           await page.addStyleTag({
             content: '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important;scroll-behavior:auto!important}',
@@ -273,6 +370,14 @@ for (const vp of VIEWPORTS) {
             png = next;
           }
           writeFileSync(`${OUT}/${fileName(scene)}-${vp.name}-${scheme}.png`, png);
+          if (scene.name === 'users_add') {
+            await page.getByLabel('Username').fill('new-viewer');
+            await page.locator('form.users-add select').selectOption('viewer');
+            await page.getByLabel('Password').fill('twelve chars!');
+            await page.getByRole('button', { name: 'Create user' }).click();
+            await expect(page.getByText('new-viewer', { exact: true })).toBeVisible();
+            await expect(page.getByLabel('Role for new-viewer')).toHaveValue('viewer');
+          }
         });
       }
     });

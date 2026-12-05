@@ -79,7 +79,7 @@ describe('Chat states', () => {
   });
 
   it('shows a load error with Retry that refetches', async () => {
-    api.getConversation.mockRejectedValueOnce(new Error('server exploded'));
+    api.getConversation.mockRejectedValueOnce(new ApiError(422, 'server exploded'));
     api.getConversation.mockResolvedValue({
       conversation: { id: 'c1', title: 'Fixed', busy: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' },
       messages: [],

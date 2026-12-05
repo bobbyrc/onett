@@ -63,6 +63,10 @@ harnesses:
     # sandbox. Default false; a permission mode chosen for an agent or a sandbox flag in args wins.
     # codex:
     #   full_access: true
+    #   # app_server drives Codex through `codex app-server` instead of one `codex exec` process per
+    #   # turn. Default false. Falls back to exec if the Codex version is unverified or app-server
+    #   # cannot apply the harness's isolate settings.
+    #   app_server: true
     # Codex reports tokens but no dollar cost. With a price, onett estimates each run's cost
     # (shown as ~$0.42) so limits.daily_budget_usd counts it. USD per million tokens; 0 = unknown.
     # These are PLACEHOLDERS: fill in the real prices for your plan or model.
@@ -70,6 +74,23 @@ harnesses:
       input_per_mtok: 1.25
       output_per_mtok: 10.00
       cached_input_per_mtok: 0.125
+  # Optional separate Codex harness. Use this name in the role examples below.
+  # codex-chat:
+  #   type: codex
+  #   codex:
+  #     app_server: true
+  # A harness of type "agy" runs Google Antigravity's CLI (agy 1.5+; sign in once by running
+  # `agy` in a terminal as the same user). Not built in: list it to use it. agy reports tokens
+  # but no dollar cost, so billing defaults to subscription; set a price (as for codex) and
+  # billing: metered to count its cost. Known gap: agy always loads the working directory's
+  # AGENTS.md and GEMINI.md and your ~/.gemini config (MCP servers, hooks, skills), and onett
+  # cannot turn that off, so do not put agy on the code-reviewer role.
+  # agy:
+  #   type: agy
+  #   # full_access runs agy with --dangerously-skip-permissions instead of --sandbox (workspace
+  #   # and temp dirs writable, no network). Default false.
+  #   agy:
+  #     full_access: true
   # A harness of type "exec" runs any command that speaks onett's protocol.
   my-agent:
     type: exec
@@ -104,6 +125,19 @@ agents:
     permission_mode: auto              # permission mode or sandbox, in the harness's words; empty = harness default
     prompt: builtin:senior-engineer
     description: Writes and tests the code change for a feature, bug fix, issue or chore.
+
+  # To use the optional codex-chat harness, replace the two entries above with these.
+  # See docs/getting-started.md, "Running roles on Codex".
+  # chief-of-staff:
+  #   harness: codex-chat
+  #   prompt: builtin:chief-of-staff
+  #   model: gpt-6.2-sol
+  #   effort: medium
+  # senior-engineer:
+  #   harness: codex-chat
+  #   prompt: builtin:senior-engineer
+  #   model: gpt-6.2-sol
+  #   effort: high
 
   # A custom role. Its prompt is a Markdown file; a relative path is relative to this file.
   security:

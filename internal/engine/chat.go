@@ -10,7 +10,9 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/bobbyrc/onett/internal/auth"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
@@ -23,6 +25,10 @@ type chatTurnResult struct {
 	RunID     string // "" when no run started
 	SessionID string // the harness session to resume next turn, "" if unknown
 	Status    domain.RunStatus
+	// TurnError marks the reply as onett's note that the turn stopped (ChatKindTurnError);
+	// HoldUntil is set with it when a rate limit caused it.
+	TurnError bool
+	HoldUntil *time.Time
 	// Detached: onett is shutting down and the agent goes on running behind its shim. The turn is
 	// not over; the next start reattaches to it (reattach.go), so nothing is stored or released.
 	Detached bool
@@ -33,6 +39,9 @@ type chatOpts struct {
 	// goal marks a goal check-in turn: the run records it so a restart can still evaluate the
 	// goal's progress when the turn ends (see finishGoalTurn).
 	goal bool
+	// images are the image attachments of the turn's messages, handed to the harness as
+	// Spec.Images.
+	images []string
 }
 
 // chatInterruptedNote is the prompt of a turn re-run because onett restarted mid-turn and the agent
@@ -65,6 +74,7 @@ func (e *Engine) finishChat(ctx context.Context, conv domain.Conversation, res c
 	fin := context.WithoutCancel(ctx)
 	msg, err := e.d.Store.AppendChatMessage(fin, domain.ChatMessage{
 		ConversationID: conv.ID, Role: "assistant", Text: reply, RunID: res.RunID,
+		Kind: turnErrorKind(res), HoldUntil: res.HoldUntil,
 	})
 	if err != nil {
 		e.d.Logger.Error("chat: save reply", "conversation", conv.ID, "err", err)
@@ -97,6 +107,15 @@ func (e *Engine) finishChat(ctx context.Context, conv domain.Conversation, res c
 	return true
 }
 
+// turnErrorKind is the message kind for a turn's reply: turn_error when onett wrote it because
+// the turn did not finish, "" for the agent's own words.
+func turnErrorKind(res chatTurnResult) string {
+	if res.TurnError {
+		return domain.ChatKindTurnError
+	}
+	return ""
+}
+
 // chatAgentName is the agent that chat runs on. It is a name in the agents config; the message
 // author, ONETT_ROLE and closedBy "orchestrator" are separate identifiers and stay as they are.
 const chatAgentName = "chief-of-staff"
@@ -110,7 +129,12 @@ var orchestratorAllowedTools = []string{"Bash(onett:*)"}
 // the run exists they are stamped with its ID.
 func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text string, claimed []string, opts chatOpts) chatTurnResult {
 	fail := func(err error) chatTurnResult {
-		return chatTurnResult{Reply: "I can't run: " + err.Error()}
+		return chatTurnResult{Reply: "I can't run: " + err.Error(), TurnError: true}
+	}
+	var err error
+	conv, err = e.validateChatProject(ctx, conv)
+	if err != nil {
+		return fail(err)
 	}
 	cfg := e.Config()
 	h, agent, err := e.harnessFor(conv.Project, chatAgentName)
@@ -118,7 +142,10 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		return fail(err)
 	}
 	if hold, ok := e.holds.held(agent.Harness, e.d.Now()); ok {
-		return fail(errors.New(holdSummary(hold, e.d.Now()) + ". Send your message again after that"))
+		res := fail(errors.New(holdSummary(hold, e.d.Now()) + ". Send your message again after that"))
+		until := hold.Until
+		res.HoldUntil = &until
+		return res
 	}
 	dir := filepath.Join(cfg.Server.DataDir, "chat", conv.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -141,12 +168,17 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	}
 	settings = effectiveSettings(agent, settings)
 
+	resumeSessionID, err := e.chatResumeSession(context.WithoutCancel(ctx), conv, agent.Harness)
+	if err != nil {
+		return fail(err)
+	}
+
 	now := e.d.Now().UTC()
 	deadline := now.Add(cfg.Limits.RunTimeout.Duration)
 	// The run row is bookkeeping for a reply that is already underway, so it is written even when
 	// shutdown has cancelled ctx; otherwise the reply would fail to start and leave no run.
 	run, err := e.d.Store.CreateRun(context.WithoutCancel(ctx), domain.Run{
-		Project: conv.Project, Role: chatAgentName, Harness: agent.Harness, Model: settings.Model,
+		Project: conv.Project, ProjectID: conv.ProjectID, Role: chatAgentName, Harness: agent.Harness, Model: settings.Model,
 		Effort: settings.Effort, PermissionMode: settings.PermissionMode,
 		Status: domain.RunStarting, Workdir: dir, GoalTurn: opts.goal, ConversationID: conv.ID,
 		StartedAt: now, LastOutputAt: now, DeadlineAt: &deadline,
@@ -177,10 +209,10 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	if _, ok := h.(harness.Reattacher); ok {
 		startCtx = context.WithoutCancel(runCtx)
 	}
-	prompt := text + factorySnapshot(cfg)
-	resume := conv.SessionID
-	if resume != "" && e.sessionHarness(ctx, conv, agent.Harness) != agent.Harness {
-		resume, prompt = "", harnessSwitchNote+prompt
+	prompt := text + chatSnapshot(cfg, conv)
+	if conv.SessionID != "" && resumeSessionID == "" {
+		// The session came from another harness, which cannot resume it: say the history is gone.
+		prompt = harnessSwitchNote + prompt
 	}
 	sess, err := h.Start(startCtx, harness.Spec{
 		RunID:           run.ID,
@@ -190,7 +222,7 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		Model:           settings.Model,
 		Effort:          settings.Effort,
 		PermissionMode:  settings.PermissionMode,
-		ResumeSessionID: resume,
+		ResumeSessionID: resumeSessionID,
 		Env:             e.chatEnv(conv, run.ID),
 		Args:            agent.Args,
 		AllowedTools:    append(slices.Clone(orchestratorAllowedTools), agent.Tools...),
@@ -198,10 +230,11 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 		// MCP connections carry over; a harness that cannot do that starts one per turn.
 		ConversationID: conv.ID,
 		KeepAlive:      max(cfg.Chat.SessionIdleTimeout.Duration, 0),
+		Images:         opts.images,
 	})
 	if err != nil {
 		e.failChatRun(ctx, run, err)
-		return chatTurnResult{Reply: "I couldn't start: " + err.Error(), RunID: run.ID, Status: domain.RunFailed}
+		return chatTurnResult{Reply: "I couldn't start: " + err.Error(), RunID: run.ID, Status: domain.RunFailed, TurnError: true}
 	}
 	ar.setSession(sess)
 	e.appendRunLog(ctx, run.ID, domain.LogPrompt, prompt)
@@ -216,6 +249,26 @@ func (e *Engine) chatTurn(ctx context.Context, conv domain.Conversation, text st
 	return e.superviseChat(runCtx, conv, agent, run, sess, ar)
 }
 
+// chatResumeSession checks which harness produced the saved session. An older
+// conversation may have no matching run, in which case it retains its resume ID.
+func (e *Engine) chatResumeSession(ctx context.Context, conv domain.Conversation, harnessName string) (string, error) {
+	if conv.SessionID == "" {
+		return "", nil
+	}
+	runs, err := e.d.Store.ListRuns(ctx, store.RunFilter{
+		ConversationID: conv.ID,
+		SessionID:      conv.SessionID,
+		Limit:          1,
+	})
+	if err != nil {
+		return "", fmt.Errorf("find chat session harness: %w", err)
+	}
+	if len(runs) > 0 && runs[0].Harness != "" && runs[0].Harness != harnessName {
+		return "", nil
+	}
+	return conv.SessionID, nil
+}
+
 // chatEnv is the environment of an orchestrator turn. It alone gets the onett API token: it runs
 // the onett CLI.
 func (e *Engine) chatEnv(conv domain.Conversation, runID string) map[string]string {
@@ -225,6 +278,9 @@ func (e *Engine) chatEnv(conv domain.Conversation, runID string) map[string]stri
 	}
 	for k, v := range e.d.OrchestratorEnv {
 		env[k] = v
+	}
+	if conv.ProjectID != "" {
+		env["ONETT_TOKEN"] = auth.ProjectConversationToken(env["ONETT_TOKEN"], conv.ProjectID, conv.ID)
 	}
 	env["ONETT_CONVERSATION_ID"] = conv.ID
 	env["ONETT_ROLE"] = "orchestrator"
@@ -284,11 +340,13 @@ func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, ag
 		// A chat turn cannot wait for the limit to lift, so the owner is told and sends again.
 		h := e.noteRateLimit(ctx, agent.Harness, *res.RateLimit)
 		return chatTurnResult{Reply: "_(The " + agent.Harness + " harness hit its rate limit: " + holdSummary(h, e.d.Now()) +
-			". Send your message again after that.)_", RunID: run.ID, SessionID: res.SessionID, Status: status}
+			". Send your message again after that.)_", RunID: run.ID, SessionID: res.SessionID, Status: status,
+			TurnError: true, HoldUntil: &h.Until}
 	}
 	if status != domain.RunSucceeded {
 		note := "_(The orchestrator run ended: " + string(status)
-		if reason != "" {
+		// A denial's reason already starts with "denied: ", the status word just written.
+		if reason = strings.TrimPrefix(reason, string(status)+": "); reason != "" {
 			note += ": " + reason
 		}
 		note += ".)_"
@@ -297,7 +355,8 @@ func (e *Engine) superviseChat(ctx context.Context, conv domain.Conversation, ag
 		}
 		reply += note
 	}
-	return chatTurnResult{Reply: reply, RunID: run.ID, SessionID: res.SessionID, Status: status}
+	return chatTurnResult{Reply: reply, RunID: run.ID, SessionID: res.SessionID, Status: status,
+		TurnError: status != domain.RunSucceeded}
 }
 
 // markTurnStarted records the turn's run on the conversation and on the messages it carries.
@@ -350,6 +409,9 @@ func chatInstructions(conv domain.Conversation, base string) string {
 	if conv.Project != "" {
 		fmt.Fprintf(&b, "\n\nDefault project for this conversation: %s.", conv.Project)
 	}
+	if conv.ProjectID != "" {
+		fmt.Fprintf(&b, "\n\nThis is project-scoped chat for %s. Use Onett only for this project and this conversation. Keep all project reads, task or goal creation, and task or goal steering inside this project. Refuse Factory-wide or other-project requests here and direct the owner to Factory chat. Do not attempt to use another project by changing a project name or identifier.", conv.Project)
+	}
 	if conv.GoalID != "" {
 		b.WriteString(goalInstructions(conv.GoalID))
 	}
@@ -386,6 +448,33 @@ func factorySnapshot(cfg *config.Config) string {
 			who += "/" + a.Model
 		}
 		fmt.Fprintf(&b, "- **%s** (%s) — %s; handles: %s\n", name, who, a.Description, handledKinds(cfg, name))
+	}
+	return b.String()
+}
+
+// chatSnapshot gives a scoped conversation only its project's current context. Legacy and
+// Factory conversations retain the factory-wide snapshot.
+func chatSnapshot(cfg *config.Config, conv domain.Conversation) string {
+	if conv.ProjectID == "" {
+		return factorySnapshot(cfg)
+	}
+	p := cfg.Projects[conv.Project]
+	var b strings.Builder
+	b.WriteString("\n\n---\n## Project context\n\n")
+	fmt.Fprintf(&b, "This conversation is limited to project **%s**.\n", conv.Project)
+	if p == nil {
+		return b.String()
+	}
+	fmt.Fprintf(&b, "- Repository: %s\n- Local checkout: %s\n- Default branch: %s\n", p.Repo, p.Path, p.DefaultBranch)
+	if p.Instructions != "" {
+		b.WriteString("\nProject instructions:\n\n")
+		b.WriteString(p.Instructions)
+		b.WriteByte('\n')
+	}
+	if p.Paused {
+		b.WriteString("- Paused: yes (work follows the project's existing queue rules)\n")
+	} else {
+		b.WriteString("- Paused: no\n")
 	}
 	return b.String()
 }

@@ -21,6 +21,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
 
+import { ApiError } from '../api';
 import { Chat } from './Chat';
 
 const CONV: Conversation = { id: 'c1', title: 'T', busy: false, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' };
@@ -71,7 +72,7 @@ describe('chat composer drafts', () => {
     fireEvent.change(box, { target: { value: 'hello' } });
     await waitFor(() => expect(stored()).toBe('hello'));
 
-    api.sendMessage.mockRejectedValueOnce(new Error('nope'));
+    api.sendMessage.mockRejectedValueOnce(new ApiError(422, 'nope'));
     fireEvent.keyDown(box, { key: 'Enter' });
     await screen.findByText('nope');
     expect(box.value).toBe('hello');

@@ -5,6 +5,7 @@ package codex
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,15 @@ const resumeSandboxOverride = `sandbox_mode="workspace-write"`
 // -c as well.
 const noProjectDocOverride = "project_doc_max_bytes=0"
 
+// chatCLIRule is the pre-approved rule the chat adds so the agent can run the onett CLI
+// (internal/engine/chat.go). That CLI talks to the API on loopback, and Codex's workspace-write
+// sandbox has no network, so this rule alone turns on network access. Every other AllowedTools
+// rule is Claude Code syntax and stays ignored: Codex has no per-tool allowlist.
+const chatCLIRule = "Bash(onett:*)"
+
+// networkAccessOverride lets the workspace-write sandbox reach the network (loopback included).
+const networkAccessOverride = "sandbox_workspace_write.network_access=true"
+
 // instructionSeparator joins Spec.Instructions and Spec.Prompt on stdin, because codex has no
 // flag for a system prompt.
 const instructionSeparator = "\n\n---\n\n"
@@ -50,8 +60,36 @@ type runner struct {
 	cache       billingCache
 }
 
-// Start runs one codex exec session, or resumes one. The prompt is written to stdin.
+// Start runs one codex exec session, or resumes one. The prompt is written to stdin. A chat
+// conversation turn runs on a long-lived `codex app-server` instead, and any other run on a
+// one-turn app-server process, when codex.app_server is on and the install can take it
+// (useAppServer); otherwise it takes this exec path unchanged.
 func (r *runner) Start(ctx context.Context, spec harness.Spec) (harness.Session, error) {
+	conv := spec.ConversationID != "" && spec.KeepAlive > 0
+	oneShot := spec.ConversationID == ""
+	if (conv || oneShot) && r.cfg.AppServer {
+		use, why := r.useAppServer(ctx, spec)
+		if use && oneShot && len(spec.Images) > 0 {
+			// The app-server client sends text only; exec carries the images.
+			use, why = false, "images are attached, which a codex app-server run does not carry; using codex exec"
+		}
+		if use && oneShot {
+			return r.startAppServerRun(ctx, spec)
+		}
+		if use {
+			return r.startAppServerTurn(ctx, spec)
+		}
+		sess, err := r.startExec(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		return withNotice(sess, why), nil
+	}
+	return r.startExec(ctx, spec)
+}
+
+// startExec runs spec as one `codex exec` process.
+func (r *runner) startExec(ctx context.Context, spec harness.Spec) (harness.Session, error) {
 	ps, proc := r.procSpec(spec)
 	p, err := harness.StartProcess(ctx, ps)
 	if err != nil {
@@ -63,6 +101,9 @@ func (r *runner) Start(ctx context.Context, spec harness.Spec) (harness.Session,
 
 // Reattach resumes the session that Start began for spec, if its shim is still running.
 func (r *runner) Reattach(ctx context.Context, spec harness.Spec, from int64) (harness.Session, error) {
+	if r.isAppServerRun(spec) {
+		return r.reattachAppServerRun(ctx, spec, from)
+	}
 	ps, proc := r.procSpec(spec)
 	p, err := harness.ReattachProcess(ctx, ps, from)
 	if err != nil {
@@ -74,6 +115,9 @@ func (r *runner) Reattach(ctx context.Context, spec harness.Spec, from int64) (h
 
 // ReplayLog returns the output a dead shim's log holds from offset from on.
 func (r *runner) ReplayLog(spec harness.Spec, from int64) ([]harness.Event, error) {
+	if r.isAppServerRun(spec) {
+		return r.replayAppServerRun(spec, from)
+	}
 	ps, _ := r.procSpec(spec)
 	return harness.ReplayProcessLog(ps, from)
 }
@@ -90,6 +134,7 @@ func (r *runner) procSpec(spec harness.Spec) (harness.ProcSpec, **harness.Proc) 
 	ps := newParser()
 	proc := new(*harness.Proc)
 	env := mergeEnv(r.cfg.Env, spec.Env)
+	ps.home = r.codexHome(env) // where the rollout lives, for the per-turn usage
 	return harness.ProcSpec{
 		Command:    buildArgs(r.cfg, spec),
 		Dir:        spec.Workdir,
@@ -99,6 +144,7 @@ func (r *runner) procSpec(spec harness.Spec) (harness.ProcSpec, **harness.Proc) 
 		Shim:       r.cfg.Shim,
 		Stdin:      stdinText(spec),
 		ParseLine:  ps.parseLine,
+		QuietEvery: quietEvery,
 		OnExit: func(exitCode int, _ error) (harness.Result, error) {
 			var tail []string
 			if *proc != nil {
@@ -149,6 +195,10 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 		args = append(args, "resume", spec.ResumeSessionID)
 	}
 	args = append(args, "--json", "--skip-git-repo-check")
+	if cfg.Isolate {
+		// Before the extras, so an owner can still override. Auth still uses CODEX_HOME.
+		args = append(args, "--ignore-user-config")
+	}
 	if !resume && spec.Workdir != "" {
 		args = append(args, "-C", spec.Workdir)
 	}
@@ -164,6 +214,9 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 		// After the extras, so it wins over a budget set there.
 		args = append(args, "-c", noProjectDocOverride)
 	}
+	if slices.Contains(spec.AllowedTools, chatCLIRule) {
+		args = append(args, "-c", networkAccessOverride)
+	}
 	if spec.PermissionMode != "" {
 		// A mode chosen for the conversation replaces the default and wins over the profile's.
 		args = append(args, permissionArgs(spec.PermissionMode, resume)...)
@@ -175,6 +228,11 @@ func buildArgs(cfg harness.Config, spec harness.Spec) []string {
 		} else {
 			args = append(args, defaultSandboxArgs...)
 		}
+	}
+	// One -i per image, before the trailing "-" (checked against codex 0.172: exec and exec
+	// resume both still read that "-" as the stdin prompt, not as another image).
+	for _, img := range spec.Images {
+		args = append(args, "-i", img)
 	}
 	// "-" reads the prompt from stdin.
 	return append(args, "-")
