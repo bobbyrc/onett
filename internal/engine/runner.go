@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bobbyrc/onett/internal/auth"
 	"github.com/bobbyrc/onett/internal/config"
 	"github.com/bobbyrc/onett/internal/domain"
 	"github.com/bobbyrc/onett/internal/harness"
@@ -206,6 +207,9 @@ func (e *Engine) taskEnv(t domain.Task, run domain.Run, p *config.Project, ws wo
 	env["ONETT_ROLE"] = config.CanonicalAgentName(t.Role)
 	env["ONETT_OUTBOX"] = filepath.Join(ws.Dir, domain.OutboxDir)
 	env["ONETT_BASE_REF"] = ws.BaseRef
+	if t.Scoped && t.ProjectID != "" {
+		env["ONETT_TOKEN"] = auth.ProjectWorkerToken(env["ONETT_TOKEN"], t.ProjectID)
+	}
 	return env
 }
 
@@ -979,6 +983,8 @@ func (e *Engine) queueFollowups(ctx context.Context, t domain.Task, result domai
 		}
 		if _, err := e.createTask(ctx, domain.Task{
 			Project:   t.Project,
+			ProjectID: t.ProjectID,
+			Scoped:    t.Scoped,
 			ParentID:  t.ID,
 			Kind:      kind,
 			Title:     f.Title,

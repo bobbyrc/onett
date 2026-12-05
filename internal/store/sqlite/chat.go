@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -49,7 +50,16 @@ func (s *Store) CreateConversation(ctx context.Context, c domain.Conversation) (
 	if c.UpdatedAt.IsZero() {
 		c.UpdatedAt = now
 	}
-	if err := conversations.insert(ctx, s.db, c); err != nil {
+	if err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		if c.ProjectID != "" {
+			var err error
+			c.ProjectID, err = resolveProjectID(ctx, tx, c.Project, c.ProjectID)
+			if err != nil {
+				return err
+			}
+		}
+		return conversations.insert(ctx, tx, c)
+	}); err != nil {
 		return domain.Conversation{}, fmt.Errorf("create conversation: %w", err)
 	}
 	return c, nil
@@ -115,6 +125,15 @@ func (s *Store) AppendChatMessage(ctx context.Context, m domain.ChatMessage) (do
 		ids[i] = a.ID
 	}
 	err := withTx(ctx, s.db, func(tx *sql.Tx) error {
+		conv, err := queryOne[domain.Conversation](ctx, tx, "conversation for message", `SELECT data FROM conversations WHERE id = ?`, m.ConversationID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if err == nil && m.Role == "user" && conv.ProjectID != "" {
+			if _, err := resolveProjectID(ctx, tx, conv.Project, conv.ProjectID); err != nil {
+				return fmt.Errorf("project chat is no longer writable: %w", err)
+			}
+		}
 		if err := chatMessages.insert(ctx, tx, stored); err != nil {
 			return err
 		}
