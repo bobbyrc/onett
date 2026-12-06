@@ -31,7 +31,7 @@ test('overview: tapping a need in the sentence puts its row in the viewport', as
   });
   await page.goto('/');
   const sentence = page.locator('.ov-verdict-text');
-  await expect(sentence.locator('.ov-verdict-link')).toHaveCount(4);
+  await expect(sentence.locator('.ov-verdict-link')).toHaveCount(5);
   const link = sentence.getByRole('link', { name: 'Merge approval on onett' });
   const row = page.locator('[id^="need-approval:"]');
   await expect(row).not.toBeInViewport();
