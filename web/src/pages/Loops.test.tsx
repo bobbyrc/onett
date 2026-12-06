@@ -146,6 +146,24 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'delete', path: ['loops', 'issue_intake', 'enabled'] }]);
   });
 
+  it('shows merged factory values and links unsafe edits to Config', () => {
+    mocks.document = {
+      ...configDoc,
+      document: { ...configDoc.document, loops: { issue_intake: { '<<': { enabled: false, every: '12m' } } } },
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    const panel = screen.getByRole('region', { name: 'Factory loop defaults' });
+    expect(within(panel).getByLabelText('Enabled')).toHaveValue('off');
+    expect(within(panel).getByLabelText('Run every')).toHaveValue('12m');
+    expect(within(panel).getByText(/Enabled uses a YAML merge/)).toHaveTextContent('Config → Loops');
+    expect(within(panel).getByText(/Run every uses a YAML merge/)).toHaveTextContent('Config → Loops');
+    expect(within(panel).getByLabelText('Enabled')).toBeDisabled();
+    expect(within(panel).getByLabelText('Run every')).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('preserves a YAML off project override when only changing its interval', async () => {
     mocks.document = {
       ...configDoc,

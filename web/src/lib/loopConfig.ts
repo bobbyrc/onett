@@ -103,6 +103,17 @@ export function projectLoopValue(document: ConfigDocument, project: string, loop
   return materializeMapping(value)[key];
 }
 
+export function factoryLoopValue(document: ConfigDocument, loop: string, key: string): unknown {
+  const value = getAt(document.document, ['loops', loop]);
+  if (!isMapping(value)) return undefined;
+  return materializeMapping(value)[key];
+}
+
+export function factoryLoopUsesMerge(document: ConfigDocument, loop: string): boolean {
+  const value = getAt(document.document, ['loops', loop]);
+  return isMapping(value) && hasMerge(value);
+}
+
 function isMapping(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -119,4 +130,9 @@ function materializeMapping(value: Record<string, unknown>): Record<string, unkn
     if (key !== '<<') result[key] = item;
   }
   return result;
+}
+
+function hasMerge(value: Record<string, unknown>): boolean {
+  if (Object.prototype.hasOwnProperty.call(value, '<<')) return true;
+  return Object.values(value).some((item) => isMapping(item) && hasMerge(item));
 }

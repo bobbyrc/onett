@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigDocument } from '../types';
-import { loopChanges, loopEnabledChoice, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
+import { factoryLoopUsesMerge, factoryLoopValue, loopChanges, loopEnabledChoice, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
 
 const document: ConfigDocument = {
   path: '', version: 'v1', document: {
@@ -119,6 +119,17 @@ describe('loopConfig', () => {
     };
     expect(projectLoopValue(mergeSequence, 'custom', 'issue_intake', 'enabled')).toBe(false);
     expect(projectLoopValue(mergeSequence, 'custom', 'issue_intake', 'every')).toBe('5m');
+  });
+
+  it('resolves merged factory values and reports when the loop uses a merge', () => {
+    const mergedFactory: ConfigDocument = {
+      ...document,
+      document: { loops: { issue_intake: { '<<': [{ enabled: false, every: '12m' }, { enabled: true, every: '30m' }] } } },
+    };
+    expect(factoryLoopValue(mergedFactory, 'issue_intake', 'enabled')).toBe(false);
+    expect(factoryLoopValue(mergedFactory, 'issue_intake', 'every')).toBe('12m');
+    expect(factoryLoopUsesMerge(mergedFactory, 'issue_intake')).toBe(true);
+    expect(factoryLoopUsesMerge(document, 'issue_intake')).toBe(false);
   });
 
   it('updates only the edited field in nested merge-backed project loops', () => {

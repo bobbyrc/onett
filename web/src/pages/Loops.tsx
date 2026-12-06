@@ -14,7 +14,7 @@ import { loopLabel, loopStatusWord } from '../lib/loopLabel';
 import { formatGoDuration } from '../lib/format';
 import { loopHealth } from '../lib/projects';
 import { parseTime } from '../lib/time';
-import { builtInLoopDefaults, loopChanges, loopSchema, loopEnabledChoice, projectLoopValue, validLoopDuration } from '../lib/loopConfig';
+import { builtInLoopDefaults, factoryLoopUsesMerge, factoryLoopValue, loopChanges, loopSchema, loopEnabledChoice, projectLoopValue, validLoopDuration } from '../lib/loopConfig';
 import { classifySaveFailure } from '../components/config/saveFailure';
 
 const projectLabel = (project: string) => (project === GLOBAL_PROJECT ? 'all projects' : project);
@@ -27,8 +27,7 @@ const enabledChoiceValue = (choice: EnabledChoice): boolean | null | undefined =
 const asRecord = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 function factoryInterval(document: ConfigDocument, name: string): string {
-  const loops = asRecord(asRecord(document.document).loops);
-  const interval = asRecord(loops[name]).every;
+  const interval = factoryLoopValue(document, name, 'every');
   return typeof interval === 'string' ? interval : builtInLoopDefaults(loopSchema(document).find((node) => node.key === name)).every;
 }
 
@@ -137,12 +136,13 @@ export function Loops() {
   const loopsConfig = asRecord(configObject.loops);
   const selfProject = typeof configObject.self_project === 'string' ? configObject.self_project : '';
   const selfUpdateCommand = typeof asRecord(loopsConfig.self_update).command === 'string' && (asRecord(loopsConfig.self_update).command as string).trim() !== '';
+  const factoryMergeBacked = Boolean(draftDocument && factoryLoopUsesMerge(draftDocument, factoryLoop));
   const factoryDraftDirty = (() => {
     if (!draftDocument) return false;
-    const saved = asRecord(asRecord(draftDocument.document).loops);
-    const selected = asRecord(saved[factoryLoop]);
-    const enabled = loopEnabledChoice(selected.enabled);
-    const every = typeof selected.every === 'string' ? selected.every : builtInLoopDefaults(schema.find((item) => item.key === factoryLoop)).every;
+    const selected = asRecord(asRecord(asRecord(draftDocument.document).loops)[factoryLoop]);
+    const enabled = loopEnabledChoice(factoryLoopValue(draftDocument, factoryLoop, 'enabled'));
+    const savedEvery = factoryLoopValue(draftDocument, factoryLoop, 'every');
+    const every = typeof savedEvery === 'string' ? savedEvery : builtInLoopDefaults(schema.find((item) => item.key === factoryLoop)).every;
     return factoryEnabled !== enabled || factoryEvery !== every || factoryEveryDefault !== (typeof selected.every !== 'string') || (factoryEveryEdited && factoryEveryDefault && selected.every !== undefined);
   })();
 
@@ -151,9 +151,10 @@ export function Loops() {
     setDraftDocument(doc.data);
     setError(''); setNotice(''); setConflict(false); setFactoryOpen(true);
     const settings = asRecord(loopsConfig[factoryLoop]);
-    setFactoryEnabled(loopEnabledChoice(settings.enabled));
+    setFactoryEnabled(loopEnabledChoice(factoryLoopValue(doc.data, factoryLoop, 'enabled')));
     setFactoryEnabledEdited(false);
-    setFactoryEvery(typeof settings.every === 'string' ? settings.every : selectedDefaults.every);
+    const every = factoryLoopValue(doc.data, factoryLoop, 'every');
+    setFactoryEvery(typeof every === 'string' ? every : selectedDefaults.every);
     setFactoryEveryDefault(typeof settings.every !== 'string');
     setFactoryEveryEdited(false);
   };
@@ -341,15 +342,16 @@ export function Loops() {
     {factoryOpen ? <section className="loop-factory-panel" aria-label="Factory loop defaults">
       <h2>Factory loop defaults</h2><p className="muted">Defaults apply to projects without an override for that setting.</p>
       {doc.isLoading && !doc.data ? <p>Loading settings…</p> : doc.error && !doc.data ? <><p>Couldn’t load settings. Your draft is still here.</p><Button variant="secondary" onClick={() => void loadLatest()}>Try again</Button></> : <>
-        <label>Loop<select disabled={editorBusy} value={factoryLoop} onChange={(event) => { const next = event.target.value; if (factoryDraftDirty) { setPendingFactoryLoop(next); return; } setDraftDocument(doc.data); setFactoryLoop(next); const settings = asRecord(loopsConfig[next]); const node = schema.find((item) => item.key === next); const builtin = builtInLoopDefaults(node); setFactoryEnabled(loopEnabledChoice(settings.enabled)); setFactoryEnabledEdited(false); setFactoryEvery(typeof settings.every === 'string' ? settings.every : builtin.every); setFactoryEveryDefault(typeof settings.every !== 'string'); setFactoryEveryEdited(false); }}>
+        <label>Loop<select disabled={editorBusy} value={factoryLoop} onChange={(event) => { const next = event.target.value; if (factoryDraftDirty) { setPendingFactoryLoop(next); return; } setDraftDocument(doc.data); setFactoryLoop(next); const settings = asRecord(loopsConfig[next]); const node = schema.find((item) => item.key === next); const builtin = builtInLoopDefaults(node); const every = factoryLoopValue(doc.data!, next, 'every'); setFactoryEnabled(loopEnabledChoice(factoryLoopValue(doc.data!, next, 'enabled'))); setFactoryEnabledEdited(false); setFactoryEvery(typeof every === 'string' ? every : builtin.every); setFactoryEveryDefault(typeof settings.every !== 'string'); setFactoryEveryEdited(false); }}>
           {schema.filter((node) => node.key !== 'triggers').map((node) => <option key={node.key} value={node.key}>{loopLabel(node.key)}</option>)}
         </select></label>
-        {pendingFactoryLoop ? <div className="loop-draft-confirm" role="group" aria-label="Unsaved loop changes"><span>Keep editing or discard changes?</span><Button variant="secondary" disabled={editorBusy} onClick={() => { setPendingFactoryLoop(null); }}>Keep editing</Button><Button variant="secondary" disabled={editorBusy} onClick={() => { const next = pendingFactoryLoop; setPendingFactoryLoop(null); setDraftDocument(doc.data); setFactoryLoop(next); const settings = asRecord(loopsConfig[next]); const node = schema.find((item) => item.key === next); const builtin = builtInLoopDefaults(node); setFactoryEnabled(loopEnabledChoice(settings.enabled)); setFactoryEnabledEdited(false); setFactoryEvery(typeof settings.every === 'string' ? settings.every : builtin.every); setFactoryEveryDefault(typeof settings.every !== 'string'); setFactoryEveryEdited(false); }}>Discard changes</Button></div> : null}
+        {pendingFactoryLoop ? <div className="loop-draft-confirm" role="group" aria-label="Unsaved loop changes"><span>Keep editing or discard changes?</span><Button variant="secondary" disabled={editorBusy} onClick={() => { setPendingFactoryLoop(null); }}>Keep editing</Button><Button variant="secondary" disabled={editorBusy} onClick={() => { const next = pendingFactoryLoop; setPendingFactoryLoop(null); setDraftDocument(doc.data); setFactoryLoop(next); const settings = asRecord(loopsConfig[next]); const node = schema.find((item) => item.key === next); const builtin = builtInLoopDefaults(node); const every = factoryLoopValue(doc.data!, next, 'every'); setFactoryEnabled(loopEnabledChoice(factoryLoopValue(doc.data!, next, 'enabled'))); setFactoryEnabledEdited(false); setFactoryEvery(typeof every === 'string' ? every : builtin.every); setFactoryEveryDefault(typeof settings.every !== 'string'); setFactoryEveryEdited(false); }}>Discard changes</Button></div> : null}
         <p className="muted small">{helpFor(selectedSchema, factoryLoop)}{factoryLoop === 'self_update' && selfUpdateCommand ? ' A command value is set in config.' : ''}{factoryLoop !== 'retro' && factoryLoop !== 'self_update' ? ` Built-in enabled default: ${selectedDefaults.enabled ? 'On' : 'Off'}.` : ''}</p>
-        <div className="loop-editor-fields"><label>Enabled<select disabled={editorBusy} value={factoryEnabled} onChange={(event) => { setFactoryEnabled(event.target.value as EnabledChoice); setFactoryEnabledEdited(true); }}><option value="default">Use built-in default</option>{loopEnabledChoice(asRecord(asRecord(asRecord(draftDocument?.document).loops)[factoryLoop]).enabled) === 'reference' ? <option value="reference">Keep configured value</option> : null}<option value="on">On</option><option value="off">Off</option></select></label><Problem text={error.startsWith('Configure a factory update command') ? error : ''} /><label>Run every<input disabled={editorBusy} value={factoryEvery} onChange={(event) => { setFactoryEvery(event.target.value); setFactoryEveryDefault(false); setFactoryEveryEdited(true); }} placeholder="For example 30s, 5m or 1h" /></label><p className="muted small">Built-in interval: {selectedDefaults.every}.</p><Button variant="secondary" disabled={editorBusy} onClick={() => { setFactoryEvery(selectedDefaults.every); setFactoryEveryDefault(true); setFactoryEveryEdited(true); }}>Use built-in interval</Button></div>
+        {factoryMergeBacked ? <div className="loop-merge-help" role="note"><p className="muted small">Enabled uses a YAML merge. Edit this shared setting in <Link to="/config?section=loops">Config → Loops</Link>.</p><p className="muted small">Run every uses a YAML merge. Edit this shared schedule in <Link to="/config?section=loops">Config → Loops</Link>.</p></div> : null}
+        <div className="loop-editor-fields"><label>Enabled<select disabled={editorBusy || factoryMergeBacked} value={factoryEnabled} onChange={(event) => { setFactoryEnabled(event.target.value as EnabledChoice); setFactoryEnabledEdited(true); }}><option value="default">Use built-in default</option>{loopEnabledChoice(factoryLoopValue(draftDocument ?? doc.data!, factoryLoop, 'enabled')) === 'reference' ? <option value="reference">Keep configured value</option> : null}<option value="on">On</option><option value="off">Off</option></select></label><Problem text={error.startsWith('Configure a factory update command') ? error : ''} /><label>Run every<input disabled={editorBusy || factoryMergeBacked} value={factoryEvery} onChange={(event) => { setFactoryEvery(event.target.value); setFactoryEveryDefault(false); setFactoryEveryEdited(true); }} placeholder="For example 30s, 5m or 1h" /></label><p className="muted small">Built-in interval: {selectedDefaults.every}.</p><Button variant="secondary" disabled={editorBusy || factoryMergeBacked} onClick={() => { setFactoryEvery(selectedDefaults.every); setFactoryEveryDefault(true); setFactoryEveryEdited(true); }}>Use built-in interval</Button></div>
       <Problem text={error.startsWith('Configure a factory update command') ? '' : error} />
       {conflict ? <Button variant="secondary" disabled={loadingLatest} onClick={() => void loadLatest()}>Load latest settings</Button> : null}
-        <div className="loop-editor-actions"><Button disabled={editorBusy || conflict || !draftDocument} onClick={() => void submit(factoryLoop, undefined, { ...(factoryEnabledEdited && enabledChoiceValue(factoryEnabled) !== undefined ? { enabled: enabledChoiceValue(factoryEnabled) } : {}), ...(factoryEveryEdited ? { every: factoryEveryDefault ? null : factoryEvery } : {}) }, () => { setFactoryOpen(false); setPendingFactoryLoop(null); }, `Saved factory defaults for ${loopLabel(factoryLoop)}.`, draftDocument ?? undefined)}>Save defaults</Button><Button variant="secondary" disabled={editorBusy} onClick={closeFactoryEditor}>Cancel</Button></div>
+        <div className="loop-editor-actions"><Button disabled={editorBusy || conflict || !draftDocument || factoryMergeBacked} onClick={() => void submit(factoryLoop, undefined, { ...(factoryEnabledEdited && enabledChoiceValue(factoryEnabled) !== undefined ? { enabled: enabledChoiceValue(factoryEnabled) } : {}), ...(factoryEveryEdited ? { every: factoryEveryDefault ? null : factoryEvery } : {}) }, () => { setFactoryOpen(false); setPendingFactoryLoop(null); }, `Saved factory defaults for ${loopLabel(factoryLoop)}.`, draftDocument ?? undefined)}>Save defaults</Button><Button variant="secondary" disabled={editorBusy} onClick={closeFactoryEditor}>Cancel</Button></div>
       </>}
     </section> : null}
     {runLoop.isSuccess && runLoop.variables ? <p className="muted small" role="status">Ran {loopLabel(runLoop.variables.name)} for {projectLabel(runLoop.variables.project)}.</p> : null}
