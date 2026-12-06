@@ -345,24 +345,20 @@ for (const vp of VIEWPORTS) {
           });
           // Chat threads open at the bottom; make sure of it before the shot.
           if (scene.route.startsWith('/chat')) {
+            // Decode attachments before measuring the reading line: an image changing height
+            // after the scroll can move the active message without another observer callback.
+            await page.waitForFunction(() => [...document.images].every((i) => i.complete));
             await page.evaluate(() => {
               for (const el of document.querySelectorAll<HTMLElement>('*')) {
                 if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
               }
             });
-            await page.waitForTimeout(300);
-            // The message rail marks the message at the reading line, and moves that mark from an
-            // IntersectionObserver callback that can run late on a busy machine (it was the one
-            // pixel difference between runs). Wait until the mark agrees with the scroll position.
+            // The message rail observes transcript rows asynchronously. Wait until its ticks
+            // cover the rendered user messages before capturing the thread.
             await page.waitForFunction(() => {
               const rows = [...document.querySelectorAll('.tr-row-you')];
               const ticks = [...document.querySelectorAll('.msg-tick')];
-              if (rows.length < 2 || !ticks.length) return true;
-              let want = 0;
-              rows.forEach((r, i) => {
-                if (r.getBoundingClientRect().top <= window.innerHeight * 0.4) want = i;
-              });
-              return ticks[want]?.classList.contains('current') ?? false;
+              return rows.length < 2 ? ticks.length === 0 : ticks.length === rows.length;
             });
           }
           // Let images (the chat attachment) finish decoding.
