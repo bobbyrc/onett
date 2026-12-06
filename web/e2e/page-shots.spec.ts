@@ -353,13 +353,19 @@ for (const vp of VIEWPORTS) {
                 if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
               }
             });
-            // The message rail observes transcript rows asynchronously. Wait until its ticks
-            // cover the rendered user messages before capturing the thread.
+            // The message rail observes transcript rows asynchronously. Wait for both the
+            // ticks and their active highlight to match the settled reading line before capture.
             await page.waitForFunction(() => {
-              const rows = [...document.querySelectorAll('.tr-row-you')];
-              const ticks = [...document.querySelectorAll('.msg-tick')];
-              return rows.length < 2 ? ticks.length === 0 : ticks.length === rows.length;
-            });
+              const rows = [...document.querySelectorAll<HTMLElement>('.tr-row-you')];
+              const ticks = [...document.querySelectorAll<HTMLElement>('.msg-tick')];
+              if (rows.length < 2) return ticks.length === 0;
+              if (ticks.length !== rows.length) return false;
+              let current = 0;
+              rows.forEach((row, i) => {
+                if (row.getBoundingClientRect().top <= window.innerHeight * 0.4) current = i;
+              });
+              return ticks[current]?.classList.contains('current') ?? false;
+            }, { timeout: 5000 });
           }
           // Let images (the chat attachment) finish decoding.
           await page.waitForFunction(() => [...document.images].every((i) => i.complete));
