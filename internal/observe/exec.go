@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +21,8 @@ import (
 
 // outputTail is how many trailing bytes of a failed command's output go into its error.
 const outputTail = 2 << 10
+
+var errObserverTimeout = errors.New("observer deadline expired")
 
 func init() {
 	Register("exec", newExecObserver)
@@ -54,7 +58,7 @@ func newExecObserver(cfg Config) (Observer, error) {
 // Poll runs the command with ONETT_SINCE set to since (RFC 3339, UTC). Stdout is a JSON array of
 // SignalObservation or JSON Lines, one per line. Observations without a fingerprint are dropped.
 func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.SignalObservation, error) {
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, o.timeout, errObserverTimeout)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
@@ -66,13 +70,31 @@ func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.Sign
 	// grandchild still holds open. A command that exits 0 but leaves a background child behind still
 	// succeeds (see sysproc.Wait).
 	sysproc.Configure(cmd)
+	cancelGroup := cmd.Cancel
+	cancelCalled := false
+	cmd.Cancel = func() error {
+		cancelCalled = true
+		return cancelGroup()
+	}
 	err := cmd.Start()
 	if err == nil {
 		err = sysproc.Wait(cmd)
 	}
 	if err != nil {
 		output := strings.TrimSpace(stdout.String() + stderr.String())
-		return nil, fmt.Errorf("observer %q: command failed: %w: output: %s", o.name, err, tail(output))
+		reason := "command failed"
+		// Wait synchronizes with Cancel. A context expiring while Wait drains output
+		// does not turn an independent command failure into a timeout.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+			(cancelCalled && cmd.ProcessState != nil &&
+				cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL) {
+			reason = "poll cancelled by parent"
+			if context.Cause(ctx) == errObserverTimeout {
+				reason = fmt.Sprintf("command timed out after %s", o.timeout)
+			}
+			err = ctx.Err()
+		}
+		return nil, fmt.Errorf("observer %q: %s: %w: output: %s", o.name, reason, err, tail(output))
 	}
 
 	obs, err := parseObservations(stdout.Bytes())
