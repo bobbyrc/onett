@@ -12,6 +12,9 @@ export default defineConfig({
   testMatch: ['page-shots.spec.ts', 'auth-shots.spec.ts'],
   outputDir: './e2e-results/page-shots-traces',
   fullyParallel: true,
+  // The Chat scenes share a CPU-heavy UI with every other route. Keep enough workers for
+  // concurrency without starving the readiness and scroll-marker waits on review runners.
+  workers: 3,
   retries: 0,
   reporter: 'list',
   use: {
