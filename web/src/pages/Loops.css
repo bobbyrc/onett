@@ -12,18 +12,10 @@
 
 /* ---- shared cell parts ---- */
 
-/* The readable name, with the id config and the API use under it in small mono. */
+/* The readable name used in the grouped loop heading. */
 .loop-label {
   display: block;
   font-weight: 600;
-}
-
-.loop-id {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
-  overflow-wrap: anywhere;
 }
 
 .loop-status {
@@ -43,6 +35,197 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.loop-factory-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+
+.loop-factory-panel {
+  margin: 0 0 16px;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.loop-stale-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.loop-load-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--danger);
+}
+
+.loop-factory-panel h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.loop-factory-panel > label,
+.loop-editor-fields > label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.loop-factory-panel select,
+.loop-editor-fields select,
+.loop-editor-fields input {
+  width: 100%;
+  min-width: 0;
+}
+
+.loop-editor-fields {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.loops-table .loop-editor-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.loops-table .loop-editor-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.loops-table .loop-editor-actions > button {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.loop-editor-fields > label {
+  flex: 1 1 150px;
+}
+
+.loop-editor-fields > .small {
+  margin: 0;
+  align-self: center;
+}
+
+.loop-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.loop-edit-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.loop-conditional-help {
+  margin: 6px 0 0;
+}
+
+.loop-inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.loop-inline-actions select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.loops-table .loop-inline-actions > select {
+  width: 100%;
+  min-width: 205px;
+}
+
+.loop-draft-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.loop-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.loop-trigger-link {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+}
+
+@media (max-width: 520px) {
+  .loop-factory-panel .loop-editor-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .loop-factory-panel .loop-editor-fields > label,
+  .loop-factory-panel .loop-editor-fields > .small,
+  .loop-factory-panel .loop-editor-fields > button {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .loop-editor-actions > button {
+    flex: 1 1 auto;
+  }
+
+  .loop-edit-inline,
+  .loop-inline-actions {
+    align-items: stretch;
+  }
+
+  .loop-inline-actions {
+    width: 100%;
+  }
+
+  .loop-inline-actions > select,
+  .loop-inline-actions > button,
+  .loop-inline-actions > .loop-toggle {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .loops-table .loop-inline-actions > select {
+    min-width: 0;
+  }
+}
+
+.loop-factory-panel .error-line,
+.loop-edit-inline .error-line {
+  margin: 5px 0;
 }
 
 /* The lamp: 10px square, coloured by loopHealth. The word beside it says the same thing. */
@@ -93,7 +276,7 @@
 }
 
 .loops-col-schedule {
-  width: 130px;
+  width: 240px;
 }
 
 .loops-col-action {

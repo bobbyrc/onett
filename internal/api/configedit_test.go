@@ -127,3 +127,36 @@ func TestConfigDocumentPatchKeepsComments(t *testing.T) {
 	assert.Contains(t, string(got), "127.0.0.1:9999")
 	assert.Equal(t, 1, x.ctl.reloadCalls)
 }
+
+func TestConfigDocumentPatchRefusesSharedProjectLoopYAML(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{
+			name: "anchor with alias consumer",
+			text: "projects:\n  alpha:\n    loops:\n      issue_intake: &intake\n        every: 12m\n        enabled: false\n  beta:\n    loops:\n      issue_intake: *intake\n",
+		},
+		{
+			name: "nested merge",
+			text: "projects:\n  alpha:\n    loops:\n      issue_intake:\n        <<:\n          <<: {enabled: false, label: shared}\n          every: 12m\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x, path, _ := configHarness(t)
+			c := x.newUserSession(t, "boss", domain.RoleOwner)
+			require.NoError(t, os.WriteFile(path, []byte(tc.text), 0o600))
+			version := config.Version([]byte(tc.text))
+			body := fmt.Sprintf(`{"version":%q,"changes":[{"op":"set","path":["projects","alpha","loops","issue_intake","every"],"value":"10m"}]}`, version)
+
+			rec := x.authReq(t, http.MethodPatch, "/api/v1/config/document", body, withCookie(c))
+			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), "cannot edit this loop independently")
+			assert.Contains(t, rec.Body.String(), "edit the shared YAML in Config")
+			assert.Zero(t, x.ctl.reloadCalls)
+			got, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, tc.text, string(got), "a refused save leaves shared YAML untouched")
+		})
+	}
+}
