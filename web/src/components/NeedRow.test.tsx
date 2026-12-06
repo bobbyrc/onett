@@ -70,8 +70,8 @@ describe('NeedRow: blocked tasks', () => {
 
   it('says how many of the blocked tasks the retry covers when only some are listed', () => {
     const tasks = Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, attempts: 1, max_attempts: 3 }));
-    renderRow(problemNeed({ ...sevenBlocked, count: 60, tasks }));
-    expect(screen.getByRole('button', { name: 'Retry 50 of 60' })).toBeTruthy();
+    renderRow(problemNeed({ ...sevenBlocked, count: 51, tasks }));
+    expect(screen.getByRole('button', { name: 'Retry 50 of 51' })).toBeTruthy();
   });
 
   it('shows one blocked task with its attempts, its retry and an Open link', () => {

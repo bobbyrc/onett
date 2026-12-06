@@ -13,8 +13,13 @@ function jump(event: MouseEvent, target: string) {
 }
 
 /** The sentence on the board: what to do first, with the line window beside it. */
-export function BoardVerdict({ verdict }: { verdict: Verdict }) {
-  const { then, more, tail } = verdict;
+export function BoardVerdict({ verdict, availableNeedKeys }: { verdict: Verdict; availableNeedKeys?: Set<string> }) {
+  const { tail } = verdict;
+  const first = verdict.first && (!availableNeedKeys || availableNeedKeys.has(verdict.first.target.replace(/^need-/, '')))
+    ? verdict.first
+    : undefined;
+  const then = verdict.then.filter((link) => !availableNeedKeys || availableNeedKeys.has(link.target.replace(/^need-/, '')));
+  const more = verdict.more + verdict.then.length - then.length;
   return (
     <section className="ov-verdict" aria-label="What to do first">
       <div className="ov-verdict-main">
@@ -26,9 +31,12 @@ export function BoardVerdict({ verdict }: { verdict: Verdict }) {
           {verdict.lead ? <b>{verdict.lead}</b> : null}
           {verdict.lead && verdict.rest ? ' ' : null}
           {verdict.rest}
+          {first ? (
+            <>{verdict.rest ? ' ' : null}<a className="ov-verdict-link" href={`#${first.target}`} onClick={(event) => jump(event, first.target)}>Go to first item</a></>
+          ) : null}
           {then.length > 0 ? (
             <>
-              {verdict.rest ? ' ' : null}Then:{' '}
+              {' '}Also needs attention:{' '}
               {then.map((link, index) => (
                 <Fragment key={link.target}>
                   {index > 0 ? ' · ' : null}

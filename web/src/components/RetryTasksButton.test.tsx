@@ -41,6 +41,18 @@ describe('RetryTasksButton', () => {
     await waitFor(() => expect(api.retryTask).toHaveBeenCalledWith('a'));
   });
 
+  it('confirms a partial group retry and submits only the listed 50 task IDs', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `t${i}`);
+    wrap(<RetryTasksButton ids={ids} label="Retry 50 of 51" confirm />);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry 50 of 51' }));
+    expect(screen.getByRole('button', { name: 'Confirm?' })).toBeTruthy();
+    expect(api.retryTask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm?' }));
+    await waitFor(() => expect(api.retryTask).toHaveBeenCalledTimes(50));
+    expect(api.retryTask.mock.calls.map((call) => call[0])).toEqual(ids);
+    expect(api.retryTask).not.toHaveBeenCalledWith('t50');
+  });
+
   it('keeps going after one failure and reports how many could not be retried', async () => {
     api.retryTask.mockImplementation(async (id: string) => {
       if (id === 'b') throw new Error('boom');

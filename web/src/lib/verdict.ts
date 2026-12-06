@@ -10,6 +10,8 @@ export interface Verdict {
   lead: string;
   /** The rest of the sentence. */
   rest: string;
+  /** Link to the highest-priority need, even when it is the only one. */
+  first?: VerdictLink;
   /** Links to the needs after the first, at most four, in the order of the page. Empty with a single need. */
   then: VerdictLink[];
   /** How many needs follow the ones named in `then`. */
@@ -57,6 +59,8 @@ export interface VerdictInput {
   /** Whether the reader is an owner (only owners see the setup steps). */
   owner: boolean;
   needs: Need[];
+  /** Follow-on items in the order their rows appear on the board. */
+  followOnNeeds?: Need[];
   activeRuns: number;
   paused: boolean;
   now: number;
@@ -99,7 +103,7 @@ export function verdictFor(input: VerdictInput): Verdict {
 }
 
 function partsFor(input: VerdictInput): Parts {
-  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
+  const { projects, owner, needs, followOnNeeds, activeRuns, paused, now, failed, unreachable } = input;
   if (unreachable) {
     return {
       lamp: 'off',
@@ -174,8 +178,10 @@ function partsFor(input: VerdictInput): Parts {
 
   // The needs after the first are named as links, so the owner need not scroll to learn what follows.
   const rest = count >= 2 ? [start, 'Start there.'] : [start];
-  const then = needs.slice(1, 1 + MAX_THEN).map(linkFor);
+  const first = linkFor(top);
+  const followOns = followOnNeeds ?? needs.slice(1);
+  const then = followOns.slice(0, MAX_THEN).map(linkFor);
   // A paused line is part of the board's answer: say so, in the same words as the no-needs case.
   const tail = paused ? 'The line is paused: no new runs start.' : '';
-  return { lamp: top.lamp, head, lead, rest: rest.filter((part) => part !== '').join(' '), then, more: Math.max(0, count - 1 - MAX_THEN), tail };
+  return { lamp: top.lamp, head, lead, rest: rest.filter((part) => part !== '').join(' '), first, then, more: Math.max(0, followOns.length - MAX_THEN), tail };
 }

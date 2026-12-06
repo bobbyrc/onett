@@ -11,6 +11,7 @@ import { formatDateTime, parseTime } from '../lib/time';
 import { axisMinutes } from '../lib/runbar';
 import { useNow } from '../lib/clock';
 import { buildNeeds } from '../lib/needs';
+import { boardLanes } from '../lib/lanes';
 import { isUnreachable, verdictFor } from '../lib/verdict';
 import { Callout } from '../components/Callout';
 import { AndonBoard } from '../components/AndonBoard';
@@ -41,6 +42,17 @@ export function Overview() {
   const control = useControl();
   const now = useNow();
   const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const orderedNeeds = useMemo(() => {
+    const board = boardLanes(projects.data ?? [], needs, runs.data ?? []);
+    const inBoardOrder = board.lanes.flatMap((lane) => lane.needs);
+    return needs.length === 0 ? [] : [needs[0], ...inBoardOrder.filter((need) => need.key !== needs[0].key)];
+  }, [projects.data, needs, runs.data]);
+  const availableNeedKeys = useMemo(
+    () => projects.data && !projects.error
+      ? new Set(needs.filter((need) => projects.data?.some((project) => project.name === need.project)).map((need) => need.key))
+      : new Set<string>(),
+    [projects.data, projects.error, needs],
+  );
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;
   // Nothing to show and onett is not answering: say so, and nothing else.
@@ -59,6 +71,7 @@ export function Overview() {
     projects: count === 0 && projects.isError ? 1 : count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
+    followOnNeeds: orderedNeeds.slice(1),
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
     paused: control.data?.paused ?? false,
     now,
@@ -70,7 +83,7 @@ export function Overview() {
     return (
       <div className="overview">
         <h1 className="sr-only">Overview</h1>
-        <BoardVerdict verdict={verdict} />
+        <BoardVerdict verdict={verdict} availableNeedKeys={availableNeedKeys} />
       </div>
     );
   }
@@ -78,7 +91,7 @@ export function Overview() {
   return (
     <div className="overview">
       <h1 className="sr-only">Overview</h1>
-      <BoardVerdict verdict={verdict} />
+      <BoardVerdict verdict={verdict} availableNeedKeys={availableNeedKeys} />
       {stale ? (
         <Callout tone="info">
           Not updated since {shortTime(new Date(oldest), now)}. onett is not answering; this is what it last said.

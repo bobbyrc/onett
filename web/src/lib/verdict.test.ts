@@ -102,6 +102,19 @@ describe('verdictFor, one row of the table per kind of top need', () => {
     });
   });
 
+  it('keeps the ranked first item and uses the supplied board order for follow-on links', () => {
+    const primary = problem({ key: 'primary', project: 'alpha', count: 9 });
+    const boardSecond = problem({ key: 'second', project: 'alpha', since: ago(3 * HOUR) });
+    const rankedSecond = problem({ key: 'ranked-second', project: 'beta', since: ago(4 * HOUR) });
+    const needs = buildNeeds([primary, rankedSecond, boardSecond], []);
+    const v = verdictFor(input({
+      needs,
+      followOnNeeds: [needs.find((need) => need.key === 'second')!, needs.find((need) => need.key === 'ranked-second')!],
+    }));
+    expect(v.first?.target).toBe('need-primary');
+    expect(v.then.map((link) => link.target)).toEqual(['need-second', 'need-ranked-second']);
+  });
+
   it('a block of several tasks with four more needs says where to start', () => {
     const needs = buildNeeds(
       [problem({ count: 7, title: 'workspace setup failed', project: 'widgets' })],
