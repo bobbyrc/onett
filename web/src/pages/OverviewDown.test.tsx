@@ -166,4 +166,40 @@ describe('Overview when onett does not answer', () => {
     expect(screen.getByText(/Merge approval on alpha, asked/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy();
   });
+
+  it('keeps the initial error and retry button visible while a retry is pending', async () => {
+    let reject = true;
+    let finishRetry!: (response: Response) => void;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (reject) return Promise.reject(new TypeError('Failed to fetch'));
+      if (path.includes('/projects')) return new Promise<Response>((resolve) => { finishRetry = resolve; });
+      return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    show(() => {});
+    expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
+    reject = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Trying again…' })).toBeTruthy();
+    expect(screen.getByText('Cannot reach onett')).toBeTruthy();
+    finishRetry(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    expect(await screen.findByText('No projects yet')).toBeTruthy();
+  });
+
+  it('keeps confirmed empty setup copy while attention reads are pending or fail', async () => {
+    let resolveApprovals!: (response: Response) => void;
+    const approvalsResponse = new Promise<Response>((resolve) => { resolveApprovals = resolve; });
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/approvals?')) return approvalsResponse;
+      if (path.includes('/problems')) return Promise.resolve(new Response('failure', { status: 500 }));
+      const body = path.includes('/projects') ? [] : path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    show(() => {});
+    expect(await screen.findByText('No projects yet')).toBeTruthy();
+    expect(screen.getByText('Project activity appears here after you add a project.')).toBeTruthy();
+    expect(screen.queryByText('Checking what needs you…')).toBeNull();
+    resolveApprovals(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  });
 });

@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'overviewEmpty' | 'overviewEmptyViewer' | 'overviewDenied' | 'overviewServerError' | 'overviewRefreshFailed' | 'overviewReconnect' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -32,8 +32,8 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
   const [head, a, b] = path.split('/').filter(Boolean);
   if (head === 'deployments' && variant === 'deploysEmpty') return [];
   // The three Overview states answer from their own state; anything not listed falls through.
-  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
-    const o = d[variant];
+  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad' || variant === 'overviewReconnect') {
+    const o = d[variant === 'overviewReconnect' ? 'overviewFresh' : variant];
     if (head === 'control' && o.control) return o.control;
     if (head === 'problems') return o.problems;
     if (head === 'projects') return o.projects;
@@ -52,7 +52,7 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
   }
   switch (head) {
     case 'auth':
-      return a === 'state' ? { setup_required: false, user: variant === 'viewer' ? d.viewer : d.owner } : undefined;
+      return a === 'state' ? { setup_required: false, user: variant === 'viewer' || variant === 'overviewEmptyViewer' ? d.viewer : d.owner } : undefined;
     case 'stats':
       return variant === 'rateLimited' ? d.endingStats : d.stats;
     case 'users':
@@ -129,9 +129,14 @@ const SCREENSHOT_SVG =
 
 async function install(page: Page, variant: Variant) {
   const mockUsers: { username: string; role: string; created_at: string; updated_at: string }[] = [...d.users];
+  const overviewReadCounts = new Map<string, number>();
   await mockBackend(page);
   // The stream stays "reconnecting…" until a chat or run watch is confirmed, so answer subscribes.
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+    if (variant === 'overviewReconnect') {
+      ws.close();
+      return;
+    }
     ws.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
       if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
@@ -149,12 +154,25 @@ async function install(page: Page, variant: Variant) {
     }
     if (req.method() !== 'GET') return route.fallback();
     if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
+    if (variant === 'overviewDenied' && /^\/(projects|problems|approvals)(\/|$)/.test(path)) return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"Access denied"}' });
+    if (variant === 'overviewServerError' && /^\/(projects|problems|approvals)(\/|$)/.test(path)) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
+    if (variant === 'overviewRefreshFailed' && /^\/(projects|problems|approvals)(\/|$)/.test(path)) {
+      const reads = overviewReadCounts.get(path) ?? 0;
+      overviewReadCounts.set(path, reads + 1);
+      if (reads > 0) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
+    }
     if (variant === 'deploysLoading' && path === '/deployments') return new Promise<void>(() => {});
     if (variant === 'deploysError' && path === '/deployments') return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
     // The Overview lists stay pending for good; the page is shot while it waits.
     if (variant === 'overviewLoading' && /^\/(projects|problems|approvals|stats|control)(\/|$)/.test(path)) return new Promise<void>(() => {});
     if (/^\/conversations\/[^/]+\/attachments\//.test(path)) {
       return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SCREENSHOT_SVG });
+    }
+    if ((variant === 'overviewEmpty' || variant === 'overviewEmptyViewer') && /^\/(projects|problems|approvals)(\/|$)/.test(path)) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    }
+    if ((variant === 'overviewEmpty' || variant === 'overviewEmptyViewer') && path === '/stats') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"tasks_by_status":{},"active_runs":0,"cost_today_usd":0,"owner_unreachable":false,"holds":[]}' });
     }
     const body = path === '/users' ? mockUsers : respond(path, variant, url.searchParams);
     if (body === undefined) return route.fallback();
@@ -221,6 +239,12 @@ const SCENES: Scene[] = [
   { route: '/', variant: 'overviewBusy', name: 'overview_busy' },
   { route: '/', variant: 'overviewPaused', name: 'overview_paused' },
   { route: '/', variant: 'overviewBad', name: 'overview_bad' },
+  { route: '/', variant: 'overviewEmpty', name: 'overview_empty_owner' },
+  { route: '/', variant: 'overviewEmptyViewer', name: 'overview_empty_viewer' },
+  { route: '/', variant: 'overviewDenied', name: 'overview_access_denied' },
+  { route: '/', variant: 'overviewServerError', name: 'overview_server_error' },
+  { route: '/', variant: 'overviewRefreshFailed', name: 'overview_refresh_failed' },
+  { route: '/', variant: 'overviewReconnect', name: 'overview_reconnecting' },
   // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
   { route: '/', variant: 'overviewDown', name: 'overview_down' },
   { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
@@ -269,9 +293,15 @@ for (const vp of VIEWPORTS) {
           }
           await page.goto(scene.route);
           await page.locator('main.main').waitFor();
+          if (scene.variant === 'overviewRefreshFailed') {
+            await page.waitForLoadState('networkidle');
+            await page.clock.runFor(30_000);
+            await expect(page.getByText('Overview may be out of date')).toBeVisible();
+          }
           if (scene.route === '/agents') await expect(page.getByText('Command found', { exact: true }).first()).toBeVisible();
-          // The sidebar's connection light starts on "reconnecting…" until the mocked socket opens.
-          await page.locator('.live.live-on').first().waitFor({ state: 'attached' });
+          // A disconnected Overview fixture is expected to keep the sidebar reconnecting.
+          const liveClass = scene.variant === 'overviewReconnect' ? '.live.live-off' : '.live.live-on';
+          await page.locator(liveClass).first().waitFor({ state: 'attached' });
           // Chat threads fetch each run's log after the conversation loads, so settle twice.
           // (Requests that never answer keep the network from going idle, so the loading scene skips this.)
           const loadingScene = scene.variant === 'overviewLoading' || scene.variant === 'deploysLoading';

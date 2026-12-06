@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, getEventsHistory, listProblems } from '../api';
-import { subscribe } from '../events';
+import { subscribe, useLiveStatus } from '../events';
 import { keys } from '../keys';
 import { useCan } from '../auth';
 import { feedRows, shortTime } from '../lib/activity';
@@ -35,6 +35,9 @@ export function Overview() {
   const owner = useCan('administer');
   const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
   const [retrying, setRetrying] = useState(false);
+  const [holdingInitialError, setHoldingInitialError] = useState<'network' | 'generic' | null>(null);
+  const [holdingStale, setHoldingStale] = useState(false);
+  const liveStatus = useLiveStatus();
   const projects = useProjects();
   const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
   const approvals = useApprovals('pending');
@@ -51,58 +54,66 @@ export function Overview() {
   const initialFailure = lists.some((q) => q.isError && !q.data);
   const unreachable = initialFailure && lists.some((q) => q.isError && !q.data && isUnreachable(q.error));
   const genericFailure = initialFailure && !unreachable && !denied;
-  const stale = !denied && !initialFailure && lists.some((q) => q.isError && q.data);
+  const confirmedEmpty = projects.isSuccess && count === 0 && !denied;
+  const stale = !confirmedEmpty && !denied && !initialFailure && lists.some((q) => q.isError && q.data);
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
   const retry = async () => {
+    setHoldingInitialError(initialFailure ? (unreachable ? 'network' : 'generic') : null);
+    setHoldingStale(stale);
     setRetrying(true);
     try {
       await Promise.all(lists.map((q) => q.refetch()));
     } finally {
       setRetrying(false);
+      setHoldingInitialError(null);
+      setHoldingStale(false);
     }
   };
   // Nothing to show and onett is not answering: say so, and nothing else.
-  const inaccessible = denied || unreachable || genericFailure;
+  const showingStale = stale || (holdingStale && retrying);
+  const inaccessible = denied || (!confirmedEmpty && (unreachable || genericFailure || (holdingInitialError && retrying)));
+  const showingNetworkError = unreachable || (holdingInitialError === 'network' && retrying);
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
     // A populated board cannot say nothing needs attention until its first approvals read settles.
-    projects: count === 0 && projects.isError ? 1 : count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
+    projects: confirmedEmpty ? 0 : count === 0 && projects.isError ? 1 : count === 0 ? undefined : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
     paused: control.data?.paused ?? false,
     now,
-    failed: (projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
-    unreachable,
+    failed: !confirmedEmpty && ((projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data)),
+    unreachable: !confirmedEmpty && unreachable,
   });
 
   if (inaccessible) {
     return (
       <div className="overview">
         <h1 className="sr-only">Overview</h1>
-        <BoardVerdict verdict={{ ...verdict, lamp: 'off', head: denied ? 'Overview access denied' : unreachable ? 'Cannot reach onett' : 'Cannot load Overview', lead: '', then: [], more: 0, tail: '', rest: denied ? 'Your account can’t read the information this board needs. Ask an owner to check your access.' : unreachable ? 'Check that onett is running and that this device can reach it.' : 'The board could not load. Try again.' }} />
+        <BoardVerdict verdict={{ ...verdict, lamp: 'off', head: denied ? 'Overview access denied' : showingNetworkError ? 'Cannot reach onett' : 'Cannot load Overview', lead: '', then: [], more: 0, tail: '', rest: denied ? 'Your account can’t read the information this board needs. Ask an owner to check your access.' : showingNetworkError ? 'Check that onett is running and that this device can reach it.' : 'The board could not load. Try again.' }} />
         {!denied ? <Button onClick={retry} disabled={retrying}>{retrying ? 'Trying again…' : 'Try again'}</Button> : null}
       </div>
     );
   }
 
   const loading = firstPending && lists.some((q) => !q.data);
-  const headline = loading ? { ...verdict, lamp: 'off' as const, head: 'Checking what needs you…', lead: '', rest: '', then: [], more: 0, tail: '' } : stale ? { ...verdict, lamp: 'off' as const, head: 'Overview may be out of date', lead: '', rest: `Last checked successfully at ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Showing the last available information.`, then: [], more: 0, tail: '' } : verdict;
+  const headline = confirmedEmpty ? verdict : loading ? { ...verdict, lamp: 'off' as const, head: 'Checking what needs you…', lead: '', rest: '', then: [], more: 0, tail: '' } : showingStale ? { ...verdict, lamp: 'off' as const, head: 'Overview may be out of date', lead: '', rest: `Last checked successfully at ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Showing the last available information.`, then: [], more: 0, tail: '' } : verdict;
 
   return (
     <div className="overview">
       <h1 className="sr-only">Overview</h1>
-      <BoardVerdict verdict={headline} actionsDisabled={stale} />
-      {stale ? (
+      <BoardVerdict verdict={headline} actionsDisabled={showingStale} />
+      {showingStale ? (
         <Callout tone="info"><Button onClick={retry} disabled={retrying}>{retrying ? 'Trying again…' : 'Try again'}</Button></Callout>
       ) : (
         <ErrorLine error={problems.error ?? approvals.error ?? runs.error} />
       )}
+      {liveStatus === 'reconnecting' ? <p className="section-note" role="status">Live updates reconnecting</p> : null}
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
-      {!stale ? <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
-      {!(stale && count === 0) ? <AndonBoard needs={denied ? [] : needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={stale} suppressAllClear={stale} /> : null}
-      {!stale ? <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
+      {!showingStale ? <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
+      {!(showingStale && count === 0) ? <AndonBoard needs={denied ? [] : needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={showingStale || loading} suppressAllClear={showingStale || loading || (firstPending && !!count)} /> : null}
+      {!showingStale ? <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
       <div className="ov-foot">
         <HeartbeatCard />
         <Activity problems={problems.data ?? []} />

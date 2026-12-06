@@ -65,7 +65,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 suppressAllClear ? null : <p className="ov-none">Nothing needs you here.</p>
               )}
             </div>
-            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} />
+            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} actionsDisabled={actionsDisabled} />
           </div>
         );
       })}
@@ -79,7 +79,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
           <div className="ov-needs">
             <p className="ov-none">Runs that belong to no project.</p>
           </div>
-          <Flight runs={board.loose} queued={0} scale={scale} now={now} />
+          <Flight runs={board.loose} queued={0} scale={scale} now={now} actionsDisabled={actionsDisabled} />
         </div>
       ) : null}
       {board.quiet.length > 0 ? (
@@ -102,7 +102,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
 }
 
 /** What is running in a lane, and how much waits behind it. */
-function Flight({ runs, queued, scale, now }: { runs: Run[]; queued: number; scale: number; now: number }) {
+function Flight({ runs, queued, scale, now, actionsDisabled }: { runs: Run[]; queued: number; scale: number; now: number; actionsDisabled: boolean }) {
   const note =
     runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
   return (
@@ -111,7 +111,7 @@ function Flight({ runs, queued, scale, now }: { runs: Run[]; queued: number; sca
       {runs.length > 0 ? (
         <ul className="run-list">
           {runs.map((run) => (
-            <RunItem key={run.id} run={run} scale={scale} now={now} inLane />
+            <RunItem key={run.id} run={run} scale={scale} now={now} inLane actionsDisabled={actionsDisabled} />
           ))}
         </ul>
       ) : null}
