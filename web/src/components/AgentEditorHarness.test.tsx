@@ -28,7 +28,7 @@ const choices: Record<string, HarnessChoices> = {
   codex: {
     models: [{ value: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' }],
     efforts: [{ value: 'xhigh', label: 'Extra high' }],
-    permission_modes: [{ value: 'danger-full-access', label: 'Full access', dangerous: true }],
+    permission_modes: [{ value: 'read-only', label: 'Read-only' }, { value: 'danger-full-access', label: 'Full access', dangerous: true }],
   },
 };
 
@@ -103,7 +103,7 @@ describe('AgentEditor harness choices', () => {
     expect(control('Model').value).toBe('');
     expect(control('Effort').value).toBe('');
     expect(optionTexts(control('Effort'))).toEqual(['Harness default', 'Extra high']);
-    expect(optionTexts(control('Permission mode'))).toEqual(['Harness default', 'Full access (skips safety checks)']);
+    expect(optionTexts(control('Permission mode'))).toEqual(['Harness default', 'Read-only', 'Full access (skips safety checks)']);
     const list = host.querySelector(`#${CSS.escape(control('Model').getAttribute('list')!)}`)!;
     expect([...list.querySelectorAll('option')].map((o) => o.value)).toEqual(['gpt-6.2-sol']);
   });
@@ -143,6 +143,20 @@ describe('AgentEditor harness choices', () => {
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     const request = saveMutate.mock.calls[0][0];
     expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', model: 'gpt-6.2-sol', effort: 'xhigh', permission_mode: 'read-only' }) }));
+  });
+
+  it('keeps read-only permission when choosing an existing harness of the active draft type', () => {
+    mount();
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'codex');
+    act(() => fireEvent.change(control('Permission mode'), { target: { value: 'read-only' } }));
+    pick(control('Harness') as HTMLSelectElement, 'harness:codex');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex', permission_mode: 'read-only' }),
+    }));
   });
 
   it('keeps Full access scoped to the selected draft type', () => {
