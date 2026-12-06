@@ -61,6 +61,7 @@ export interface VerdictInput {
   activeRunsPending?: boolean;
   runsLoaded?: boolean;
   runListPending?: boolean;
+  activeRunsPresent?: boolean;
   paused: boolean;
   now: number;
   /** True when the problems or the approvals could not be loaded. */
@@ -102,7 +103,7 @@ export function verdictFor(input: VerdictInput): Verdict {
 }
 
 function partsFor(input: VerdictInput): Parts {
-  const { projects, owner, needs, activeRuns, activeRunsPending, runsLoaded, runListPending, paused, now, failed, unreachable } = input;
+  const { projects, owner, needs, activeRuns, activeRunsPending, runsLoaded, runListPending, activeRunsPresent, paused, now, failed, unreachable } = input;
   if (unreachable) {
     return {
       lamp: 'off',
@@ -139,6 +140,7 @@ function partsFor(input: VerdictInput): Parts {
         };
     }
     if (runsLoaded === false) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: runListPending ? 'Checking active runs…' : 'Could not load active runs.' };
+    if (activeRunsPresent) return { lamp: 'run', head: 'Nothing needs you', lead: '', rest: 'Last known runs are still listed below.' };
     return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' };
   }
 

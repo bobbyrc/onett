@@ -91,6 +91,10 @@ describe('verdictFor, before any need', () => {
     expect(verdictFor(input())).toMatchObject({ lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' });
   });
 
+  it('does not use cached rows as the active run count', () => {
+    expect(verdictFor(input({ activeRuns: 0, activeRunsPresent: true })).rest).toBe('Last known runs are still listed below.');
+  });
+
   it('does not call activity idle while either activity read is pending or unavailable', () => {
     expect(verdictFor(input({ activeRuns: undefined, activeRunsPending: true })).rest).toBe('Checking active runs…');
     expect(verdictFor(input({ runsLoaded: false, runListPending: true })).rest).toBe('Checking active runs…');
