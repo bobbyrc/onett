@@ -348,11 +348,10 @@ for (const vp of VIEWPORTS) {
             // Decode attachments before measuring the reading line: an image changing height
             // after the scroll can move the active message without another observer callback.
             await page.waitForFunction(() => [...document.images].every((i) => i.complete));
-            await page.evaluate(() => {
-              for (const el of document.querySelectorAll<HTMLElement>('*')) {
-                if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
-              }
-            });
+            const transcript = page.locator('.messages-scroll');
+            if (await transcript.count()) {
+              await transcript.evaluate((el: HTMLElement) => { el.scrollTop = el.scrollHeight; });
+            }
             // The message rail observes transcript rows asynchronously. Wait for both the
             // ticks and their active highlight to match the settled reading line before capture.
             await page.waitForFunction(() => {
@@ -365,7 +364,7 @@ for (const vp of VIEWPORTS) {
                 if (row.getBoundingClientRect().top <= window.innerHeight * 0.4) current = i;
               });
               return ticks[current]?.classList.contains('current') ?? false;
-            }, { timeout: 5000 });
+            }, undefined, { timeout: 5000 });
           }
           // Let images (the chat attachment) finish decoding.
           await page.waitForFunction(() => [...document.images].every((i) => i.complete));

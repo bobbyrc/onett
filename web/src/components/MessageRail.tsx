@@ -71,8 +71,19 @@ export function MessageRail({ rootSelector = '.chat-page' }: { rootSelector?: st
     if (typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver(update, { rootMargin: '-40% 0px -59% 0px' });
     ticks.forEach((t) => io.observe(t.el));
-    return () => io.disconnect();
-  }, [ticks]);
+    // IntersectionObserver may not fire when rows move past the reading line without
+    // changing intersection state (for example, after an instant scroll to the bottom).
+    // Scroll events give the rail a reliable update trigger for every scroll container.
+    const scheduleUpdate = () => requestAnimationFrame(update);
+    const root = document.querySelector(rootSelector);
+    root?.addEventListener('scroll', scheduleUpdate, true);
+    window.addEventListener('resize', scheduleUpdate);
+    return () => {
+      io.disconnect();
+      root?.removeEventListener('scroll', scheduleUpdate, true);
+      window.removeEventListener('resize', scheduleUpdate);
+    };
+  }, [ticks, rootSelector]);
 
   if (ticks.length < 2) return null;
 

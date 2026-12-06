@@ -62,4 +62,17 @@ describe('MessageRail', () => {
     });
     expect(screen.getAllByRole('button')).toHaveLength(3);
   });
+
+  it('updates the active tick when a scroll moves a row past the reading line', async () => {
+    render(<Page texts={['a', 'b', 'c']} />);
+    const rows = document.querySelectorAll<HTMLElement>('.tr-row-you');
+    rows.forEach((row, i) => vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+      top: i === 2 ? 100 : 1000,
+    } as DOMRect));
+    await act(async () => {
+      document.querySelector('.chat-page')?.dispatchEvent(new Event('scroll'));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByLabelText('Jump to message 3').getAttribute('aria-current')).toBe('true');
+  });
 });
