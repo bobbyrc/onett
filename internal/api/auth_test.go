@@ -20,6 +20,10 @@ import (
 // testPassword is the password every user made by newUserSession has.
 const testPassword = "correct horse battery"
 
+// testPasswordHash uses one derivation iteration because API tests exercise password checks,
+// while the production work factor is covered by tests in internal/auth.
+const testPasswordHash = "pbkdf2-sha256$1$b25ldHQtYXBpLXRlc3QwMQ$D+HQN56nrv7ZWfS1cmkuBhtR8VXbEUAA9uVMK+gHI0c"
+
 // reqOpt adjusts a request made by authReq.
 type reqOpt func(*http.Request)
 
@@ -57,11 +61,9 @@ func (x *harness) authReq(t *testing.T, method, target, body string, opts ...req
 // and returns the session cookie value.
 func (x *harness) newUserSession(t *testing.T, name string, role domain.Role) string {
 	t.Helper()
-	hash, err := auth.HashPassword(testPassword)
-	require.NoError(t, err)
 	now := time.Now()
 	ctx := context.Background()
-	_, err = x.st.CreateUser(ctx, domain.User{Username: name, Role: role, PasswordHash: hash, CreatedAt: now, UpdatedAt: now})
+	_, err := x.st.CreateUser(ctx, domain.User{Username: name, Role: role, PasswordHash: testPasswordHash, CreatedAt: now, UpdatedAt: now})
 	require.NoError(t, err)
 	value, id, err := auth.NewSessionToken()
 	require.NoError(t, err)
