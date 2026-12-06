@@ -57,7 +57,10 @@ export interface VerdictInput {
   /** Whether the reader is an owner (only owners see the setup steps). */
   owner: boolean;
   needs: Need[];
-  activeRuns: number;
+  activeRuns: number | undefined;
+  activeRunsPending?: boolean;
+  runsLoaded?: boolean;
+  runListPending?: boolean;
   paused: boolean;
   now: number;
   /** True when the problems or the approvals could not be loaded. */
@@ -99,7 +102,7 @@ export function verdictFor(input: VerdictInput): Verdict {
 }
 
 function partsFor(input: VerdictInput): Parts {
-  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
+  const { projects, owner, needs, activeRuns, activeRunsPending, runsLoaded, runListPending, paused, now, failed, unreachable } = input;
   if (unreachable) {
     return {
       lamp: 'off',
@@ -126,6 +129,7 @@ function partsFor(input: VerdictInput): Parts {
   const count = needs.length;
   if (count === 0) {
     if (paused) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'The line is paused: no new runs start.' };
+    if (activeRuns === undefined) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: activeRunsPending ? 'Checking active runs…' : 'Active runs unavailable.' };
     if (activeRuns > 0) {
       return {
         lamp: 'run',
@@ -134,6 +138,7 @@ function partsFor(input: VerdictInput): Parts {
         rest: activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`,
         };
     }
+    if (runsLoaded === false) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: runListPending ? 'Checking active runs…' : 'Could not load active runs.' };
     return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' };
   }
 

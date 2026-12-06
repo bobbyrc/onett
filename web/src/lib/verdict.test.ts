@@ -36,6 +36,7 @@ const input = (over: Partial<VerdictInput> & { needs?: Need[] } = {}): VerdictIn
   owner: true,
   needs: [],
   activeRuns: 0,
+  runsLoaded: true,
   paused: false,
   now: NOW,
   failed: false,
@@ -88,6 +89,13 @@ describe('verdictFor, before any need', () => {
 
   it('says nothing is running when nothing needs you and nothing runs', () => {
     expect(verdictFor(input())).toMatchObject({ lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' });
+  });
+
+  it('does not call activity idle while either activity read is pending or unavailable', () => {
+    expect(verdictFor(input({ activeRuns: undefined, activeRunsPending: true })).rest).toBe('Checking active runs…');
+    expect(verdictFor(input({ runsLoaded: false, runListPending: true })).rest).toBe('Checking active runs…');
+    expect(verdictFor(input({ activeRuns: undefined })).rest).toBe('Active runs unavailable.');
+    expect(verdictFor(input({ runsLoaded: false })).rest).toBe('Could not load active runs.');
   });
 });
 
