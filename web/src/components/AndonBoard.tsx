@@ -22,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, runState = 'current', countState = 'current' }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countState?: 'checking' | 'current' | 'unavailable' }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -42,7 +42,8 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
     );
   }
 
-  const board = boardLanes(projects.data, needs, runs);
+  const activityKnown = runState === 'current' && countState === 'current';
+  const board = boardLanes(projects.data, needs, runs, activityKnown);
   // "Start here" shows only when there is a choice to make.
   const firstKey = needs.length >= 2 ? needs[0].key : '';
 
@@ -50,12 +51,13 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
     <section className="ov-lanes" aria-label="Projects">
       {board.lanes.map((lane) => {
         const detail = lampDetail(lane.project, lane.state);
+        const laneCount = lane.state.label === 'idle' && !activityKnown ? activityMessage(runState, countState) : lane.state.label;
         return (
           <div key={lane.project.name} className="ov-lane">
             <Link to={`/tasks?project=${encodeURIComponent(lane.project.name)}`} className={`board-window lamp-${lane.state.lamp}`}>
               <span className="board-lamp" aria-hidden="true" />
               <span className="board-name">{lane.project.name}</span>
-              <span className="board-count">{lane.state.label}</span>
+              <span className="board-count">{laneCount}</span>
               {detail ? <span className="board-detail">{detail}</span> : null}
               <DeployLine project={lane.project} last={latest.get(lane.project.name)} allDeploys={allDeploys} />
             </Link>
@@ -66,7 +68,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 <p className="ov-none">Nothing needs you here.</p>
               )}
             </div>
-            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} />
+            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} runState={runState} countState={countState} />
           </div>
         );
       })}
@@ -75,12 +77,12 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
           <div className="board-window lamp-run">
             <span className="board-lamp" aria-hidden="true" />
             <span className="board-name">No project</span>
-            <span className="board-count">{board.loose.length} running</span>
+            <span className="board-count">{board.loose.length && (runState === 'unavailable' || countState === 'unavailable') ? 'Last known runs' : activityKnown ? `${board.loose.length} running` : activityMessage(runState, countState)}</span>
           </div>
           <div className="ov-needs">
             <p className="ov-none">Runs that belong to no project.</p>
           </div>
-          <Flight runs={board.loose} queued={0} scale={scale} now={now} />
+          <Flight runs={board.loose} queued={0} scale={scale} now={now} runState={runState} countState={countState} />
         </div>
       ) : null}
       {board.quiet.length > 0 ? (
@@ -94,7 +96,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 <Link to={`/tasks?project=${encodeURIComponent(project.name)}`}>{project.name}</Link>
               </Fragment>
             ))}
-            {' · no work in flight'}
+            {activityKnown ? ' · no work in flight' : ` · ${activityMessage(runState, countState)}`}
           </span>
         </div>
       ) : null}
@@ -103,9 +105,15 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
 }
 
 /** What is running in a lane, and how much waits behind it. */
-function Flight({ runs, queued, scale, now }: { runs: Run[]; queued: number; scale: number; now: number }) {
-  const note =
-    runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
+function activityMessage(runState: 'checking' | 'current' | 'unavailable' | 'denied', countState: 'checking' | 'current' | 'unavailable') {
+  if (runState === 'denied') return 'Active runs access denied';
+  if (runState === 'unavailable' || countState === 'unavailable') return 'Active runs unavailable';
+  if (runState === 'checking' || countState === 'checking') return 'Checking active runs…';
+  return 'No work in flight';
+}
+
+function Flight({ runs, queued, scale, now, runState = 'current', countState = 'current' }: { runs: Run[]; queued: number; scale: number; now: number; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countState?: 'checking' | 'current' | 'unavailable' }) {
+  const note = runState === 'denied' ? 'Active runs access denied' : runState === 'unavailable' || countState === 'unavailable' ? runs.length ? 'Last known runs · Could not load active runs' : 'Could not load active runs' : runState === 'checking' || countState === 'checking' ? 'Checking active runs…' : runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
   return (
     <div className="ov-flight">
       <p className="ov-label">In flight</p>
@@ -150,13 +158,13 @@ export function LineWindow() {
     <div className="board-line">
       <span className="board-line-state">
         <span className={`lamp ${control.data ? (paused ? 'lamp-stop' : 'lamp-run') : 'lamp-off'}`} aria-hidden="true" />
-        {control.data ? (paused ? 'Line paused' : projects.isSuccess && projects.data.length === 0 ? 'Line ready' : 'Line running') : 'Line'}
+        {control.isPending && !control.data ? 'Checking line status…' : control.isError ? 'Line status unavailable' : control.data ? (paused ? 'Line paused' : projects.isSuccess && projects.data.length === 0 ? 'Line ready' : 'Line accepting work') : 'Checking line status…'}
       </span>
       {paused ? (
         <span className="board-line-pause">
           <span className="board-line-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span>
           {canOperate ? (
-            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending} onClick={() => toggle.mutate(false)}>
+            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending || control.isError} onClick={() => toggle.mutate(false)}>
               Resume
             </Button>
           ) : null}
@@ -165,10 +173,10 @@ export function LineWindow() {
       ) : null}
       <span className="board-line-stats">
         <span>
-          <b>{s?.active_runs ?? '—'}</b> active
+          {stats.isError ? <b>Active runs unavailable</b> : stats.isPending && !s ? <b>Checking active runs…</b> : s && s.active_runs > 0 ? <Link to="/runs?status=starting%2Crunning">{s.active_runs} active {s.active_runs === 1 ? 'run' : 'runs'}</Link> : <><b>{s?.active_runs ?? '—'}</b> active runs</>}
         </span>
         <span>
-          <b>{s ? (s.tasks_by_status.queued ?? 0) : '—'}</b> queued
+          <b>{stats.isError ? 'Queue count unavailable' : stats.isPending && !s ? 'Checking queue…' : s ? (s.tasks_by_status.queued ?? 0) : '—'}</b> queued
         </span>
         <span>
           <b>{s ? formatCost(s.cost_today_usd) : '—'}</b> today

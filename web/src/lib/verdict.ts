@@ -57,7 +57,11 @@ export interface VerdictInput {
   /** Whether the reader is an owner (only owners see the setup steps). */
   owner: boolean;
   needs: Need[];
-  activeRuns: number;
+  activeRuns: number | undefined;
+  activeRunsPending?: boolean;
+  runsLoaded?: boolean;
+  runListPending?: boolean;
+  activeRunsPresent?: boolean;
   paused: boolean;
   now: number;
   /** True when the problems or the approvals could not be loaded. */
@@ -99,7 +103,7 @@ export function verdictFor(input: VerdictInput): Verdict {
 }
 
 function partsFor(input: VerdictInput): Parts {
-  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
+  const { projects, owner, needs, activeRuns, activeRunsPending, runsLoaded, runListPending, activeRunsPresent, paused, now, failed, unreachable } = input;
   if (unreachable) {
     return {
       lamp: 'off',
@@ -125,16 +129,19 @@ function partsFor(input: VerdictInput): Parts {
 
   const count = needs.length;
   if (count === 0) {
-    if (paused) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'The line is paused: no new runs start.' };
+    const pause = paused ? 'The line is paused: no new runs start.' : '';
+    if (activeRuns === undefined) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, activeRunsPending ? 'Checking active runs…' : 'Active runs unavailable.'].filter(Boolean).join(' ') };
     if (activeRuns > 0) {
       return {
         lamp: 'run',
         head: 'Nothing needs you',
         lead: '',
-        rest: activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`,
+        rest: [pause, activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`].filter(Boolean).join(' '),
         };
     }
-    return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' };
+    if (runsLoaded === false) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, runListPending ? 'Checking active runs…' : 'Could not load active runs.'].filter(Boolean).join(' ') };
+    if (activeRunsPresent) return { lamp: 'run', head: 'Nothing needs you', lead: '', rest: [pause, 'Last known runs are still listed below.'].filter(Boolean).join(' ') };
+    return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, 'Nothing is running.'].filter(Boolean).join(' ') };
   }
 
   const top = needs[0];

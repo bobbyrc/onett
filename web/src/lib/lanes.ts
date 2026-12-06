@@ -22,7 +22,7 @@ export interface Board {
 const LAMP_RANK: Record<LampState['lamp'], number> = { stop: 0, call: 1, run: 2, off: 3 };
 
 /** Pure: the arguments are not changed. */
-export function boardLanes(projects: ProjectView[], needs: Need[], runs: Run[]): Board {
+export function boardLanes(projects: ProjectView[], needs: Need[], runs: Run[], activityKnown = true): Board {
   // The position of each project's first need in the list; a project with none sorts last.
   const firstNeed = new Map<string, number>();
   needs.forEach((need, index) => {
@@ -36,7 +36,7 @@ export function boardLanes(projects: ProjectView[], needs: Need[], runs: Run[]):
     const state = projectLamp(project);
     const own = needs.filter((need) => need.project === project.name);
     const ownRuns = runs.filter((run) => run.project === project.name);
-    if (own.length === 0 && ownRuns.length === 0 && state.lamp === 'off' && project.counts.queued === 0 && !project.paused) {
+    if (activityKnown && own.length === 0 && ownRuns.length === 0 && state.lamp === 'off' && project.counts.queued === 0 && !project.paused) {
       quiet.push(project);
     } else {
       lanes.push({ project, state, needs: own, runs: ownRuns });

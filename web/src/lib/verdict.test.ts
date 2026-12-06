@@ -36,6 +36,7 @@ const input = (over: Partial<VerdictInput> & { needs?: Need[] } = {}): VerdictIn
   owner: true,
   needs: [],
   activeRuns: 0,
+  runsLoaded: true,
   paused: false,
   now: NOW,
   failed: false,
@@ -73,11 +74,15 @@ describe('verdictFor, before any need', () => {
 
   it('says nothing needs you and the line is paused', () => {
     expect(verdictFor(input({ paused: true, activeRuns: 2 }))).toMatchObject({
-      lamp: 'off',
+      lamp: 'run',
       head: 'Nothing needs you',
       lead: '',
-      rest: 'The line is paused: no new runs start.',
+      rest: 'The line is paused: no new runs start. 2 runs are active.',
     });
+  });
+
+  it('keeps the pause explanation alongside pending activity', () => {
+    expect(verdictFor(input({ paused: true, activeRuns: undefined, activeRunsPending: true })).rest).toBe('The line is paused: no new runs start. Checking active runs…');
   });
 
   it('counts active runs when nothing needs you', () => {
@@ -88,6 +93,17 @@ describe('verdictFor, before any need', () => {
 
   it('says nothing is running when nothing needs you and nothing runs', () => {
     expect(verdictFor(input())).toMatchObject({ lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' });
+  });
+
+  it('does not use cached rows as the active run count', () => {
+    expect(verdictFor(input({ activeRuns: 0, activeRunsPresent: true })).rest).toBe('Last known runs are still listed below.');
+  });
+
+  it('does not call activity idle while either activity read is pending or unavailable', () => {
+    expect(verdictFor(input({ activeRuns: undefined, activeRunsPending: true })).rest).toBe('Checking active runs…');
+    expect(verdictFor(input({ runsLoaded: false, runListPending: true })).rest).toBe('Checking active runs…');
+    expect(verdictFor(input({ activeRuns: undefined })).rest).toBe('Active runs unavailable.');
+    expect(verdictFor(input({ runsLoaded: false })).rest).toBe('Could not load active runs.');
   });
 });
 

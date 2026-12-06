@@ -95,4 +95,36 @@ describe('AndonBoard lanes', () => {
     expect(quiet?.textContent).toContain('Quiet:');
     expect(quiet?.textContent).toContain('idle');
   });
+
+  it('keeps quiet projects qualified while the active run count is pending', () => {
+    projects = [proj('idle')];
+    render(<MemoryRouter><AndonBoard countState="checking" /></MemoryRouter>);
+    expect(screen.getAllByText('Checking active runs…')).toHaveLength(2);
+    expect(document.querySelector('.board-count')?.textContent).toBe('Checking active runs…');
+    expect(screen.queryByText(/no work in flight/)).toBeNull();
+    expect(screen.queryByText('Nothing running.')).toBeNull();
+  });
+
+  it('shows unavailable when the count read fails after the run list loads', () => {
+    projects = [proj('idle')];
+    render(<MemoryRouter><AndonBoard countState="unavailable" /></MemoryRouter>);
+    expect(screen.getByText('Could not load active runs')).toBeTruthy();
+    expect(document.querySelector('.board-count')?.textContent).toBe('Active runs unavailable');
+  });
+
+  it('marks cached unscoped runs as last known when refresh fails', () => {
+    projects = [proj('idle')];
+    const run: Run = { id: 'r1', task_id: '', project: '', role: 'engineer', status: 'running' } as unknown as Run;
+    render(<MemoryRouter><AndonBoard runs={[run]} runState="unavailable" /></MemoryRouter>);
+    expect(screen.getByText('Last known runs')).toBeTruthy();
+    expect(screen.getByText('Last known runs · Could not load active runs')).toBeTruthy();
+  });
+
+  it('marks unscoped runs as last known when only the count read fails', () => {
+    projects = [proj('idle')];
+    const run: Run = { id: 'r1', task_id: '', project: '', role: 'engineer', status: 'running' } as unknown as Run;
+    render(<MemoryRouter><AndonBoard runs={[run]} countState="unavailable" /></MemoryRouter>);
+    expect(screen.getByText('Last known runs')).toBeTruthy();
+    expect(screen.getByText('Last known runs · Could not load active runs')).toBeTruthy();
+  });
 });

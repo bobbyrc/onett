@@ -1472,6 +1472,12 @@ a.board-window:hover .board-name {
   font-weight: 600;
 }
 
+.board-line-stats a {
+  color: var(--board-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .board-empty {
   color: var(--board-muted);
   padding: 14px;

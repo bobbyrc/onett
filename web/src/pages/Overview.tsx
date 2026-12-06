@@ -43,6 +43,9 @@ export function Overview() {
   const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;
+  const runDenied = (runs.error as { status?: number } | null)?.status === 403;
+  const runState = runs.isPending && !runs.data ? 'checking' : runDenied ? 'denied' : runs.isError ? 'unavailable' : 'current';
+  const countAvailable = !stats.isError && stats.data !== undefined;
   // Nothing to show and onett is not answering: say so, and nothing else.
   const unreachable =
     (projects.isError && !projects.data) ||
@@ -59,7 +62,11 @@ export function Overview() {
     projects: count === 0 && projects.isError ? 1 : count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
-    activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
+    activeRuns: countAvailable ? stats.data!.active_runs : undefined,
+    activeRunsPending: stats.isPending && !stats.data,
+    runsLoaded: runState === 'current',
+    activeRunsPresent: (runs.data?.length ?? 0) > 0,
+    runListPending: runs.isPending && !runs.data,
     paused: control.data?.paused ?? false,
     now,
     failed: (projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
@@ -89,7 +96,7 @@ export function Overview() {
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
       <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
+      <AndonBoard needs={needs} runs={runDenied ? [] : runs.data ?? []} runState={runState} countState={stats.isError ? 'unavailable' : stats.isPending && !stats.data ? 'checking' : 'current'} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
       <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="ov-foot">
         <HeartbeatCard />

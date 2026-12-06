@@ -279,7 +279,9 @@ as a fallback.
     role, elapsed time and "output 12s ago", then a bar whose length is the elapsed time on one
     scale for the whole page (`src/lib/runbar.ts`): green up to the last output, yellow after it
     once the run has been quiet for 5 minutes ("quiet for 7m" in the text). Under them "3
-    queued", or "Nothing running."
+    queued", or "Nothing running." The line window's positive active-run count links to Runs
+    with Active selected. While its count or run list is pending or unavailable, the board says
+    so instead of claiming the line is idle; cached rows are marked as last known runs.
   - Projects with nothing going on (no need, no run, nothing queued, not paused) fold into one
     line: "Quiet: dotfiles, notes · no work in flight". Live runs of no configured project (a
     chat with no project) get a last lane named "No project". Empty: "No projects yet", with a
