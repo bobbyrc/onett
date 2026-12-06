@@ -64,6 +64,14 @@ export interface VerdictInput {
   failed: boolean;
   /** True when onett did not answer: the projects list failed, or a list failed on the network or a 5xx. */
   unreachable: boolean;
+  /** Required reads are still loading without a usable result. */
+  checking?: boolean;
+  /** A required read was refused for this session. */
+  denied?: boolean;
+  /** A required read failed before any usable result was available. */
+  unavailable?: boolean;
+  /** A prior result is visible, but a required refresh failed. */
+  stale?: boolean;
 }
 
 /** Whether a failed request means onett could not be reached (no answer, or a server error), not a refusal. */
@@ -99,7 +107,9 @@ export function verdictFor(input: VerdictInput): Verdict {
 }
 
 function partsFor(input: VerdictInput): Parts {
-  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable } = input;
+  const { projects, owner, needs, activeRuns, paused, now, failed, unreachable, checking, denied, unavailable, stale } = input;
+  if (denied) return { lamp: 'off', head: 'Overview access denied', lead: '', rest: 'Your account can’t read the information this board needs. Ask an owner to check your access.' };
+  if (stale) return { lamp: 'call', head: 'Overview may be out of date', lead: '', rest: '' };
   if (unreachable) {
     return {
       lamp: 'off',
@@ -108,6 +118,8 @@ function partsFor(input: VerdictInput): Parts {
       rest: 'The page could not load from the daemon. It tries again every 30 seconds. Check that onett is running and that this device can reach it.',
     };
   }
+  if (unavailable) return { lamp: 'off', head: 'Cannot load Overview', lead: '', rest: 'The board could not load. Try again.' };
+  if (checking && !(projects === 0)) return { lamp: 'off', head: 'Checking what needs you…', lead: '', rest: '' };
   if (projects === undefined) return { lamp: 'off', head: 'Loading…', lead: '', rest: '' };
   if (projects === 0) {
     return {

@@ -13,7 +13,7 @@ function jump(event: MouseEvent, target: string) {
 }
 
 /** The sentence on the board: what to do first, with the line window beside it. */
-export function BoardVerdict({ verdict }: { verdict: Verdict }) {
+export function BoardVerdict({ verdict, actionsDisabled = false }: { verdict: Verdict; actionsDisabled?: boolean }) {
   const { then, more, tail } = verdict;
   return (
     <section className="ov-verdict" aria-label="What to do first">
@@ -43,7 +43,7 @@ export function BoardVerdict({ verdict }: { verdict: Verdict }) {
           {tail ? ` ${tail}` : null}
         </p>
       </div>
-      <LineWindow />
+      <LineWindow actionsDisabled={actionsDisabled} />
     </section>
   );
 }

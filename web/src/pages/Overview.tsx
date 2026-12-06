@@ -2,7 +2,7 @@ import './Overview.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getEventsHistory, listProblems } from '../api';
+import { ApiError, getEventsHistory, listProblems } from '../api';
 import { subscribe } from '../events';
 import { keys } from '../keys';
 import { useCan } from '../auth';
@@ -44,15 +44,16 @@ export function Overview() {
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;
   // Nothing to show and onett is not answering: say so, and nothing else.
-  const unreachable =
-    (projects.isError && !projects.data) ||
-    (count === 0 && projects.isError && isUnreachable(projects.error)) ||
-    (problems.isError && !problems.data && isUnreachable(problems.error)) ||
-    (approvals.isError && !approvals.data && isUnreachable(approvals.error));
-  // Data is on screen but the latest refetch failed: say how old it is.
   const lists = [projects, problems, approvals];
-  const stale = !unreachable && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
+  const denied = lists.some((q) => q.isError && q.error instanceof ApiError && q.error.status === 403);
+  const missingFailed = lists.some((q) => q.isError && !q.data);
+  const checking = lists.some((q) => q.isPending && !q.data);
+  const stale = !denied && !missingFailed && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
+  const unavailable = !denied && !stale && lists.some((q) => q.isError);
+  const unreachable = unavailable && lists.some((q) => q.isError && isUnreachable(q.error));
+  // A stale board is dated by its oldest successful required read.
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
+  const retry = () => Promise.all([projects.refetch(), problems.refetch(), approvals.refetch()]);
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
     // A populated board cannot say nothing needs attention until its first approvals read settles.
@@ -64,13 +65,24 @@ export function Overview() {
     now,
     failed: (projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
     unreachable,
+    checking,
+    denied,
+    unavailable,
+    stale,
   });
 
-  if (unreachable) {
+  if (unreachable || unavailable || denied) {
     return (
       <div className="overview">
         <h1 className="sr-only">Overview</h1>
         <BoardVerdict verdict={verdict} />
+        <p className="ov-refresh-note" role="status">
+          {unreachable ? 'Check that onett is running and that this device can reach it.' : null}
+          <button type="button" className="link-button" onClick={() => void retry()} disabled={projects.isFetching || problems.isFetching || approvals.isFetching}>
+            {projects.isFetching || problems.isFetching || approvals.isFetching ? 'Trying again…' : 'Try again'}
+          </button>
+        </p>
+        <Activity problems={[]} />
       </div>
     );
   }
@@ -78,10 +90,13 @@ export function Overview() {
   return (
     <div className="overview">
       <h1 className="sr-only">Overview</h1>
-      <BoardVerdict verdict={verdict} />
+      <BoardVerdict verdict={verdict} actionsDisabled={stale} />
       {stale ? (
         <Callout tone="info">
-          Not updated since {shortTime(new Date(oldest), now)}. onett is not answering; this is what it last said.
+          Last checked successfully at {shortTime(new Date(oldest), now)}. Showing the last available information.{' '}
+          <button type="button" className="link-button" onClick={() => void retry()} disabled={projects.isFetching || problems.isFetching || approvals.isFetching}>
+            {projects.isFetching || problems.isFetching || approvals.isFetching ? 'Trying again…' : 'Try again'}
+          </button>
         </Callout>
       ) : (
         <ErrorLine error={problems.error ?? approvals.error ?? runs.error} />
@@ -89,7 +104,7 @@ export function Overview() {
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
       <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
+      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={stale} needsChecking={checking} />
       <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="ov-foot">
         <HeartbeatCard />
@@ -141,7 +156,7 @@ export function Activity({ problems }: { problems: Problem[] }) {
       <h2 id="activity">
         Activity <span className="section-note">newest first</span>
       </h2>
-      <ErrorLine error={history.error} />
+      <ErrorLine error={history.error} unreachable="Activity could not load." />
       {history.isSuccess && rows.length === 0 ? <Empty>No activity yet. Events appear here as work moves.</Empty> : null}
       <ol className="feed ov-feed">
         {(showAll ? rows : rows.slice(0, ACTIVITY_SHOWN)).map((row) => (
