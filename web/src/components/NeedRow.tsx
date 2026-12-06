@@ -208,7 +208,7 @@ function NeedLine({ text, mono }: { text: string; mono: boolean }) {
 }
 
 /** `first` marks the row to start with ("Start here"); the page passes it for the most urgent need. */
-export function NeedRow({ need, first, now }: { need: Need; first: boolean; now: number }) {
+export function NeedRow({ need, first, now, actionsDisabled = false }: { need: Need; first: boolean; now: number; actionsDisabled?: boolean }) {
   const task = useTask(need.kind === 'approval' ? need.approval.task_id : '').data?.task;
   const shape = need.kind === 'approval' ? approvalShape(need.approval, task, now) : problemShape(need.problem, now);
   return (
@@ -222,7 +222,7 @@ export function NeedRow({ need, first, now }: { need: Need; first: boolean; now:
         <p className="ov-need-meta">{joinParts(shape.meta)}</p>
         {shape.line ? <NeedLine text={shape.line.text} mono={shape.line.mono} /> : null}
       </div>
-      <div className="ov-need-actions">{shape.actions}</div>
+      <div className="ov-need-actions">{actionsDisabled ? null : shape.actions}</div>
     </div>
   );
 }

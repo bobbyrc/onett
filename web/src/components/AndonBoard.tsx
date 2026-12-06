@@ -22,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, actionsDisabled = false, suppressAllClear = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; actionsDisabled?: boolean; suppressAllClear?: boolean }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -30,7 +30,6 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
   // Only a loaded list shorter than the limit can say a project never deployed.
   const allDeploys = deployments.isSuccess && deployments.data.length < DEPLOYMENT_LIMIT;
 
-  if (projects.error) return <ErrorLine error={projects.error} />;
   if (!projects.data) return null;
   if (projects.data.length === 0) {
     return (
@@ -61,12 +60,12 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
             </Link>
             <div className="ov-needs">
               {lane.needs.length > 0 ? (
-                lane.needs.map((need) => <NeedRow key={need.key} need={need} first={need.key === firstKey} now={now} />)
+                lane.needs.map((need) => <NeedRow key={need.key} need={need} first={need.key === firstKey} now={now} actionsDisabled={actionsDisabled} />)
               ) : (
-                <p className="ov-none">Nothing needs you here.</p>
+                suppressAllClear ? null : <p className="ov-none">Nothing needs you here.</p>
               )}
             </div>
-            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} />
+            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} actionsDisabled={actionsDisabled} />
           </div>
         );
       })}
@@ -80,7 +79,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
           <div className="ov-needs">
             <p className="ov-none">Runs that belong to no project.</p>
           </div>
-          <Flight runs={board.loose} queued={0} scale={scale} now={now} />
+          <Flight runs={board.loose} queued={0} scale={scale} now={now} actionsDisabled={actionsDisabled} />
         </div>
       ) : null}
       {board.quiet.length > 0 ? (
@@ -103,7 +102,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
 }
 
 /** What is running in a lane, and how much waits behind it. */
-function Flight({ runs, queued, scale, now }: { runs: Run[]; queued: number; scale: number; now: number }) {
+function Flight({ runs, queued, scale, now, actionsDisabled }: { runs: Run[]; queued: number; scale: number; now: number; actionsDisabled: boolean }) {
   const note =
     runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
   return (
@@ -112,7 +111,7 @@ function Flight({ runs, queued, scale, now }: { runs: Run[]; queued: number; sca
       {runs.length > 0 ? (
         <ul className="run-list">
           {runs.map((run) => (
-            <RunItem key={run.id} run={run} scale={scale} now={now} inLane />
+            <RunItem key={run.id} run={run} scale={scale} now={now} inLane actionsDisabled={actionsDisabled} />
           ))}
         </ul>
       ) : null}
@@ -137,7 +136,7 @@ function DeployLine({ project, last, allDeploys }: { project: ProjectView; last:
 }
 
 /** Whether the line runs, and the factory-wide numbers that used to be stat cards. */
-export function LineWindow() {
+export function LineWindow({ actionsDisabled = false }: { actionsDisabled?: boolean }) {
   const control = useControl();
   const stats = useStats();
   const toggle = useTogglePause();
@@ -156,7 +155,7 @@ export function LineWindow() {
         <span className="board-line-pause">
           <span className="board-line-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span>
           {canOperate ? (
-            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending} onClick={() => toggle.mutate(false)}>
+            <Button variant="primary" className="board-line-resume" disabled={toggle.isPending || actionsDisabled} onClick={() => toggle.mutate(false)}>
               Resume
             </Button>
           ) : null}
