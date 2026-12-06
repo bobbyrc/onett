@@ -520,6 +520,11 @@ Each observer is polled every `prod_watch.every`. New signals (by fingerprint) a
 project's threshold become `incident` tasks for the `sre` role, deduped by fingerprint; a
 signal that keeps firing after its fix merged reopens.
 
+When a shell command used as an observer fails, its error distinguishes the observer's own
+timeout, cancellation by its caller (including the caller's deadline), and a command failure.
+If cancellation starts and the shell exits with SIGKILL, the error reports both events because
+the kill may have come from elsewhere. The error includes a bounded tail of the command output.
+
 ### Friction and self-improvement
 
 Every agent prompt ends with the outbox contract, including a `friction` list: anything that
