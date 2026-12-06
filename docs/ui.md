@@ -804,8 +804,9 @@ table when it refuses a change, such as demoting or removing the last owner.
 off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
 ("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
 command-based adapters, "No external command required" for the fake adapter, or "Command check
-unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
-the harness command on the daemon host; this lookup does not prove provider or model readiness.
+unavailable" when the adapter or lookup is unknown. A missing command says the configured
+command could not be found and offers **Check again**; this lookup does not prove provider or
+model readiness.
 Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
 the error under "Show details". Role details are collapsed by default; they contain the
 description, **Context** files and **Tools** rules when set, effort and permission mode (each
@@ -836,6 +837,9 @@ draft and uses the template's harness settings. Switching draft types remembers 
 effort and permission mode, including an explicit Codex read-only setting when returning to Codex.
 If the source Codex harness enforces read-only through its arguments, creating another Codex
 harness makes that restriction explicit on the role before saving.
+If a Claude Code harness sets Plan through its arguments, creating another Claude harness makes
+Plan explicit on the role before saving. Switching between Claude Code and Codex carries the
+read-only restriction as Plan or Codex read-only, respectively.
 Cancel also restores the role's original model, effort and
 permission mode. Command arguments may be quoted or escaped, so paths and values containing spaces
 stay a single argument; unmatched quotes, a trailing escape or an empty program show an error

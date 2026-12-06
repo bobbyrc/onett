@@ -48,6 +48,24 @@ export function codexArgsAreReadOnly(args: string[] = []): boolean {
   return sandbox === 'read-only';
 }
 
+/** The Claude CLI's Plan mode is read-only; keep it explicit when replacing its harness. */
+export function claudeArgsArePlan(args: string[] = []): boolean {
+  let mode = '';
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--permission-mode') mode = args[i + 1] ?? '';
+    else if (arg.startsWith('--permission-mode=')) mode = arg.slice('--permission-mode='.length);
+  }
+  return mode === 'plan';
+}
+
+/** Return a role-level choice for a restriction supplied by the source harness arguments. */
+export function inheritedReadOnlyMode(type: string | undefined, args: string[] = []): string | undefined {
+  if (type === 'codex' && codexArgsAreReadOnly(args)) return 'read-only';
+  if (type === 'claude-code' && claudeArgsArePlan(args)) return 'plan';
+  return undefined;
+}
+
 export function buildHarness(type: NewHarnessType, fullAccess: boolean, appServer: boolean, command: string): Harness {
   if (type === 'claude-code') return { type, claude: fullAccess ? { full_access: true } : undefined };
   if (type === 'codex') return { type, codex: fullAccess || appServer ? { full_access: fullAccess, app_server: appServer } : undefined };

@@ -6,7 +6,7 @@ import { agentLabel } from '../lib/agentLabel';
 import { blankForm, formFromAgent, formFromEntry, hasEntry, saveChanges, type AgentEntry, type AgentForm } from '../lib/agentChanges';
 import { optionLabel, pickerOptions, switchHarness } from '../lib/agentHarness';
 import type { AgentView, Harness, HarnessChoices, SettingsChoice } from '../types';
-import { buildHarness, codexArgsAreReadOnly, harnessTypeLabel, suggestedHarnessName, uniqueHarnessName, validHarnessName, type NewHarnessType } from '../lib/harnessQuickCreate';
+import { buildHarness, inheritedReadOnlyMode, harnessTypeLabel, suggestedHarnessName, uniqueHarnessName, validHarnessName, type NewHarnessType } from '../lib/harnessQuickCreate';
 import { Button } from './Button';
 import { AgentSaveFailure } from './AgentSaveFailure';
 import { Field } from './Field';
@@ -14,7 +14,7 @@ import { classifySaveFailure } from './config/saveFailure';
 
 const NO_CHOICES: HarnessChoices = { models: [], efforts: [], permission_modes: [] };
 type HarnessSettings = Pick<AgentForm, 'model' | 'effort' | 'permissionMode'>;
-type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; preserveCodexReadOnly: boolean; settingsByType: Record<string, HarnessSettings>; optionsByType: Record<string, { fullAccess: boolean; appServer: boolean }> };
+type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; inheritedReadOnlyMode?: string; settingsByType: Record<string, HarnessSettings>; optionsByType: Record<string, { fullAccess: boolean; appServer: boolean }> };
 
 /**
  * A setting in the harness's words: a dropdown of the harness's choices, or a text field when the
@@ -127,7 +127,7 @@ export function AgentEditor({
           : configured?.type === 'agy'
             ? { fullAccess: configured.agy?.full_access ?? false, appServer: false }
             : { fullAccess: false, appServer: false };
-      setNewHarness({ type: '', name: '', nameEdited: false, ...configuredOptions, command: '', previous: form.harness, previousForm: form, effectiveType, preserveCodexReadOnly: configured?.type === 'codex' && codexArgsAreReadOnly(configured.args), settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {}, optionsByType: effectiveType ? { [effectiveType]: configuredOptions } : {} });
+      setNewHarness({ type: '', name: '', nameEdited: false, ...configuredOptions, command: '', previous: form.harness, previousForm: form, effectiveType, inheritedReadOnlyMode: inheritedReadOnlyMode(configured?.type, configured?.args), settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {}, optionsByType: effectiveType ? { [effectiveType]: configuredOptions } : {} });
       setHarnessError(null);
       return;
     }
@@ -190,7 +190,8 @@ export function AgentEditor({
     setForm((prev) => ({
       ...prev,
       ...(restored ?? { model: '', effort: '', permissionMode: '' }),
-      ...(type === 'codex' && newHarness.preserveCodexReadOnly && !(restored?.permissionMode || prev.permissionMode) ? { permissionMode: 'read-only' } : {}),
+      ...(type === 'codex' && newHarness.inheritedReadOnlyMode && !restored?.permissionMode ? { permissionMode: 'read-only' } : {}),
+      ...(type === 'claude-code' && newHarness.inheritedReadOnlyMode && !restored?.permissionMode ? { permissionMode: 'plan' } : {}),
     }));
     setHarnessError(null);
     setCommandError(null);

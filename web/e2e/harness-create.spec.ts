@@ -37,6 +37,18 @@ test('create a Codex app-server harness from the role editor', async ({ page }) 
   await page.goto('/agents');
   await page.locator('main.main').waitFor();
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  const out = 'e2e-results/harness-create';
+  mkdirSync(out, { recursive: true });
+  await page.screenshot({ path: join(out, 'before-desktop-light.png'), fullPage: true, animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: join(out, 'before-desktop-dark.png'), fullPage: true, animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.screenshot({ path: join(out, 'before-phone-light.png'), fullPage: true, animations: 'disabled' });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.screenshot({ path: join(out, 'before-phone-dark.png'), fullPage: true, animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.getByRole('combobox', { name: 'Harness' }).selectOption('action:new-harness');
   await page.getByRole('combobox', { name: 'Runs on' }).selectOption('codex');
   await expect(page.getByRole('combobox', { name: 'Effort' })).toContainText('Extra high');
@@ -46,16 +58,14 @@ test('create a Codex app-server harness from the role editor', async ({ page }) 
   await expect(page.getByLabel('Name')).toHaveValue('codex-app-server');
   await page.evaluate(() => window.scrollTo(0, 0));
 
-  const out = 'e2e-results/harness-create';
-  mkdirSync(out, { recursive: true });
-  await page.screenshot({ path: join(out, 'agents-editor-desktop-light.png'), fullPage: true });
+  await page.screenshot({ path: join(out, 'agents-editor-desktop-light.png'), fullPage: true, animations: 'disabled' });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: join(out, 'agents-editor-desktop-dark.png'), fullPage: true });
+  await page.screenshot({ path: join(out, 'agents-editor-desktop-dark.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.screenshot({ path: join(out, 'agents-editor-phone-light.png'), fullPage: true });
+  await page.screenshot({ path: join(out, 'agents-editor-phone-light.png'), fullPage: true, animations: 'disabled' });
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: join(out, 'agents-editor-phone-dark.png'), fullPage: true });
+  await page.screenshot({ path: join(out, 'agents-editor-phone-dark.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await expect(page.getByRole('button', { name: 'Save agent' })).toBeVisible();
 

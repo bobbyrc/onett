@@ -145,6 +145,35 @@ describe('AgentEditor harness choices', () => {
     expect(request.changes).toContainEqual(expect.objectContaining({ op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', model: 'gpt-6.2-sol', effort: 'xhigh', permission_mode: 'read-only' }) }));
   });
 
+  it('keeps inherited Codex read-only when returning to an app-server draft', () => {
+    mount('codex', { permissionMode: '' }, 'edit', [], {}, { codex: { type: 'codex', args: ['--sandbox', 'read-only'] } });
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    pick(type, 'codex');
+    expect(control('Permission mode').value).toBe('read-only');
+    const appServer = [...host.querySelectorAll('label')].find((label) => label.textContent?.includes('Keep one Codex process per chat'))!.querySelector('input')!;
+    act(() => appServer.click());
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-app-server', permission_mode: 'read-only' }),
+    }));
+  });
+
+  it('makes inherited Claude Plan explicit when creating another Claude harness', () => {
+    mount('claude', { permissionMode: '' }, 'edit', [], {}, { claude: { type: 'claude-code', args: ['--permission-mode', 'plan'] } });
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    expect(control('Permission mode').value).toBe('plan');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'claude-2', permission_mode: 'plan' }),
+    }));
+  });
+
   it('keeps read-only permission when choosing an existing harness of the active draft type', () => {
     mount();
     pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
