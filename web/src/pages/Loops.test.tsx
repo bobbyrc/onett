@@ -215,11 +215,9 @@ describe('Loops settings', () => {
     fireEvent.change(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')!, { target: { value: 'default' } });
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([{
-      op: 'set',
-      path: ['projects', 'home', 'loops', 'issue_intake'],
-      value: { every: '30m', label: 'shared' },
-    }]);
+    expect(mocks.save.mock.calls[0][0].changes).toEqual([
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
+    ]);
   });
 
   it('preserves YAML n factory and project overrides when only changing their intervals', async () => {
@@ -948,7 +946,8 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { label: 'preserve-me' } },
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
     ]);
   });
 
@@ -1030,7 +1029,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false, label: 'preserve-me' } },
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
     ]);
   });
 
@@ -1055,7 +1054,7 @@ describe('Loops settings', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
     await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
     expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake'], value: { enabled: false } },
+      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'every'] },
     ]);
   });
 

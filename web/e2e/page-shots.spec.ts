@@ -200,6 +200,8 @@ const SCENES: Scene[] = [
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
   { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
+  { route: '/loops', variant: 'default', name: 'loops_factory_editor', press: 'Edit factory defaults' },
+  { route: '/loops', variant: 'default', name: 'loops_project_editor', press: 'Edit schedule Issue Intake for onett' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
@@ -287,7 +289,14 @@ for (const vp of VIEWPORTS) {
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
             await page.getByRole('button', { name: scene.press, exact: true }).first().click();
-            if (scene.name === 'config_project_advanced') {
+            if (scene.name === 'loops_factory_editor') {
+              await expect(page.getByRole('region', { name: 'Factory loop defaults' })).toBeVisible();
+              await expect(page.getByLabel('Run every')).toBeVisible();
+            } else if (scene.name === 'loops_project_editor') {
+              await expect(page.locator('input[placeholder="For example 30s, 5m or 1h"]:visible')).toHaveCount(1);
+              await expect(page.getByRole('button', { name: 'Use factory interval' })).toBeVisible();
+              await page.locator('.loop-editor-fields:visible').last().scrollIntoViewIfNeeded();
+            } else if (scene.name === 'config_project_advanced') {
               await expect(page.getByText(/Leave blank to let onett keep its own copy/)).toBeVisible();
               await expect(page.getByText(/detached HEAD/)).toBeVisible();
             } else if (scene.name === 'users_add') {
@@ -308,6 +317,9 @@ for (const vp of VIEWPORTS) {
               await expect(page.getByText('At least 12 characters.')).toBeVisible();
             }
             else await page.getByRole('dialog').waitFor();
+          }
+          if (scene.name === 'loops_factory_editor' || scene.name === 'loops_project_editor') {
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vp.width);
           }
           if (scene.name === 'config_project_entry' || scene.route === '/config') {
             await expect(page.locator('.project-entry')).toHaveCount(2);

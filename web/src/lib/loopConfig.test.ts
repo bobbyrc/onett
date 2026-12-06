@@ -55,14 +55,15 @@ describe('loopConfig', () => {
     };
     expect(loopEnabledChoice(projectLoopValue(projectReference, 'custom', 'issue_intake', 'enabled'))).toBe('reference');
     expect(loopChanges(projectReference, 'issue_intake', { enabled: null }, 'custom')).toEqual([
-      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '12m' } },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
     ]);
     expect(loopEnabledChoice(undefined)).toBe('default');
   });
 
   it('writes only one project and reset preserves unrelated loop settings', () => {
     expect(loopChanges(document, 'issue_intake', { enabled: null, every: null }, 'custom')).toEqual([
-      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { label: 'special' } },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'every'] },
     ]);
     expect(projectLoopValue(document, 'custom', 'issue_intake', 'label')).toBe('special');
   });
@@ -86,7 +87,7 @@ describe('loopConfig', () => {
     expect(projectLoopValue(merged, 'custom', 'issue_intake', 'enabled')).toBe(true);
     expect(projectLoopValue(merged, 'custom', 'issue_intake', 'every')).toBe('30m');
     expect(loopChanges(merged, 'issue_intake', { enabled: null }, 'custom')).toEqual([
-      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '30m' } },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
     ]);
 
     const inheritedByMerge: ConfigDocument = {
@@ -99,7 +100,7 @@ describe('loopConfig', () => {
     };
     expect(projectLoopValue(inheritedByMerge, 'custom', 'issue_intake', 'enabled')).toBe(false);
     expect(loopChanges(inheritedByMerge, 'issue_intake', { enabled: null }, 'custom')).toEqual([
-      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake'], value: { every: '30m', label: 'shared' } },
+      { op: 'delete', path: ['projects', 'custom', 'loops', 'issue_intake', 'enabled'] },
     ]);
 
     const mergeSequence = {

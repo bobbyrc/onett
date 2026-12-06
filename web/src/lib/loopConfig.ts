@@ -65,40 +65,20 @@ export function loopChanges(
 ): ConfigChange[] {
   const prefix = project ? ['projects', project, 'loops', loop] : ['loops', loop];
   if (project) {
-    // Patch ordinary edits at the leaf. Replacing this mapping would discard YAML merge keys,
-    // and replacing an anchored mapping would invalidate aliases that refer to it.
-    if (Object.values(values).every((value) => value !== null)) {
-      const changes: ConfigChange[] = [];
-      for (const [key, value] of Object.entries(values) as Array<[string, boolean | string]>) {
-        const current = projectLoopValue(document, project, loop, key);
-        if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
-          continue;
-        }
-        if (current !== value) changes.push({ op: 'set', path: [...prefix, key], value });
-      }
-      return changes;
-    }
-
-    // DocumentTree expands aliases without retaining their source. Replace the loop mapping so
-    // edits to a project loop backed by an alias or merge key never target a non-mapping parent.
-    const original = getAt(document.document, prefix);
-    const updated = materializeMapping(isMapping(original) ? original : {});
-    let changed = false;
+    // Patch only the fields the owner changed. Replacing the whole mapping can round numeric
+    // values or discard comments in unrelated settings; the API refuses unsafe alias/merge edits.
+    const changes: ConfigChange[] = [];
     for (const [key, value] of Object.entries(values) as Array<[string, boolean | string | null]>) {
       const current = projectLoopValue(document, project, loop, key);
       if (value === null) {
-        if (current !== undefined && current !== null) {
-          delete updated[key];
-          changed = true;
-        }
+        if (current !== undefined && current !== null) changes.push({ op: 'delete', path: [...prefix, key] });
       } else if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
         continue;
       } else if (current !== value) {
-        updated[key] = value;
-        changed = true;
+        changes.push({ op: 'set', path: [...prefix, key], value });
       }
     }
-    return changed ? [{ op: 'set', path: prefix, value: updated }] : [];
+    return changes;
   }
 
   const changes: ConfigChange[] = [];

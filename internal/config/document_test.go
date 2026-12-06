@@ -185,6 +185,26 @@ func TestProjectLoopEditsRefuseAliasesAndMergeKeys(t *testing.T) {
 	}
 }
 
+func TestProjectLoopLeafDeletePreservesUnrelatedYAML(t *testing.T) {
+	text := []byte("projects:\n  home:\n    loops:\n      issue_intake:\n        enabled: true\n        # Keep this production threshold exact.\n        prod_watch:\n          min_count: 9007199254740993\n")
+	changes := []Change{{Op: "delete", Path: []string{"projects", "home", "loops", "issue_intake", "enabled"}}}
+
+	updated, err := ApplyChanges(text, changes)
+	require.NoError(t, err)
+	assert.Contains(t, string(updated), "# Keep this production threshold exact.")
+	assert.Contains(t, string(updated), "min_count: 9007199254740993")
+	assert.NotContains(t, string(updated), "enabled: true")
+
+	value, err := DocumentTree(updated)
+	require.NoError(t, err)
+	projects := value.(map[string]any)["projects"].(map[string]any)
+	home := projects["home"].(map[string]any)
+	loops := home["loops"].(map[string]any)
+	issueIntake := loops["issue_intake"].(map[string]any)
+	prodWatch := issueIntake["prod_watch"].(map[string]any)
+	assert.Equal(t, int64(9007199254740993), prodWatch["min_count"])
+}
+
 func TestFactoryLoopEditsRefuseSharedYAMLMapping(t *testing.T) {
 	text := []byte("loops:\n  issue_intake: &intake\n    every: 12m\n    enabled: true\nprojects:\n  example:\n    loops:\n      issue_intake: *intake\n")
 	err := ValidateIndependentFactoryLoopChanges(text, []Change{{
