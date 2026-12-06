@@ -443,6 +443,35 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
+  it('uses the refreshed document as the baseline when switching a clean factory draft', async () => {
+    const { ApiError } = await import('../api');
+    mocks.save.mockRejectedValueOnce(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));
+    const latest = { ...configDoc, version: 'v3', document: { ...configDoc.document, loops: { ...configDoc.document.loops, issue_intake: { enabled: true, every: '15m', label: 'onett' } } } };
+    mocks.documentRefetch.mockImplementation(async () => {
+      mocks.document = latest;
+      mocks.refreshedRows = [row('onett', true, '15m'), row('home', false, '12m')];
+      return { isError: false, data: latest };
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.change(screen.getByLabelText('Run every'), { target: { value: '11m' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
+    expect(await screen.findByText(/Refreshing page data doesn’t retry that reload hook/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh settings' }));
+    await waitFor(() => expect(screen.getByText('Loop data refreshed. The daemon reload hook still failed.')).toBeTruthy());
+    const factory = within(screen.getByRole('region', { name: 'Factory loop defaults' }));
+    fireEvent.change(factory.getByLabelText('Loop'), { target: { value: 'self_update' } });
+    fireEvent.change(factory.getByLabelText('Loop'), { target: { value: 'issue_intake' } });
+    fireEvent.change(factory.getByLabelText('Run every'), { target: { value: '5m' } });
+    fireEvent.click(factory.getByRole('button', { name: 'Save defaults' }));
+
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0].version).toBe('v3');
+    expect(mocks.save.mock.calls[1][0].changes).toEqual([{ op: 'set', path: ['loops', 'issue_intake', 'every'], value: '5m' }]);
+  });
+
   it('keeps a project draft on its opening version when refreshing displayed settings', async () => {
     const { ApiError } = await import('../api');
     mocks.save.mockRejectedValueOnce(new ApiError(500, 'the config was applied, but the daemon could not reload it: channel restart failed'));
