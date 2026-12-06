@@ -17,7 +17,7 @@ import { BoardVerdict } from './BoardVerdict';
 afterEach(cleanup);
 
 describe('BoardVerdict', () => {
-  const verdict: Verdict = { lamp: 'stop', head: 'Work is stopped on onett', lead: '2 tasks on onett are blocked:', rest: 'Start there.', then: [], more: 0, tail: '' };
+  const verdict: Verdict = { lamp: 'stop', head: 'Work is stopped on onett', lead: '2 tasks on onett are blocked:', rest: 'Start there.', first: null, then: [], more: 0, tail: '' };
 
   it('shows the headline, the bold lead, the rest of the sentence and the lamp', () => {
     const { container } = render(<BoardVerdict verdict={verdict} />);
@@ -32,6 +32,19 @@ describe('BoardVerdict', () => {
     expect(screen.getByText('Line ready')).toBeTruthy();
   });
 
+  it('links to and focuses the first row even when it is the only need', () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    render(
+      <div>
+        <BoardVerdict verdict={{ ...verdict, first: { label: 'First item', target: 'need-first' } }} />
+        <div id="need-first"><p className="ov-need-title"><a href="/tasks/t1">Blocked: Fix login</a></p></div>
+      </div>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Go to first item' }));
+    expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toBe('Blocked: Fix login');
+  });
+
   it('names the needs that follow as links that scroll to their row', () => {
     const scroll = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scroll;
@@ -40,6 +53,7 @@ describe('BoardVerdict', () => {
         <BoardVerdict
           verdict={{
             ...verdict,
+            first: { label: 'First item', target: 'need-first' },
             then: [
               { label: 'Goal blocked on onett', target: 'need-g' },
               { label: 'Merge approval on onett', target: 'need-a' },
@@ -56,7 +70,7 @@ describe('BoardVerdict', () => {
       </div>,
     );
     expect(document.querySelector('.ov-verdict-text')?.textContent).toBe(
-      '2 tasks on onett are blocked: Start there. Then: Goal blocked on onett · Merge approval on onett … and 2 more. The line is paused: no new runs start.',
+      '2 tasks on onett are blocked: Start there. Go to first item Also needs attention: Goal blocked on onett · Merge approval on onett … and 2 more. The line is paused: no new runs start.',
     );
     fireEvent.click(screen.getByRole('link', { name: 'Merge approval on onett' }));
     expect(scroll).toHaveBeenCalled();

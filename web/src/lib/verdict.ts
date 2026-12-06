@@ -16,6 +16,8 @@ export interface Verdict {
   more: number;
   /** Words after the links ("The line is paused…"). Empty unless the line is paused with needs. */
   tail: string;
+  /** The first need's row, even when there are no follow-on needs. */
+  first: VerdictLink | null;
 }
 
 /** A jump link in the sentence: its words, and the key of the need row it scrolls to. */
@@ -57,6 +59,8 @@ export interface VerdictInput {
   /** Whether the reader is an owner (only owners see the setup steps). */
   owner: boolean;
   needs: Need[];
+  /** Follow-on links in rendered board order; urgency order still chooses the first item. */
+  followOnNeeds?: Need[];
   activeRuns: number;
   paused: boolean;
   now: number;
@@ -92,10 +96,10 @@ function sentence(text: string): string {
   return /[.!?…]$/.test(text) ? text : `${text}.`;
 }
 
-type Parts = Omit<Verdict, 'then' | 'more' | 'tail'> & Partial<Pick<Verdict, 'then' | 'more' | 'tail'>>;
+type Parts = Omit<Verdict, 'then' | 'more' | 'tail' | 'first'> & Partial<Pick<Verdict, 'then' | 'more' | 'tail' | 'first'>>;
 
 export function verdictFor(input: VerdictInput): Verdict {
-  return { then: [], more: 0, tail: '', ...partsFor(input) };
+  return { then: [], more: 0, tail: '', first: null, ...partsFor(input) };
 }
 
 function partsFor(input: VerdictInput): Parts {
@@ -174,8 +178,10 @@ function partsFor(input: VerdictInput): Parts {
 
   // The needs after the first are named as links, so the owner need not scroll to learn what follows.
   const rest = count >= 2 ? [start, 'Start there.'] : [start];
-  const then = needs.slice(1, 1 + MAX_THEN).map(linkFor);
+  const first = linkFor(top);
+  const followOnNeeds = input.followOnNeeds ?? needs.slice(1);
+  const then = followOnNeeds.slice(0, MAX_THEN).map(linkFor);
   // A paused line is part of the board's answer: say so, in the same words as the no-needs case.
   const tail = paused ? 'The line is paused: no new runs start.' : '';
-  return { lamp: top.lamp, head, lead, rest: rest.filter((part) => part !== '').join(' '), then, more: Math.max(0, count - 1 - MAX_THEN), tail };
+  return { lamp: top.lamp, head, lead, rest: rest.filter((part) => part !== '').join(' '), first, then, more: Math.max(0, followOnNeeds.length - MAX_THEN), tail };
 }

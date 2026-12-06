@@ -210,6 +210,7 @@ describe('verdictFor, the rest of the sentence when more needs wait', () => {
   it('a single approval gives no "Start there"', () => {
     const v = verdictFor(input({ needs: oneApproval({ title: 'Add login' }) }));
     expect(v.rest).not.toContain('Start there');
+    expect(v.first?.target).toBe('need-approval:a1');
   });
 
   it('two needs add "Start there" and one link', () => {
@@ -217,8 +218,19 @@ describe('verdictFor, the rest of the sentence when more needs wait', () => {
     const v = verdictFor(input({ needs }));
     expect(v.head).toBe('2 things need you');
     expect(v.rest).toBe('Disk full. Start there.');
+    expect(v.first?.target).toBe('need-k');
     expect(v.then).toEqual([{ label: 'Merge approval on app: Add login', target: 'need-approval:a1' }]);
     expect(v.more).toBe(0);
+  });
+
+  it('keeps the primary need but follows the supplied board order for later links', () => {
+    const needs = buildNeeds(
+      [problem({ key: 'first', project: 'alpha', since: ago(3 * HOUR) }), problem({ key: 'second', project: 'beta', since: ago(2 * HOUR) })],
+      [approval({ id: 'third', project: 'alpha', created_at: ago(HOUR) })],
+    );
+    const v = verdictFor(input({ needs, followOnNeeds: [needs[2], needs[1]] }));
+    expect(v.first?.target).toBe('need-first');
+    expect(v.then.map((link) => link.target)).toEqual(['need-approval:third', 'need-second']);
   });
 
   it('approval jump links use the cleaned merge title', () => {

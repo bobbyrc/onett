@@ -86,6 +86,7 @@
   gap: 0 10px;
   align-items: start;
   padding: 10px 0;
+  scroll-margin-top: calc(var(--topbar-h) + 12px);
   border-bottom: 1px solid var(--rule);
 }
 
