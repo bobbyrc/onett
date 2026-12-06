@@ -163,6 +163,11 @@ func TestProjectLoopEditsRefuseAliasesAndMergeKeys(t *testing.T) {
 			text: "projects:\n  alpha:\n    loops:\n      issue_intake:\n        <<:\n          <<: {enabled: false, label: shared}\n          every: 12m\n",
 			path: []string{"projects", "alpha", "loops", "issue_intake", "every"},
 		},
+		{
+			name: "project ancestor merge",
+			text: "projects:\n  alpha:\n    <<: {loops: {issue_intake: {every: 12m, enabled: false}}}\n",
+			path: []string{"projects", "alpha", "loops", "issue_intake", "every"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -207,6 +212,15 @@ func TestProjectLoopLeafDeletePreservesUnrelatedYAML(t *testing.T) {
 
 func TestFactoryLoopEditsRefuseSharedYAMLMapping(t *testing.T) {
 	text := []byte("loops:\n  issue_intake: &intake\n    every: 12m\n    enabled: true\nprojects:\n  example:\n    loops:\n      issue_intake: *intake\n")
+	err := ValidateIndependentFactoryLoopChanges(text, []Change{{
+		Op: "set", Path: []string{"loops", "issue_intake", "every"}, Value: "10m",
+	}})
+	require.ErrorContains(t, err, "cannot edit this factory loop independently")
+	require.ErrorContains(t, err, "edit the shared YAML in Config")
+}
+
+func TestFactoryLoopEditsRefuseAncestorMerge(t *testing.T) {
+	text := []byte("loops:\n  <<: {issue_intake: {every: 12m, enabled: false}}\n")
 	err := ValidateIndependentFactoryLoopChanges(text, []Change{{
 		Op: "set", Path: []string{"loops", "issue_intake", "every"}, Value: "10m",
 	}})

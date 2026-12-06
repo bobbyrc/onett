@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigDocument } from '../types';
-import { factoryLoopUsesMerge, factoryLoopValue, loopChanges, loopEnabledChoice, loopSchema, projectLoopValue, validLoopDuration } from './loopConfig';
+import { factoryLoopUsesMerge, factoryLoopValue, loopChanges, loopEnabledChoice, loopSchema, projectLoopUsesMerge, projectLoopValue, validLoopDuration } from './loopConfig';
 
 const document: ConfigDocument = {
   path: '', version: 'v1', document: {
@@ -130,6 +130,41 @@ describe('loopConfig', () => {
     expect(factoryLoopValue(mergedFactory, 'issue_intake', 'every')).toBe('12m');
     expect(factoryLoopUsesMerge(mergedFactory, 'issue_intake')).toBe(true);
     expect(factoryLoopUsesMerge(document, 'issue_intake')).toBe(false);
+  });
+
+  it('resolves merges at factory and project ancestors and marks their edits unsafe', () => {
+    const ancestorMerges: ConfigDocument = {
+      ...document,
+      document: {
+        loops: {
+          '<<': { issue_intake: { enabled: false, every: '12m' } },
+        },
+        projects: {
+          shared: {
+            '<<': { loops: { issue_intake: { enabled: true, every: '30m' } } },
+          },
+          custom: {
+            loops: {
+              '<<': { issue_intake: { enabled: false, every: '45m' } },
+            },
+          },
+        },
+      },
+    };
+
+    expect(factoryLoopValue(ancestorMerges, 'issue_intake', 'enabled')).toBe(false);
+    expect(factoryLoopValue(ancestorMerges, 'issue_intake', 'every')).toBe('12m');
+    expect(factoryLoopUsesMerge(ancestorMerges, 'issue_intake')).toBe(true);
+    expect(projectLoopValue(ancestorMerges, 'shared', 'issue_intake', 'every')).toBe('30m');
+    expect(projectLoopUsesMerge(ancestorMerges, 'shared', 'issue_intake')).toBe(true);
+    expect(projectLoopValue(ancestorMerges, 'custom', 'issue_intake', 'enabled')).toBe(false);
+    expect(projectLoopUsesMerge(ancestorMerges, 'custom', 'issue_intake')).toBe(true);
+    expect(loopChanges(ancestorMerges, 'issue_intake', { every: '10m' })).toEqual([
+      { op: 'set', path: ['loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
+    expect(loopChanges(ancestorMerges, 'issue_intake', { every: '10m' }, 'custom')).toEqual([
+      { op: 'set', path: ['projects', 'custom', 'loops', 'issue_intake', 'every'], value: '10m' },
+    ]);
   });
 
   it('updates only the edited field in nested merge-backed project loops', () => {

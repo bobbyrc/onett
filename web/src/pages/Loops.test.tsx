@@ -164,6 +164,44 @@ describe('Loops settings', () => {
     expect(mocks.save).not.toHaveBeenCalled();
   });
 
+  it('shows factory defaults inherited from the parent loops merge and disables unsafe edits', () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        loops: { '<<': { issue_intake: { enabled: false, every: '12m' } } },
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit factory defaults' }));
+    const panel = screen.getByRole('region', { name: 'Factory loop defaults' });
+    expect(within(panel).getByLabelText('Enabled')).toHaveValue('off');
+    expect(within(panel).getByLabelText('Run every')).toHaveValue('12m');
+    expect(within(panel).getByText(/Enabled uses a YAML merge/)).toBeTruthy();
+    expect(within(panel).getByLabelText('Enabled')).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Save defaults' })).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('explains and disables project edits inherited through a parent YAML merge', () => {
+    mocks.document = {
+      ...configDoc,
+      document: {
+        ...configDoc.document,
+        projects: {
+          ...configDoc.document.projects,
+          home: { '<<': { loops: { issue_intake: { enabled: false, every: '12m' } } } },
+        },
+      },
+    };
+    renderPage();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
+    expect(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')).toHaveValue('off');
+    expect(screen.getAllByText(/This project loop uses shared YAML/)[0]).toHaveTextContent('Config → Projects');
+    expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('preserves a YAML off project override when only changing its interval', async () => {
     mocks.document = {
       ...configDoc,
@@ -184,7 +222,7 @@ describe('Loops settings', () => {
     expect(mocks.save.mock.calls[0][0].changes).toEqual([{ op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' }]);
   });
 
-  it('saves an interval inside a nested merge-backed project loop without replacing its mapping', async () => {
+  it('directs nested merge-backed project edits to Config instead of attempting an unsafe write', () => {
     mocks.document = {
       ...configDoc,
       document: {
@@ -197,12 +235,10 @@ describe('Loops settings', () => {
     };
     renderPage();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
-    fireEvent.change(screen.getAllByLabelText('Run every')[0], { target: { value: '10m' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'set', path: ['projects', 'home', 'loops', 'issue_intake', 'every'], value: '10m' },
-    ]);
+    expect(screen.getAllByText(/This project loop uses shared YAML/)[0]).toHaveTextContent('Config → Projects');
+    expect(screen.getAllByLabelText('Run every')[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('shows a null project Enabled value as inherited', () => {
@@ -217,7 +253,7 @@ describe('Loops settings', () => {
     expect(screen.getAllByText('Enabled inherited · interval override')).toHaveLength(2);
   });
 
-  it('clears an Enabled override supplied through a YAML merge without losing sibling settings', async () => {
+  it('refuses to clear an Enabled value supplied through a YAML merge and links to Config', () => {
     mocks.document = {
       ...configDoc,
       document: {
@@ -230,12 +266,9 @@ describe('Loops settings', () => {
     };
     renderPage();
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit schedule Issue Intake for home' })[0]);
-    fireEvent.change(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')!, { target: { value: 'default' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]);
-    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
-    expect(mocks.save.mock.calls[0][0].changes).toEqual([
-      { op: 'delete', path: ['projects', 'home', 'loops', 'issue_intake', 'enabled'] },
-    ]);
+    expect(screen.getAllByText(/This project loop uses shared YAML/)[0]).toHaveTextContent('Config → Projects');
+    expect(screen.getAllByLabelText('Enabled').find((control) => control.tagName === 'SELECT')).toBeDisabled();
+    expect(mocks.save).not.toHaveBeenCalled();
   });
 
   it('preserves YAML n factory and project overrides when only changing their intervals', async () => {

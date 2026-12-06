@@ -1,5 +1,4 @@
 import type { ConfigChange, ConfigDocument, SchemaNode } from '../types';
-import { getAt } from './configDoc';
 
 export function builtInLoopDefaults(node: SchemaNode | undefined): { enabled: boolean; every: string } {
   const enabled = node?.fields?.find((field) => field.key === 'enabled')?.default;
@@ -84,7 +83,7 @@ export function loopChanges(
   const changes: ConfigChange[] = [];
   for (const [key, value] of Object.entries(values) as Array<[string, boolean | string | null]>) {
     const path = [...prefix, key];
-    const current = getAt(document.document, path);
+    const current = factoryLoopValue(document, loop, key);
     if (value === null) {
       if (current !== undefined) changes.push({ op: 'delete', path });
     } else if (key === 'enabled' && typeof value === 'boolean' && loopEnabledChoice(current) === (value ? 'on' : 'off')) {
@@ -97,21 +96,23 @@ export function loopChanges(
 }
 
 export function projectLoopValue(document: ConfigDocument, project: string, loop: string, key: string): unknown {
-  const value = getAt(document.document, ['projects', project, 'loops', loop]);
+  const value = getEffectiveAt(document.document, ['projects', project, 'loops', loop]);
   if (!isMapping(value)) return undefined;
-  if (Object.prototype.hasOwnProperty.call(value, key)) return value[key];
   return materializeMapping(value)[key];
 }
 
 export function factoryLoopValue(document: ConfigDocument, loop: string, key: string): unknown {
-  const value = getAt(document.document, ['loops', loop]);
+  const value = getEffectiveAt(document.document, ['loops', loop]);
   if (!isMapping(value)) return undefined;
   return materializeMapping(value)[key];
 }
 
 export function factoryLoopUsesMerge(document: ConfigDocument, loop: string): boolean {
-  const value = getAt(document.document, ['loops', loop]);
-  return isMapping(value) && hasMerge(value);
+  return pathUsesMerge(document.document, ['loops', loop]);
+}
+
+export function projectLoopUsesMerge(document: ConfigDocument, project: string, loop: string): boolean {
+  return pathUsesMerge(document.document, ['projects', project, 'loops', loop]);
 }
 
 function isMapping(value: unknown): value is Record<string, unknown> {
@@ -130,6 +131,25 @@ function materializeMapping(value: Record<string, unknown>): Record<string, unkn
     if (key !== '<<') result[key] = item;
   }
   return result;
+}
+
+function getEffectiveAt(value: unknown, path: string[]): unknown {
+  let current = value;
+  for (const segment of path) {
+    if (!isMapping(current)) return undefined;
+    current = materializeMapping(current)[segment];
+  }
+  return current;
+}
+
+function pathUsesMerge(value: unknown, path: string[]): boolean {
+  let current = value;
+  for (const segment of path) {
+    if (!isMapping(current)) return false;
+    if (Object.prototype.hasOwnProperty.call(current, '<<')) return true;
+    current = materializeMapping(current)[segment];
+  }
+  return isMapping(current) && hasMerge(current);
 }
 
 function hasMerge(value: Record<string, unknown>): boolean {
