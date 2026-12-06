@@ -31,10 +31,23 @@ test('overview: tapping a need in the sentence puts its row in the viewport', as
   });
   await page.goto('/');
   const sentence = page.locator('.ov-verdict-text');
-  await expect(sentence.locator('.ov-verdict-link')).toHaveCount(4);
+  const verdictLinks = sentence.locator('.ov-verdict-link');
+  await expect(verdictLinks).toHaveCount(5);
+  await expect(verdictLinks).toHaveText([
+    'Go to first item',
+    '2 loops failing on widgets',
+    'Goal blocked on widgets',
+    'Blocked on onett',
+    'Merge approval on onett: Show elapsed time on running tool rows from tool_progress (#297)',
+  ]);
+  const firstLink = sentence.getByRole('link', { name: 'Go to first item' });
   const link = sentence.getByRole('link', { name: 'Merge approval on onett' });
   const row = page.locator('[id^="need-approval:"]');
+  const firstRow = page.locator('[id^="need-blocked_tasks:"]').first();
   await expect(row).not.toBeInViewport();
+  await firstLink.tap();
+  await expect(firstRow).toBeInViewport();
+  await expect(firstRow.locator('.ov-need-title a')).toBeFocused();
   await link.tap();
   await expect(row).toBeInViewport();
   await expect(row.locator('.ov-need-title a')).toBeFocused();
