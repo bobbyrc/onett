@@ -929,8 +929,11 @@ cd web && npm run shots:chat && cd ..    # on the PR head
 scripts/pr-shots.sh after
 ```
 
-`npm run shots:chat` builds the UI and runs `web/e2e/chat-shots.spec.ts` against `vite preview`
-with the same in-browser mock as the mobile check, so no daemon is needed. It captures eighteen
+`npm run shots:chat` builds the UI into its own ignored output directory and runs
+`web/e2e/chat-shots.spec.ts` against `vite preview` with the same in-browser mock as the mobile
+check, so no daemon is needed. Its output is separate from `npm run shots` and `npm run test:mobile`,
+so those browser checks can build concurrently without replacing files a preview server is serving.
+It captures eighteen
 scenes (among them `chat-thread`, `chat-list-states` (one list row per state), `chat-running`, `task-thread`, `chat-empty`, `chat-error`,
 `chat-loading`, `chat-offline` and `chat-offline-load` (the event stream is down, so a running turn
 reads "Lost contact with onett" and a conversation that cannot load says "Cannot reach onett"), and the focus scenes `composer-focus`, `composer-keyfocus`, `task-thread-focus` and
