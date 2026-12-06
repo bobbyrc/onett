@@ -31,7 +31,7 @@ export function resolveMergePolicy(
   return {
     name,
     label: `${name} · Custom policy`,
-    summary: `Review its risk gates in Policies. Automatic merges still need required review and CI.`,
+    summary: `Review its risk gates in Policies.${name === 'default' ? ' Used when no project policy is set.' : ''} Automatic merges still need required review and CI.`,
     custom: true,
   };
 }

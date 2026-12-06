@@ -483,10 +483,12 @@ function ProjectMapEditor({
         {renderField(name, 'default_branch')}
         <div className="config-field">
           <label className="config-field-label" htmlFor={`project-policy-${name}`}>Who merges</label>
-          <select id={`project-policy-${name}`} className="config-input" value={typeof project.policy === 'string' && project.policy ? project.policy : 'default'} onChange={(event) => ctx.setValue([...projectPath(name), 'policy'], event.target.value)}>
+          <select id={`project-policy-${name}`} className="config-input" value={typeof project.policy === 'string' && project.policy ? project.policy : ''} onChange={(event) => event.target.value ? ctx.setValue([...projectPath(name), 'policy'], event.target.value) : ctx.clearValue([...projectPath(name), 'policy'])}>
+            <option value="">Use default policy</option>
+            {typeof project.policy === 'string' && project.policy && !Object.hasOwn(policyMap, project.policy) && !['default', 'supervised'].includes(project.policy) ? <option value={project.policy}>{project.policy} · Custom policy</option> : null}
             {mergePolicyChoices(policyMap).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
           </select>
-          <p className="config-field-help">{policy.summary}</p>
+          <p className="config-field-help">Projects without a policy use {resolveMergePolicy(undefined, policyMap).label}. {policy.summary}</p>
         </div>
         {renderField(name, 'instructions', true, "Added to every agent's instructions for this project.")}
         {renderField(name, 'paused')}

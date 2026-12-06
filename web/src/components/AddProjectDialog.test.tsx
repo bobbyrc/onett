@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   discardInspect: vi.fn(),
   createProject: vi.fn(),
   createTask: vi.fn(),
+  getConfigDocument: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -70,6 +71,7 @@ beforeEach(() => {
   api.discardInspect.mockResolvedValue(undefined);
   api.createProject.mockResolvedValue({});
   api.createTask.mockResolvedValue({ id: 't1' });
+  api.getConfigDocument.mockResolvedValue({ document: { policies: {} }, version: 'v1' });
 });
 
 afterEach(() => {
@@ -116,6 +118,18 @@ describe('AddProjectDialog', () => {
     expect(screen.getByText('Fill in a command, or choose no setup or checks.')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: /^No setup or checks/ }));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Add home-lab' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('does not show built-in policy claims or allow adding when the policy document is unavailable', async () => {
+    api.getConfigDocument.mockRejectedValue(new Error('config unavailable'));
+    checkReturns(result());
+    open();
+    await screen.findByRole('button', { name: 'Check' });
+    checkRepo('bobbyrc/pimlo');
+    expect(await screen.findByText('Merge policy unavailable.')).toBeTruthy();
+    expect(screen.getByText('Saved merge policies are unavailable. Retry before adding this project.')).toBeTruthy();
+    expect(screen.queryByText('Merges wait for required review and CI.')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add pimlo' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('names the repository field exactly Repository', async () => {

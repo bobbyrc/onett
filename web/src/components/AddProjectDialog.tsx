@@ -49,6 +49,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
   const startTask = useCreateTask();
   const config = useConfigDocument(open);
   const policies = ((config.data?.document as Record<string, unknown> | undefined)?.policies ?? {}) as Record<string, unknown>;
+  const policiesReady = config.data !== undefined && !config.isError;
   const [phase, setPhase] = useState<Phase>('pick');
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState('');
@@ -273,8 +274,14 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 addCommand={addCommand}
               />
               <h3 className="ap-heading">Who merges</h3>
-              <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary}</p>
-              <Advanced result={result} values={values} policies={policies} patch={patch} />
+              {policiesReady ? <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary}</p> : (
+                <div className="callout callout-info" role="alert">
+                  <strong>Merge policy unavailable.</strong> Read the saved policies before adding a project.
+                  <button type="button" className="btn btn-secondary" onClick={() => void config.refetch()}>Retry</button>
+                  <ErrorLine error={config.error} />
+                </div>
+              )}
+              <Advanced result={result} values={values} policies={policies} policiesReady={policiesReady} patch={patch} />
             </>
           ) : null}
           {problems.length > 0 ? (
@@ -291,7 +298,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
           )}
           <div className="ap-foot">
             {result && values ? (
-              <button type="button" className="btn btn-primary" disabled={!!blocker || create.isPending} onClick={add}>
+              <button type="button" className="btn btn-primary" disabled={!!blocker || create.isPending || !policiesReady} onClick={add}>
                 Add {name || result.name}
               </button>
             ) : null}
@@ -311,11 +318,13 @@ function Advanced({
   result,
   values,
   policies,
+  policiesReady,
   patch,
 }: {
   result: InspectResult;
   values: AddProjectValues;
   policies: Record<string, unknown>;
+  policiesReady: boolean;
   patch: (change: Partial<AddProjectValues>) => void;
 }) {
   const branchHint = !result.default_branch
@@ -348,10 +357,12 @@ function Advanced({
         </div>
         <div className="field">
           <span className="field-label">Who merges</span>
-          <select className="config-input" aria-label="Who merges" value={values.policy} onChange={(event) => patch({ policy: event.target.value })}>
-            {mergePolicyChoices(policies).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
-          </select>
-          <p className="field-hint">{resolveMergePolicy(values.policy, policies).summary}</p>
+          {policiesReady ? <>
+            <select className="config-input" aria-label="Who merges" value={values.policy} onChange={(event) => patch({ policy: event.target.value })}>
+              {mergePolicyChoices(policies).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
+            </select>
+            <p className="field-hint">{resolveMergePolicy(values.policy, policies).summary}</p>
+          </> : <p className="field-hint">Saved merge policies are unavailable. Retry before adding this project.</p>}
         </div>
         <div className="field">
           <label className="field-control">

@@ -19,7 +19,7 @@ describe('merge policy summaries', () => {
   });
 
   it('treats configured built-in names as custom and preserves their gates for review', () => {
-    const policy = resolveMergePolicy('supervised', { supervised: { gates: {} } });
+    const policy = resolveMergePolicy('supervised', { supervised: { gates: { high: { merge: true } } } });
     expect(policy.label).toBe('supervised · Custom policy');
     expect(policy.summary).toContain('Review its risk gates in Policies.');
     expect(policy.summary).toContain('Automatic merges still need required review and CI.');

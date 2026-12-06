@@ -114,6 +114,15 @@ describe('project settings map', () => {
     expect([...host.querySelectorAll('.config-field-label')].some((label) => label.textContent === 'Repo')).toBe(true);
   });
 
+  it('can clear the explicit policy to inherit the effective default', () => {
+    render('onett');
+    const policy = host.querySelector('#project-policy-onett') as HTMLSelectElement;
+    expect(policy.value).toBe('default');
+    expect([...policy.options].some((option) => option.value === '' && option.textContent === 'Use default policy')).toBe(true);
+    act(() => { policy.value = ''; policy.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(writes.at(-1)).toMatchObject({ path: ['projects', 'onett', 'policy'], value: undefined });
+  });
+
   it('lists only configured loop overrides and adds a draft at the project loop path', () => {
     render('onett');
     act(() => button('Loop overrides · Issue intake').click());

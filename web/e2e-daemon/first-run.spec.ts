@@ -120,12 +120,14 @@ test('Config → project policy: change it and see it reload live', async () => 
   await page.goto(`${daemon.url}/config?section=projects`);
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
   const policy = page.getByRole('combobox', { name: 'Who merges', exact: true });
-  await policy.selectOption('supervised');
+  await expect(policy).toHaveValue('supervised');
+  await policy.selectOption('default');
+  await expect(policy).toHaveValue('default');
   await saveVisualEditor();
   await page.screenshot({ path: `${SCREENSHOTS}/policy-saved.png` });
   await page.reload();
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
-  await expect(page.getByRole('combobox', { name: 'Who merges', exact: true })).toHaveValue('supervised');
+  await expect(page.getByRole('combobox', { name: 'Who merges', exact: true })).toHaveValue('default');
 });
 
 test('Config → Setup → ntfy: save with a token and send a test notification', async () => {
@@ -182,7 +184,7 @@ test('on disk: onett.yaml and secrets.env hold the setup', async () => {
   expect(yaml).toMatch(/^projects:\s*$/m);
   expect(yaml).toContain('widgets:');
   expect(yaml).toMatch(new RegExp(`repo: ["']?${daemon.repoDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?`));
-  expect(yaml).toMatch(/policy: supervised/);
+  expect(yaml).toMatch(/policy: default/);
   expect(yaml).toContain('type: ntfy');
   expect(yaml).toContain(`topic: ${TOPIC}`);
   expect(yaml).toContain('token_env: NTFY_TOKEN');
