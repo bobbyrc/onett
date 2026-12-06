@@ -115,7 +115,7 @@ function partsFor(input: VerdictInput): Parts {
       lamp: 'off',
       head: 'Cannot reach onett',
       lead: '',
-      rest: 'The page could not load from the daemon. It tries again every 30 seconds. Check that onett is running and that this device can reach it.',
+      rest: 'The page could not load from the daemon. It tries again every 30 seconds.',
     };
   }
   if (unavailable) return { lamp: 'off', head: 'Cannot load Overview', lead: '', rest: 'The board could not load. Try again.' };

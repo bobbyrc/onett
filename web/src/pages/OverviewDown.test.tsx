@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '../keys';
 import { shortTime } from '../lib/activity';
-import type { Approval, ProjectView } from '../types';
+import type { Approval, Problem, ProjectView } from '../types';
 import { Overview } from './Overview';
 
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
@@ -65,10 +65,16 @@ describe('Overview when onett does not answer', () => {
 
   it('retries required reads in place and restores the current verdict after success', async () => {
     let failRequiredReads = true;
+    let holdRetry = false;
+    const pending = new Map<string, (response: Response) => void>();
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
       const path = String(input);
-      if (failRequiredReads && (/\/projects(?:\?|$)/.test(path) || path.includes('/problems') || path.includes('/approvals?'))) {
+      const required = /\/projects(?:\?|$)/.test(path) || path.includes('/problems') || path.includes('/approvals?');
+      if (failRequiredReads && required) {
         return Promise.resolve(new Response('{"error":"server error"}', { status: 500 }));
+      }
+      if (holdRetry && required) {
+        return new Promise<Response>((resolve) => pending.set(path, resolve));
       }
       const body = path.includes('/projects')
         ? [{ name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default', deploy: null, observe: [], paused: false, paused_by: '', counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 } }]
@@ -80,23 +86,74 @@ describe('Overview when onett does not answer', () => {
       return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     });
     const at = Date.now() - 5 * 60_000;
-    show((client) => {
+    const blocked: Problem = {
+      kind: 'blocked_tasks', project: 'alpha', key: 'blocked', title: 'A task is blocked', detail: 'The agent was denied.',
+      count: 1, since: new Date(at - 60_000).toISOString(), tasks: [{ id: 't1', title: 'Fix the check', attempts: 1, max_attempts: 3 }],
+    };
+    const { container } = show((client) => {
       const project: ProjectView = {
         name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default',
         deploy: null, observe: [], paused: false, paused_by: '',
         counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 },
       };
       client.setQueryData(keys.projectsAll, [project], { updatedAt: at });
-      client.setQueryData(keys.problemsAll, [], { updatedAt: at });
+      client.setQueryData(keys.problemsAll, [blocked], { updatedAt: at });
       client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
     });
 
     expect(await screen.findByText('Overview may be out of date')).toBeTruthy();
     expect(screen.queryByText('Nothing is running.')).toBeNull();
     failRequiredReads = false;
-    screen.getByRole('button', { name: 'Try again' }).click();
+    holdRetry = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Trying again…' })).toBeTruthy();
+    expect(screen.getByText('Overview may be out of date')).toBeTruthy();
+    expect(container.querySelector('.ov-need-actions')?.childElementCount).toBe(0);
+    await waitFor(() => expect(pending.size).toBe(3));
+    await act(async () => {
+      for (const [path, resolve] of pending) {
+        const body = path.includes('/projects')
+          ? [{ name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default', deploy: null, observe: [], paused: false, paused_by: '', counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 1 } }]
+          : [];
+        resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+    });
     expect(await screen.findByText('Nothing needs you')).toBeTruthy();
     expect(screen.queryByText('Overview may be out of date')).toBeNull();
+  });
+
+  it('keeps the initial failure and recovery action visible while a retry is pending', async () => {
+    let initial = true;
+    const pending = new Map<string, (response: Response) => void>();
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      const required = path.includes('/projects') || path.includes('/problems') || path.includes('/approvals?');
+      if (required && initial) return Promise.reject(new TypeError('Failed to fetch'));
+      if (required) {
+        return new Promise<Response>((resolve) => {
+          pending.set(path, resolve);
+        });
+      }
+      const body = path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    show(() => {});
+
+    expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
+    initial = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Cannot reach onett')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Trying again…' })).toBeTruthy();
+
+    await waitFor(() => expect(pending.size).toBe(3));
+    await act(async () => {
+      for (const resolve of pending.values()) {
+        const body: unknown[] = [];
+        resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+    });
+    expect(await screen.findByText('No projects yet')).toBeTruthy();
+    expect(screen.queryByText('Cannot reach onett')).toBeNull();
   });
 
   it('does not claim setup is empty when a cached empty project list fails to refresh', async () => {
