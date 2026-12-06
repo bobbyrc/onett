@@ -15,7 +15,7 @@ import { RelTime } from './RelTime';
 const STALE_OUTPUT_MS = 5 * 60_000;
 
 /** `inLane`: the run sits under its project's lane, so the meta line leaves the project out. */
-export function RunItem({ run, scale, now, inLane = false }: { run: Run; scale: number; now: number; inLane?: boolean }) {
+export function RunItem({ run, scale, now, inLane = false, actionsDisabled = false }: { run: Run; scale: number; now: number; inLane?: boolean; actionsDisabled?: boolean }) {
   const task = useTask(run.task_id);
   const cancel = useCancelRun(run.id);
   const canOperate = useCan('operate');
@@ -33,7 +33,7 @@ export function RunItem({ run, scale, now, inLane = false }: { run: Run; scale: 
           {run.task_id ? (task.data?.task.title ?? 'Loading task…') : `Chat with ${agentLabel(run.role)}`}
         </Link>
         {canOperate ? (
-          <Button variant="ghost" confirm disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+          <Button variant="ghost" confirm disabled={actionsDisabled || cancel.isPending} onClick={() => cancel.mutate()}>
             Cancel
           </Button>
         ) : null}

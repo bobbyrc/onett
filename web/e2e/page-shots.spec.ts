@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'overviewDenied' | 'overviewStale' | 'overviewReconnecting' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -32,8 +32,8 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
   const [head, a, b] = path.split('/').filter(Boolean);
   if (head === 'deployments' && variant === 'deploysEmpty') return [];
   // The three Overview states answer from their own state; anything not listed falls through.
-  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
-    const o = d[variant];
+  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad' || variant === 'overviewStale' || variant === 'overviewReconnecting') {
+    const o = variant === 'overviewStale' ? d.overviewBusy : variant === 'overviewReconnecting' ? d.overviewFresh : d[variant];
     if (head === 'control' && o.control) return o.control;
     if (head === 'problems') return o.problems;
     if (head === 'projects') return o.projects;
@@ -129,9 +129,12 @@ const SCREENSHOT_SVG =
 
 async function install(page: Page, variant: Variant) {
   const mockUsers: { username: string; role: string; created_at: string; updated_at: string }[] = [...d.users];
+  const staleReads = new Map<string, number>();
+  let disconnectEvents: (() => Promise<void>) | undefined;
   await mockBackend(page);
   // The stream stays "reconnecting…" until a chat or run watch is confirmed, so answer subscribes.
   await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+    if (variant === 'overviewStale' || variant === 'overviewReconnecting') disconnectEvents = () => ws.close({ code: 1000, reason: 'fixture reconnect' });
     ws.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
       if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
@@ -149,6 +152,12 @@ async function install(page: Page, variant: Variant) {
     }
     if (req.method() !== 'GET') return route.fallback();
     if ((variant === 'overviewDown' || variant === 'tasksDown') && path !== '/auth/state') return route.abort('connectionrefused');
+    if (variant === 'overviewDenied' && path === '/projects') return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"Forbidden"}' });
+    if (variant === 'overviewStale' && /^\/(projects|problems|approvals)(\/|$)/.test(path)) {
+      const reads = staleReads.get(path) ?? 0;
+      staleReads.set(path, reads + 1);
+      if (reads > 0) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
+    }
     if (variant === 'deploysLoading' && path === '/deployments') return new Promise<void>(() => {});
     if (variant === 'deploysError' && path === '/deployments') return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"server error"}' });
     // The Overview lists stay pending for good; the page is shot while it waits.
@@ -160,6 +169,7 @@ async function install(page: Page, variant: Variant) {
     if (body === undefined) return route.fallback();
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  return () => disconnectEvents?.();
 }
 
 // The routes App.tsx declares, minus catch-alls and plain redirects (as scripts/shoot-live.mjs does).
@@ -224,6 +234,9 @@ const SCENES: Scene[] = [
   // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
   { route: '/', variant: 'overviewDown', name: 'overview_down' },
   { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
+  { route: '/', variant: 'overviewDenied', name: 'overview_denied' },
+  { route: '/', variant: 'overviewStale', name: 'overview_stale' },
+  { route: '/', variant: 'overviewReconnecting', name: 'overview_reconnecting' },
   { route: '/tasks', variant: 'emptyTasks', name: 'tasks_empty' },
   // Tasks pages while onett does not answer: the first-load lines, not the raw "Failed to fetch".
   { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },
@@ -263,7 +276,7 @@ for (const vp of VIEWPORTS) {
       for (const scene of SCENES) {
         test(fileName(scene), async ({ page }) => {
           await page.clock.setFixedTime(new Date(d.FROZEN));
-          await install(page, scene.variant);
+          const reconnectEvents = await install(page, scene.variant);
           if (scene.route === '/config') {
             expect(d.configDocument.schema.fields?.map((field) => field.key)).toHaveLength(12);
           }
@@ -281,8 +294,29 @@ for (const vp of VIEWPORTS) {
           if (idle) await page.waitForLoadState('networkidle');
           // Fully loaded: no "Loading…" text and no chat skeleton.
           // The overview_loading scene is the one place that text is the point.
-          if (loadingScene && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText(/Loading/).first()).toBeVisible();
+          if (scene.variant === 'overviewLoading') await expect(page.getByText('Checking what needs you…')).toBeVisible();
+          else if (loadingScene && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText(/Loading/).first()).toBeVisible();
           else if (!loadingScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
+          if (scene.variant === 'overviewStale') {
+            await reconnectEvents();
+            await expect(page.getByText('Overview may be out of date')).toBeVisible();
+            await expect(page.getByText(/Last checked successfully at/)).toBeVisible();
+            await expect(page.getByText(/Nothing needs you/)).toHaveCount(0);
+            await expect(page.locator('.ov-need-actions > *')).toHaveCount(0);
+            await expect(page.getByRole('button', { name: 'Cancel', exact: true }).first()).toBeDisabled();
+          }
+          if (scene.variant === 'overviewReconnecting') {
+            await reconnectEvents();
+            await expect(page.getByText('Live updates reconnecting.')).toBeVisible();
+          }
+          if (scene.variant === 'overviewDown') {
+            await expect(page.getByRole('heading', { name: 'Cannot reach onett' })).toBeVisible();
+            await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+          }
+          if (scene.variant === 'overviewDenied') {
+            await expect(page.getByText('Overview access denied')).toBeVisible();
+            await expect(page.locator('.ov-lanes')).toHaveCount(0);
+          }
           if (scene.variant === 'deploysError') await expect(page.getByText('Could not load deploys.')).toBeVisible();
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {
