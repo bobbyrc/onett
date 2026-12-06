@@ -228,6 +228,43 @@ func ValidateIndependentProjectLoopChanges(text []byte, changes []Change) error 
 	return nil
 }
 
+// ValidateIndependentFactoryLoopChanges refuses edits to factory loop mappings that are
+// shared with project settings through YAML anchors, aliases, or merge keys.
+func ValidateIndependentFactoryLoopChanges(text []byte, changes []Change) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		return fmt.Errorf("parse config: %w", err)
+	}
+	root := &doc
+	if root.Kind == yaml.DocumentNode && len(root.Content) > 0 {
+		root = root.Content[0]
+	}
+	for _, change := range changes {
+		path := change.Path
+		if len(path) < 3 || path[0] != "loops" {
+			continue
+		}
+		node := root
+		for _, segment := range path[:2] {
+			if node.Kind == yaml.AliasNode || node.Kind != yaml.MappingNode {
+				node = nil
+				break
+			}
+			index := mappingIndex(node, segment)
+			if index < 0 {
+				node = nil
+				break
+			}
+			node = node.Content[index+1]
+		}
+		if node == nil || !hasAliasOrMerge(node) {
+			continue
+		}
+		return fmt.Errorf("loops.%s: cannot edit this factory loop independently because its YAML uses an alias or merge key; edit the shared YAML in Config", path[1])
+	}
+	return nil
+}
+
 func hasMergeKey(node *yaml.Node) bool {
 	if node.Kind != yaml.MappingNode {
 		return false

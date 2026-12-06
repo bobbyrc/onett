@@ -185,6 +185,15 @@ func TestProjectLoopEditsRefuseAliasesAndMergeKeys(t *testing.T) {
 	}
 }
 
+func TestFactoryLoopEditsRefuseSharedYAMLMapping(t *testing.T) {
+	text := []byte("loops:\n  issue_intake: &intake\n    every: 12m\n    enabled: true\nprojects:\n  example:\n    loops:\n      issue_intake: *intake\n")
+	err := ValidateIndependentFactoryLoopChanges(text, []Change{{
+		Op: "set", Path: []string{"loops", "issue_intake", "every"}, Value: "10m",
+	}})
+	require.ErrorContains(t, err, "cannot edit this factory loop independently")
+	require.ErrorContains(t, err, "edit the shared YAML in Config")
+}
+
 func TestProblemsFromValidateErrorHasPaths(t *testing.T) {
 	_, err := Parse([]byte(`
 limits:

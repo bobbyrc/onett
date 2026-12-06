@@ -125,6 +125,9 @@ func (s *server) patchConfigDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.saveConfig(w, r, in.Version, func(current []byte) ([]byte, error) {
+		if err := config.ValidateIndependentFactoryLoopChanges(current, in.Changes); err != nil {
+			return nil, err
+		}
 		if err := config.ValidateIndependentProjectLoopChanges(current, in.Changes); err != nil {
 			return nil, err
 		}
