@@ -109,13 +109,45 @@ stop_daemon() {
   exit 1
 }
 
+# Open the capture file before running the command, so a failed redirection cannot skip it.
+# Keep the descriptor local to this subshell. Stdout goes to the capture for a launch and
+# stays separate for a health probe, where it carries the response body.
+capture_restart_diagnostics() (
+  local diagnostics=$1 output_fd=$2
+  shift 2
+  if ! { exec 3>"$diagnostics"; } 2>/dev/null; then
+    exec 3>/dev/null
+  fi
+  "$@" 2>&3 >&"$output_fd" 3>&-
+)
+
+log_restart_diagnostics() {
+  local diagnostics=$1
+  if [ ! -f "$diagnostics" ]; then
+    echo "update.sh: restart diagnostic output unavailable" >&2
+  elif [ -s "$diagnostics" ]; then
+    tail -c 512 "$diagnostics" >&2 || true
+    echo >&2
+  fi
+}
+
 # restart_daemon restarts the daemon on the binary now at $bin and waits until it answers with
-# version $1. Under launchd, killing the daemon would only make launchd start it again, so the
-# service is restarted through launchd (`onett service install` on an installed service).
+# version $1. $2 labels the attempt as candidate or rollback in the log. Under launchd, killing
+# the daemon would only make launchd start it again, so restart through `onett service install`.
 restart_daemon() {
+  local expected=$1 phase=$2 status observed probe attempt
+  local diagnostics=$tmp/restart-diagnostics probe_output
+  mkdir -p "$diagnostics" 2>/dev/null || true
+  restart_failure="daemon launch failed"
   if [ "$service" = yes ]; then
-    "$bin" service install >/dev/null || return 1
+    capture_restart_diagnostics "$diagnostics/$phase-launch" 3 "$bin" service install || {
+      status=$?
+      echo "update.sh: $phase ($expected) launch failed (exit $status; daemon log: $log)" >&2
+      log_restart_diagnostics "$diagnostics/$phase-launch"
+      return 1
+    }
   else
+    echo "update.sh: $phase ($expected) restarting on port $port"
     stop_daemon
     if [ -x "$DOGFOOD/run-daemon.sh" ]; then
       nohup "$DOGFOOD/run-daemon.sh" >>"$log" 2>&1 </dev/null &
@@ -124,10 +156,27 @@ restart_daemon() {
     fi
     disown
   fi
-  for _ in $(seq 1 60); do
-    [ "$(curl -sf "http://$addr/api/v1/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')" = "$1" ] && return 0
+  restart_failure="daemon health check failed"
+  for attempt in $(seq 1 60); do
+    # Only the final probe's output is reported. Its file has no earlier output to misattribute.
+    probe_output=/dev/null
+    if [ "$attempt" -eq 60 ]; then
+      probe_output=$diagnostics/$phase-probe
+    fi
+    if observed=$(capture_restart_diagnostics "$probe_output" 1 curl -sfS "http://$addr/api/v1/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'); then
+      if [ "$observed" = "$expected" ]; then
+        echo "update.sh: $phase ($expected) is healthy"
+        return 0
+      fi
+      probe="reported version: ${observed:-missing}"
+    else
+      probe="probe exited $?"
+    fi
     sleep 0.5
   done
+  printf 'update.sh: %s (%s) health check failed at %s (%.160s; daemon log: %s)\n' \
+    "$phase" "$expected" "$addr" "$probe" "$log" >&2
+  log_restart_diagnostics "$diagnostics/$phase-probe"
   return 1
 }
 
@@ -156,11 +205,11 @@ preflight_state() {
 }
 
 # rollback puts the previous binary back and restarts the daemon on it. $1 is the reason for the
-# result file, empty for a daemon that did not come up.
+# result file.
 rollback() {
-  write_result rolled_back "${1:-}"
+  write_result rolled_back "$1"
   cp "$bin.prev" "$bin.new" && mv "$bin.new" "$bin"
-  restart_daemon "$old" || echo "update.sh: $old did not come up either" >&2
+  restart_daemon "$old" rollback
 }
 
 old=$("$bin" version | awk '{print $2}')
@@ -170,9 +219,9 @@ preflight_before=$(preflight_state)
 cp "$bin" "$bin.prev"
 cp "$tmp/onett" "$bin.new" && mv "$bin.new" "$bin"
 write_result ok
-if ! restart_daemon "$new"; then
-  echo "update.sh: $new did not come up healthy; restoring $old (see $log)" >&2
-  rollback
+if ! restart_daemon "$new" candidate; then
+  echo "update.sh: restoring $old" >&2
+  rollback "$restart_failure"
   exit 1
 fi
 # The new daemon runs its first preflight when the scheduler next passes; give it 30 seconds.
