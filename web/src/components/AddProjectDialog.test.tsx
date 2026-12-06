@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keys } from '../keys';
 
 const api = vi.hoisted(() => ({
   listGithubRepos: vi.fn(),
@@ -10,6 +11,7 @@ const api = vi.hoisted(() => ({
   discardInspect: vi.fn(),
   createProject: vi.fn(),
   createTask: vi.fn(),
+  getConfigDocument: vi.fn(),
 }));
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), ...api }));
 
@@ -45,8 +47,7 @@ function checkReturns(r: ReturnType<typeof result>) {
   });
 }
 
-function wrap(ui: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function wrap(ui: React.ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{ui}</MemoryRouter>
@@ -70,6 +71,7 @@ beforeEach(() => {
   api.discardInspect.mockResolvedValue(undefined);
   api.createProject.mockResolvedValue({});
   api.createTask.mockResolvedValue({ id: 't1' });
+  api.getConfigDocument.mockResolvedValue({ document: { policies: {} }, version: 'v1' });
 });
 
 afterEach(() => {
@@ -116,6 +118,44 @@ describe('AddProjectDialog', () => {
     expect(screen.getByText('Fill in a command, or choose no setup or checks.')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: /^No setup or checks/ }));
     await waitFor(() => expect((screen.getByRole('button', { name: 'Add home-lab' }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('does not show built-in policy claims or allow adding when the policy document is unavailable', async () => {
+    api.getConfigDocument.mockRejectedValue(new Error('config unavailable'));
+    checkReturns(result());
+    open();
+    await screen.findByRole('button', { name: 'Check' });
+    checkRepo('bobbyrc/pimlo');
+    expect(await screen.findByText('Merge policy unavailable.')).toBeTruthy();
+    expect(screen.getByText('Saved merge policies are unavailable. Retry before adding this project.')).toBeTruthy();
+    expect(screen.queryByText('Merges wait for required review and CI.')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add pimlo' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('waits for a fresh policy read before showing policy claims or allowing Add', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    client.setQueryData(keys.configDocument, {
+      document: { policies: { supervised: { gates: { high: { merge: true } } } } }, version: 'cached',
+    });
+    let resolveConfig!: (value: { document: { policies: Record<string, unknown> }; version: string }) => void;
+    api.getConfigDocument.mockReturnValue(new Promise((resolve) => { resolveConfig = resolve; }));
+    checkReturns(result());
+    wrap(<AddProjectDialog open onClose={() => {}} existing={[]} />, client);
+    await screen.findByRole('button', { name: 'Check' });
+    checkRepo('bobbyrc/pimlo');
+    expect(await screen.findByText('Merge policy unavailable.')).toBeTruthy();
+    expect(screen.queryByText(/wait for your approval/i)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add pimlo' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveConfig({
+        document: { policies: { supervised: { gates: { high: { merge: true } } } } },
+        version: 'fresh',
+      });
+    });
+    expect(await screen.findAllByText(/Review its risk gates in Policies/)).toHaveLength(2);
+    expect(screen.getByText(/supervised · Custom policy\./)).toBeTruthy();
+    expect(screen.queryByText(/wait for your approval/i)).toBeNull();
   });
 
   it('names the repository field exactly Repository', async () => {

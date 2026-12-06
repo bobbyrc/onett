@@ -25,6 +25,7 @@ import { HelpText } from './HelpText';
 import { SecretPicker } from './SecretPicker';
 import { useAgents } from '../../queries';
 import { ProjectEntry, type ProjectSectionView } from './ProjectEntry';
+import { mergePolicyChoices, resolveMergePolicy } from '../../lib/mergePolicy';
 
 export interface EditContext {
   /** The file with the pending changes applied: what the inputs show. */
@@ -430,6 +431,7 @@ function ProjectMapEditor({
   const [renameError, setRenameError] = useState<string | null>(null);
   const projectPath = (name: string): Path => [...path, name];
   const projectValue = (name: string) => projects[name] ?? {};
+  const policyMap = ((ctx.draft as Record<string, unknown> | undefined)?.policies ?? {}) as Record<string, unknown>;
   const problemKeys = [...ctx.problems.keys()];
   const hasProblems = (name: string, keys: string[]) =>
     keys.some((key) => hasProblemUnder(problemKeys, [...projectPath(name), key]));
@@ -450,6 +452,7 @@ function ProjectMapEditor({
   const count = (v: unknown) => Array.isArray(v) ? v.length : 0;
   const summaries = (name: string): { rowSummary: string; sections: ProjectSectionView[] } => {
     const project = projectValue(name);
+    const policy = resolveMergePolicy(project.policy, policyMap);
     const loopNode = field('loops');
     const loopValues = (project.loops ?? {}) as Record<string, unknown>;
     const loopFields = (loopNode?.fields ?? []).filter((loop) => Object.hasOwn(loopValues, loop.key));
@@ -464,7 +467,7 @@ function ProjectMapEditor({
     const deploySummary = deploy?.type === 'command' ? 'Run a command' : deploy?.type === 'noop' ? 'No deploy' : 'No deploy';
     const repo = typeof project.repo === 'string' && project.repo ? project.repo : 'Repository not set';
     const branch = typeof project.default_branch === 'string' && project.default_branch ? project.default_branch : 'main';
-    const rowSummary = [repo, branch, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
+    const rowSummary = [repo, branch, policy.label, deploySummary, `${checkCount} ${checkCount === 1 ? 'check' : 'checks'}`].join(' · ');
     const observerSummary = observers.map((observer) => String(observer.name || observer.type || 'observer')).join(', ') || 'none';
     const agentSummary = [...Object.keys(roles), ...Object.keys(routing).map((key) => `${key} route`)].join(', ') || 'none';
     const byId = (id: string, title: string, keys: string[], summary: string, content: ReactNode): ProjectSectionView => ({
@@ -475,10 +478,18 @@ function ProjectMapEditor({
       hasProblem: hasProblems(name, keys),
     });
     const groups = [
-      byId('basics', 'Basics', ['repo', 'default_branch', 'policy', 'instructions', 'paused'], '', <>
+      byId('basics', 'Basics', ['repo', 'default_branch', 'policy', 'instructions', 'paused'], policy.label, <>
         {renderField(name, 'repo')}
         {renderField(name, 'default_branch')}
-        {renderField(name, 'policy')}
+        <div className="config-field">
+          <label className="config-field-label" htmlFor={`project-policy-${name}`}>Who merges</label>
+          <select id={`project-policy-${name}`} className="config-input" value={typeof project.policy === 'string' && project.policy ? project.policy : ''} onChange={(event) => event.target.value ? ctx.setValue([...projectPath(name), 'policy'], event.target.value) : ctx.clearValue([...projectPath(name), 'policy'])}>
+            <option value="">Use default policy</option>
+            {typeof project.policy === 'string' && project.policy && !Object.hasOwn(policyMap, project.policy) && !['default', 'supervised'].includes(project.policy) ? <option value={project.policy}>{project.policy} · Custom policy</option> : null}
+            {mergePolicyChoices(policyMap).map((choice) => <option key={choice.name} value={choice.name}>{choice.label}</option>)}
+          </select>
+          <p className="config-field-help">Projects without a policy use {resolveMergePolicy(undefined, policyMap).label}. {policy.summary}</p>
+        </div>
         {renderField(name, 'instructions', true, "Added to every agent's instructions for this project.")}
         {renderField(name, 'paused')}
       </>),

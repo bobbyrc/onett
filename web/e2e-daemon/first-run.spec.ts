@@ -119,9 +119,15 @@ test('Config → Agents & routing: add a fake harness and an agent that uses it'
 test('Config → project policy: change it and see it reload live', async () => {
   await page.goto(`${daemon.url}/config?section=projects`);
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
-  await page.getByRole('textbox', { name: 'Policy' }).fill('default');
+  const policy = page.getByRole('combobox', { name: 'Who merges', exact: true });
+  await expect(policy).toHaveValue('supervised');
+  await policy.selectOption('default');
+  await expect(policy).toHaveValue('default');
   await saveVisualEditor();
   await page.screenshot({ path: `${SCREENSHOTS}/policy-saved.png` });
+  await page.reload();
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await expect(page.getByRole('combobox', { name: 'Who merges', exact: true })).toHaveValue('default');
 });
 
 test('Config → Setup → ntfy: save with a token and send a test notification', async () => {
