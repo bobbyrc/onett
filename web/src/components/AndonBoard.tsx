@@ -22,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, runState = 'current', countAvailable = true }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countAvailable?: boolean }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, runState = 'current', countState = 'current' }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countState?: 'checking' | 'current' | 'unavailable' }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -42,7 +42,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
     );
   }
 
-  const activityKnown = runState === 'current' && countAvailable;
+  const activityKnown = runState === 'current' && countState === 'current';
   const board = boardLanes(projects.data, needs, runs, activityKnown);
   // "Start here" shows only when there is a choice to make.
   const firstKey = needs.length >= 2 ? needs[0].key : '';
@@ -51,12 +51,13 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
     <section className="ov-lanes" aria-label="Projects">
       {board.lanes.map((lane) => {
         const detail = lampDetail(lane.project, lane.state);
+        const laneCount = lane.state.label === 'idle' && !activityKnown ? activityMessage(runState, countState) : lane.state.label;
         return (
           <div key={lane.project.name} className="ov-lane">
             <Link to={`/tasks?project=${encodeURIComponent(lane.project.name)}`} className={`board-window lamp-${lane.state.lamp}`}>
               <span className="board-lamp" aria-hidden="true" />
               <span className="board-name">{lane.project.name}</span>
-              <span className="board-count">{lane.state.label}</span>
+              <span className="board-count">{laneCount}</span>
               {detail ? <span className="board-detail">{detail}</span> : null}
               <DeployLine project={lane.project} last={latest.get(lane.project.name)} allDeploys={allDeploys} />
             </Link>
@@ -67,7 +68,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 <p className="ov-none">Nothing needs you here.</p>
               )}
             </div>
-            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} runState={runState} countAvailable={countAvailable} />
+            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} runState={runState} countState={countState} />
           </div>
         );
       })}
@@ -76,12 +77,12 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
           <div className="board-window lamp-run">
             <span className="board-lamp" aria-hidden="true" />
             <span className="board-name">No project</span>
-            <span className="board-count">{runState === 'unavailable' ? 'Last known runs' : runState === 'denied' ? 'Active runs access denied' : runState === 'checking' || !countAvailable ? 'Checking active runs…' : `${board.loose.length} running`}</span>
+            <span className="board-count">{board.loose.length && (runState === 'unavailable' || countState === 'unavailable') ? 'Last known runs' : activityKnown ? `${board.loose.length} running` : activityMessage(runState, countState)}</span>
           </div>
           <div className="ov-needs">
             <p className="ov-none">Runs that belong to no project.</p>
           </div>
-          <Flight runs={board.loose} queued={0} scale={scale} now={now} runState={runState} countAvailable={countAvailable} />
+          <Flight runs={board.loose} queued={0} scale={scale} now={now} runState={runState} countState={countState} />
         </div>
       ) : null}
       {board.quiet.length > 0 ? (
@@ -95,7 +96,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 <Link to={`/tasks?project=${encodeURIComponent(project.name)}`}>{project.name}</Link>
               </Fragment>
             ))}
-            {activityKnown ? ' · no work in flight' : runState === 'checking' || !countAvailable && runState === 'current' ? ' · checking active runs…' : runState === 'denied' ? ' · active runs access denied' : ' · active runs unavailable'}
+            {activityKnown ? ' · no work in flight' : ` · ${activityMessage(runState, countState)}`}
           </span>
         </div>
       ) : null}
@@ -104,8 +105,15 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
 }
 
 /** What is running in a lane, and how much waits behind it. */
-function Flight({ runs, queued, scale, now, runState = 'current', countAvailable = true }: { runs: Run[]; queued: number; scale: number; now: number; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countAvailable?: boolean }) {
-  const note = runState === 'checking' || (!countAvailable && runState === 'current') ? 'Checking active runs…' : runState === 'denied' ? 'Active runs access denied' : runState === 'unavailable' ? runs.length ? 'Last known runs · Could not load active runs' : 'Could not load active runs' : runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
+function activityMessage(runState: 'checking' | 'current' | 'unavailable' | 'denied', countState: 'checking' | 'current' | 'unavailable') {
+  if (runState === 'denied') return 'Active runs access denied';
+  if (runState === 'unavailable' || countState === 'unavailable') return 'Active runs unavailable';
+  if (runState === 'checking' || countState === 'checking') return 'Checking active runs…';
+  return 'No work in flight';
+}
+
+function Flight({ runs, queued, scale, now, runState = 'current', countState = 'current' }: { runs: Run[]; queued: number; scale: number; now: number; runState?: 'checking' | 'current' | 'unavailable' | 'denied'; countState?: 'checking' | 'current' | 'unavailable' }) {
+  const note = runState === 'denied' ? 'Active runs access denied' : runState === 'unavailable' || countState === 'unavailable' ? runs.length ? 'Last known runs · Could not load active runs' : 'Could not load active runs' : runState === 'checking' || countState === 'checking' ? 'Checking active runs…' : runs.length === 0 ? (queued > 0 ? `Nothing running. ${queued} queued.` : 'Nothing running.') : queued > 0 ? `${queued} queued` : '';
   return (
     <div className="ov-flight">
       <p className="ov-label">In flight</p>

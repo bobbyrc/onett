@@ -74,11 +74,15 @@ describe('verdictFor, before any need', () => {
 
   it('says nothing needs you and the line is paused', () => {
     expect(verdictFor(input({ paused: true, activeRuns: 2 }))).toMatchObject({
-      lamp: 'off',
+      lamp: 'run',
       head: 'Nothing needs you',
       lead: '',
-      rest: 'The line is paused: no new runs start.',
+      rest: 'The line is paused: no new runs start. 2 runs are active.',
     });
+  });
+
+  it('keeps the pause explanation alongside pending activity', () => {
+    expect(verdictFor(input({ paused: true, activeRuns: undefined, activeRunsPending: true })).rest).toBe('The line is paused: no new runs start. Checking active runs…');
   });
 
   it('counts active runs when nothing needs you', () => {

@@ -129,19 +129,19 @@ function partsFor(input: VerdictInput): Parts {
 
   const count = needs.length;
   if (count === 0) {
-    if (paused) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'The line is paused: no new runs start.' };
-    if (activeRuns === undefined) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: activeRunsPending ? 'Checking active runs…' : 'Active runs unavailable.' };
+    const pause = paused ? 'The line is paused: no new runs start.' : '';
+    if (activeRuns === undefined) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, activeRunsPending ? 'Checking active runs…' : 'Active runs unavailable.'].filter(Boolean).join(' ') };
     if (activeRuns > 0) {
       return {
         lamp: 'run',
         head: 'Nothing needs you',
         lead: '',
-        rest: activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`,
+        rest: [pause, activeRuns === 1 ? '1 run is active.' : `${activeRuns} runs are active.`].filter(Boolean).join(' '),
         };
     }
-    if (runsLoaded === false) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: runListPending ? 'Checking active runs…' : 'Could not load active runs.' };
-    if (activeRunsPresent) return { lamp: 'run', head: 'Nothing needs you', lead: '', rest: 'Last known runs are still listed below.' };
-    return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: 'Nothing is running.' };
+    if (runsLoaded === false) return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, runListPending ? 'Checking active runs…' : 'Could not load active runs.'].filter(Boolean).join(' ') };
+    if (activeRunsPresent) return { lamp: 'run', head: 'Nothing needs you', lead: '', rest: [pause, 'Last known runs are still listed below.'].filter(Boolean).join(' ') };
+    return { lamp: 'off', head: 'Nothing needs you', lead: '', rest: [pause, 'Nothing is running.'].filter(Boolean).join(' ') };
   }
 
   const top = needs[0];

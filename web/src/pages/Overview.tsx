@@ -96,7 +96,7 @@ export function Overview() {
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
       <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
-      <AndonBoard needs={needs} runs={runDenied ? [] : runs.data ?? []} runState={runState} countAvailable={countAvailable} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
+      <AndonBoard needs={needs} runs={runDenied ? [] : runs.data ?? []} runState={runState} countState={stats.isError ? 'unavailable' : stats.isPending && !stats.data ? 'checking' : 'current'} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
       <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="ov-foot">
         <HeartbeatCard />
