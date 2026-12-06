@@ -97,7 +97,7 @@ export function Overview() {
   }
 
   const loading = firstPending && lists.some((q) => !q.data);
-  const headline = confirmedEmpty ? verdict : loading ? { ...verdict, lamp: 'off' as const, head: 'Checking what needs you…', lead: '', rest: '', then: [], more: 0, tail: '' } : showingStale ? { ...verdict, lamp: 'off' as const, head: 'Overview may be out of date', lead: '', rest: `Last checked successfully at ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Showing the last available information.`, then: [], more: 0, tail: '' } : verdict;
+  const headline = showingStale ? { ...verdict, lamp: 'off' as const, head: 'Overview may be out of date', lead: '', rest: `Last checked successfully at ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Showing the last available information.`, then: [], more: 0, tail: '' } : confirmedEmpty ? verdict : loading ? { ...verdict, lamp: 'off' as const, head: 'Checking what needs you…', lead: '', rest: '', then: [], more: 0, tail: '' } : verdict;
 
   return (
     <div className="overview">

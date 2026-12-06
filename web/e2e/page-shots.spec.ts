@@ -298,6 +298,10 @@ for (const vp of VIEWPORTS) {
             await page.clock.runFor(30_000);
             await expect(page.getByText('Overview may be out of date')).toBeVisible();
           }
+          if (scene.variant === 'overviewDown' || scene.variant === 'overviewServerError') {
+            await expect(page.getByRole('heading', { name: 'Cannot reach onett' })).toBeVisible({ timeout: 15_000 });
+            await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+          }
           if (scene.route === '/agents') await expect(page.getByText('Command found', { exact: true }).first()).toBeVisible();
           // A disconnected Overview fixture is expected to keep the sidebar reconnecting.
           const liveClass = scene.variant === 'overviewReconnect' ? '.live.live-off' : '.live.live-on';
@@ -305,7 +309,8 @@ for (const vp of VIEWPORTS) {
           // Chat threads fetch each run's log after the conversation loads, so settle twice.
           // (Requests that never answer keep the network from going idle, so the loading scene skips this.)
           const loadingScene = scene.variant === 'overviewLoading' || scene.variant === 'deploysLoading';
-          const idle = !loadingScene;
+          const initialErrorScene = scene.variant === 'overviewDown' || scene.variant === 'overviewServerError';
+          const idle = !loadingScene && !initialErrorScene;
           if (idle) await page.waitForLoadState('networkidle');
           await page.waitForTimeout(400);
           if (idle) await page.waitForLoadState('networkidle');
@@ -313,7 +318,7 @@ for (const vp of VIEWPORTS) {
           // shows the required-read status in the board headline.
           if (scene.variant === 'overviewLoading' && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText('Checking what needs you…')).toBeVisible();
           else if (scene.variant === 'deploysLoading' && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText('Loading deploys…')).toBeVisible();
-          else if (!loadingScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
+          else if (!loadingScene && !initialErrorScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
           if (scene.variant === 'deploysError') await expect(page.getByText('Could not load deploys.')).toBeVisible();
           await expect(page.locator('.chat-skel')).toHaveCount(0);
           if (scene.press) {

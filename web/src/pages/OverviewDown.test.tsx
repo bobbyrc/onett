@@ -186,6 +186,46 @@ describe('Overview when onett does not answer', () => {
     expect(await screen.findByText('No projects yet')).toBeTruthy();
   });
 
+  it('keeps the stale alert while a retry confirms an empty project list before other reads settle', async () => {
+    let phase = 0;
+    let finishProblems!: (response: Response) => void;
+    let finishApprovals!: (response: Response) => void;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (phase === 0 && /\/(projects|problems|approvals)(\?|$)/.test(path)) return Promise.resolve(new Response('unavailable', { status: 500 }));
+      if (path.includes('/projects')) return Promise.resolve(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (path.includes('/problems')) return new Promise<Response>((resolve) => { finishProblems = resolve; });
+      if (path.includes('/approvals?')) return new Promise<Response>((resolve) => { finishApprovals = resolve; });
+      const body = path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    const at = Date.now() - 5 * 60_000;
+    const project: ProjectView = {
+      name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default',
+      deploy: null, observe: [], paused: false, paused_by: '',
+      counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 },
+    };
+    client.setQueryData(keys.projectsAll, [project], { updatedAt: at });
+    client.setQueryData(keys.problemsAll, [], { updatedAt: at });
+    client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    client.setQueryData(keys.stats, { tasks_by_status: {}, active_runs: 0, approvals_pending: 0, cost_today_usd: 0, subscription_cost_today_usd: 0, paused: false, pause: null, preflight: [], holds: [], owner_unreachable: false, blocked_goals: [] });
+    render(<QueryClientProvider client={client}><MemoryRouter><Overview /></MemoryRouter></QueryClientProvider>);
+    void client.refetchQueries({ queryKey: keys.projectsAll });
+    void client.refetchQueries({ queryKey: keys.problemsAll });
+    void client.refetchQueries({ queryKey: keys.approvalList('pending') });
+    await waitFor(() => expect(screen.getByText('Overview may be out of date')).toBeTruthy());
+    phase = 1;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Trying again…' })).toBeTruthy();
+    expect(screen.getByText('Overview may be out of date')).toBeTruthy();
+    expect(screen.getByText(/Last checked successfully at/)).toBeTruthy();
+    expect(screen.queryByText('No projects yet')).toBeNull();
+    finishProblems(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    finishApprovals(new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    expect(await screen.findByText('No projects yet')).toBeTruthy();
+  });
+
   it('keeps confirmed empty setup copy while attention reads are pending or fail', async () => {
     let resolveApprovals!: (response: Response) => void;
     const approvalsResponse = new Promise<Response>((resolve) => { resolveApprovals = resolve; });
