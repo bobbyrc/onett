@@ -182,6 +182,79 @@ func ApplyChanges(text []byte, changes []Change) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// ValidateIndependentProjectLoopChanges refuses project loop edits whose YAML aliases or merge
+// keys make the affected mapping shared with another setting. DocumentTree expands those YAML
+// constructs, so a client cannot safely determine whether a leaf edit is isolated.
+func ValidateIndependentProjectLoopChanges(text []byte, changes []Change) error {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		return fmt.Errorf("parse config: %w", err)
+	}
+	for _, change := range changes {
+		path := change.Path
+		if len(path) < 4 || path[0] != "projects" || path[2] != "loops" {
+			continue
+		}
+		node := &doc
+		unsafe := false
+		var loopNode *yaml.Node
+		for pathIndex, segment := range path {
+			if node.Kind == yaml.DocumentNode {
+				if len(node.Content) == 0 {
+					break
+				}
+				node = node.Content[0]
+			}
+			if node.Kind == yaml.AliasNode || node.Anchor != "" || hasMergeKey(node) {
+				unsafe = true
+				break
+			}
+			childIndex := mappingIndex(node, segment)
+			if childIndex < 0 {
+				break
+			}
+			node = node.Content[childIndex+1]
+			if pathIndex == 3 {
+				loopNode = node
+			}
+		}
+		if !unsafe && hasAliasOrMerge(loopNode) {
+			unsafe = true
+		}
+		if unsafe {
+			return fmt.Errorf("projects.%s.loops.%s: cannot edit this loop independently because its YAML uses an alias or merge key; edit the shared YAML in Config", path[1], path[3])
+		}
+	}
+	return nil
+}
+
+func hasMergeKey(node *yaml.Node) bool {
+	if node.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == "<<" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAliasOrMerge(node *yaml.Node) bool {
+	if node == nil {
+		return false
+	}
+	if node.Kind == yaml.AliasNode || node.Anchor != "" || hasMergeKey(node) {
+		return true
+	}
+	for _, child := range node.Content {
+		if hasAliasOrMerge(child) {
+			return true
+		}
+	}
+	return false
+}
+
 // setAt sets the value at path under root, creating missing mappings on the way.
 func setAt(root *yaml.Node, path []string, value any) error {
 	parent := root

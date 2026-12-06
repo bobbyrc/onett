@@ -140,6 +140,51 @@ func TestApplyChangesRoundTripParses(t *testing.T) {
 	assert.Equal(t, 5, cfg.Limits.MaxAttempts)
 }
 
+func TestProjectLoopEditsRefuseAliasesAndMergeKeys(t *testing.T) {
+	tests := []struct {
+		name       string
+		text       string
+		path       []string
+		patchFails bool
+	}{
+		{
+			name: "anchor owner with alias consumer",
+			text: "projects:\n  alpha:\n    loops:\n      issue_intake: &intake\n        every: 12m\n        enabled: false\n  beta:\n    loops:\n      issue_intake: *intake\n",
+			path: []string{"projects", "alpha", "loops", "issue_intake", "every"},
+		},
+		{
+			name:       "alias consumer",
+			text:       "projects:\n  alpha:\n    loops:\n      issue_intake: &intake\n        every: 12m\n        enabled: false\n  beta:\n    loops:\n      issue_intake: *intake\n",
+			path:       []string{"projects", "beta", "loops", "issue_intake", "every"},
+			patchFails: true,
+		},
+		{
+			name: "nested merge",
+			text: "projects:\n  alpha:\n    loops:\n      issue_intake:\n        <<:\n          <<: {enabled: false, label: shared}\n          every: 12m\n",
+			path: []string{"projects", "alpha", "loops", "issue_intake", "every"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			change := Change{Op: "set", Path: tt.path, Value: "10m"}
+			err := ValidateIndependentProjectLoopChanges([]byte(tt.text), []Change{change})
+			require.ErrorContains(t, err, "cannot edit this loop independently")
+			require.ErrorContains(t, err, "edit the shared YAML in Config")
+
+			// The document API expands aliases and merges; accepting the edit could change
+			// another project or fail after a partially understood alias path.
+			next, err := ApplyChanges([]byte(tt.text), []Change{change})
+			if tt.patchFails {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			_, err = DocumentTree(next)
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestProblemsFromValidateErrorHasPaths(t *testing.T) {
 	_, err := Parse([]byte(`
 limits:
