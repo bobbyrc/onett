@@ -2,7 +2,7 @@ import './Overview.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getEventsHistory, listProblems } from '../api';
+import { ApiError, getEventsHistory, listProblems } from '../api';
 import { subscribe } from '../events';
 import { keys } from '../keys';
 import { useCan } from '../auth';
@@ -41,7 +41,13 @@ export function Overview() {
   const stats = useStats();
   const control = useControl();
   const now = useNow();
-  const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const needs = useMemo(
+    () => buildNeeds(
+      problems.error instanceof ApiError && problems.error.status === 403 ? [] : problems.data ?? [],
+      approvals.error instanceof ApiError && approvals.error.status === 403 ? [] : approvals.data ?? [],
+    ),
+    [problems.data, problems.error, approvals.data, approvals.error],
+  );
   const orderedNeeds = useMemo(() => {
     const board = boardLanes(projects.data ?? [], needs, runs.data ?? []);
     const inBoardOrder = board.lanes.flatMap((lane) => lane.needs);

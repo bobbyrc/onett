@@ -29,7 +29,7 @@ export function BoardVerdict({ verdict, availableNeedKeys }: { verdict: Verdict;
         </h2>
         <p className="ov-verdict-text">
           {verdict.lead ? <b>{verdict.lead}</b> : null}
-          {verdict.lead && verdict.rest ? ' ' : null}
+          {verdict.lead ? ' ' : null}
           {verdict.rest}
           {first ? (
             <>{verdict.rest ? ' ' : null}<a className="ov-verdict-link" href={`#${first.target}`} onClick={(event) => jump(event, first.target)}>Go to first item</a></>
@@ -45,7 +45,7 @@ export function BoardVerdict({ verdict, availableNeedKeys }: { verdict: Verdict;
                   </a>
                 </Fragment>
               ))}
-              {more > 0 ? ` … and ${more} more.` : '.'}
+              {more > 0 ? ` … and ${more} more below.` : '.'}
             </>
           ) : null}
           {tail ? ` ${tail}` : null}

@@ -59,7 +59,7 @@ describe('BoardVerdict', () => {
       </div>,
     );
     expect(document.querySelector('.ov-verdict-text')?.textContent).toBe(
-      '2 tasks on onett are blocked: Start there. Go to first item Also needs attention: Goal blocked on onett · Merge approval on onett … and 2 more. The line is paused: no new runs start.',
+      '2 tasks on onett are blocked: Start there. Go to first item Also needs attention: Goal blocked on onett · Merge approval on onett … and 2 more below. The line is paused: no new runs start.',
     );
     fireEvent.click(screen.getByRole('link', { name: 'Merge approval on onett' }));
     expect(scroll).toHaveBeenCalled();
@@ -72,5 +72,15 @@ describe('BoardVerdict', () => {
     render(<BoardVerdict verdict={{ ...verdict, then: [{ label: 'Unavailable', target: 'need-missing' }] }} availableNeedKeys={new Set(['k1'])} />);
     expect(screen.getByRole('link', { name: 'Go to first item' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Unavailable' })).toBeNull();
+  });
+
+  it('puts a space after the lead when the first link follows it directly', () => {
+    render(<BoardVerdict verdict={{ ...verdict, rest: '' }} />);
+    expect(document.querySelector('.ov-verdict-text')?.textContent).toBe('2 tasks on onett are blocked: Go to first item');
+  });
+
+  it('says omitted needs are below the listed links', () => {
+    render(<BoardVerdict verdict={{ ...verdict, then: [{ label: 'Another item', target: 'need-a' }], more: 1 }} />);
+    expect(document.querySelector('.ov-verdict-text')?.textContent).toContain('… and 1 more below.');
   });
 });

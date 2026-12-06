@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keys } from '../keys';
 import { shortTime } from '../lib/activity';
-import type { Approval, ProjectView } from '../types';
+import type { Approval, Problem, ProjectView } from '../types';
 import { Overview } from './Overview';
 
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
@@ -109,6 +109,39 @@ describe('Overview when onett does not answer', () => {
     expect(screen.queryByText('No projects yet')).toBeNull();
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
+  });
+
+  it('removes cached problem rows and verdict links after a problems 403', async () => {
+    let problemReads = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/problems') && problemReads++ > 0) {
+        return Promise.resolve(new Response(JSON.stringify({ error: 'Overview access denied' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
+      }
+      const body = path.includes('/projects')
+        ? [{ name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default', deploy: null, observe: [], paused: false, paused_by: '', counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 1 } }]
+        : path.includes('/control')
+          ? { paused: false, pause: null }
+          : path.includes('/stats')
+            ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 }
+            : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    const problem: Problem = {
+      kind: 'blocked_tasks', project: 'alpha', key: 'blocked_tasks:alpha:t1', title: 'stale problem', detail: '', count: 1,
+      since: new Date().toISOString(), tasks: [{ id: 't1', title: 'stale task', attempts: 1, max_attempts: 1 }],
+    };
+    const at = Date.now() - 5 * 60_000;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(keys.projectsAll, [{ name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default', deploy: null, observe: [], paused: false, paused_by: '', counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 1 } }], { updatedAt: at });
+    client.setQueryData(keys.problemsAll, [problem], { updatedAt: at });
+    client.setQueryData(keys.approvalList('pending'), [], { updatedAt: at });
+    render(<QueryClientProvider client={client}><MemoryRouter><Overview /></MemoryRouter></QueryClientProvider>);
+    void client.refetchQueries({ queryKey: keys.problemsAll });
+
+    await waitFor(() => expect(screen.getByText('Overview access denied')).toBeTruthy());
+    expect(screen.queryByText('Blocked: stale task')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Go to first item' })).toBeNull();
   });
 
   it('waits for pending approvals before saying nothing needs attention', async () => {
