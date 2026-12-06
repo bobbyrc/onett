@@ -804,8 +804,9 @@ table when it refuses a change, such as demoting or removing the last owner.
 off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
 ("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
 command-based adapters, "No external command required" for the fake adapter, or "Command check
-unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
-the harness command on the daemon host; this lookup does not prove provider or model readiness.
+unavailable" when the adapter or lookup is unknown. A missing command says the configured
+command could not be found and offers **Check again**; this lookup does not prove provider or
+model readiness.
 Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
 the error under "Show details". Role details are collapsed by default; they contain the
 description, **Context** files and **Tools** rules when set, effort and permission mode (each
@@ -818,15 +819,32 @@ the customised one (stacked on a phone). Enabled agents come first; removed ones
 before Remove which routes go with it and which agent each kind then uses; Remove drops those routes
 in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
 "New agent", which opens a sheet with name (refused when taken), description, harness (the
-configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
+configured harnesses, labelled by type, plus **New harness…**), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
 `builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
 words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
 box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
 other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
 a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
 harness of another type clears the three, since the old harness's values mean nothing to the new
-one (Codex has no `opus`). "Start from" copies another agent's settings
-into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
+one (Codex has no `opus`). **New harness…** opens a form for Claude Code, Codex, Antigravity or a
+command you supply. It shows only that type's options; a Codex harness can enable app server and
+full access. Its editable name is unique by default, and the form saves the harness and role in one
+config change. Cancel restores the prior harness selection and its model, effort and permission
+mode while keeping other edits in the sheet. A card whose CLI is missing says that the configured
+command could not be found and offers **Check again**. "Start from" copies another agent's settings
+into the sheet, or starts blank; choosing a template while a harness draft is open discards that
+draft and uses the template's harness settings. Switching draft types remembers each type's model,
+effort and permission mode, including an explicit Codex read-only setting when returning to Codex.
+If the source Codex harness enforces read-only through its arguments, creating another Codex
+harness makes that restriction explicit on the role before saving.
+If a Claude Code harness sets Plan through its arguments, creating another Claude harness makes
+Plan explicit on the role before saving. Switching between Claude Code and Codex carries the
+read-only restriction as Plan or Codex read-only, respectively.
+Cancel also restores the role's original model, effort and
+permission mode. Command arguments may be quoted or escaped, so paths and values containing spaces
+stay a single argument; unmatched quotes, a trailing escape or an empty program show an error
+beside Command and block saving. A refused harness save keeps the draft open and shows each problem beside
+its field. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
 switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
 for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,
 then edit it. A refused change, such as removing an agent a route still uses, shows the server's

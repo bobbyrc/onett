@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AgentView } from '../types';
 import { AgentCard } from './AgentCard';
 
@@ -37,11 +37,24 @@ describe('AgentCard diagnostics', () => {
   it('explains a missing command, but does not treat an unknown or legacy lookup as success', () => {
     const { rerender } = render(<AgentCard agent={agent({ harness_cli_found: false })} />);
     expect(screen.getByText('Command missing')).toBeInTheDocument();
-    expect(screen.getByText('Ask the onett administrator to check the harness command on the daemon host.')).toBeInTheDocument();
     rerender(<AgentCard agent={agent({ harness_type: 'future-adapter', harness_cli_found: true })} />);
     expect(screen.getByText('Command check unavailable')).toBeInTheDocument();
     rerender(<AgentCard agent={agent({ harness_cli_found: undefined })} />);
     expect(screen.getByText('Command check unavailable')).toBeInTheDocument();
+  });
+
+  it('explains that the configured command is missing and lets the owner check again', () => {
+    const onCheckAgain = vi.fn();
+    render(
+      <AgentCard
+        agent={agent({ harness_type: 'codex', harness_cli_found: false })}
+        controls={{ busy: false, onEdit: vi.fn(), onRemove: vi.fn(), onReset: vi.fn(), onRestore: vi.fn(), onCheckAgain }}
+      />,
+    );
+    expect(screen.getByText(/cannot find the configured command for this harness/)).toBeInTheDocument();
+    expect(screen.queryByText(/Install Codex/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(onCheckAgain).toHaveBeenCalledOnce();
   });
 
   it('labels the source-confirmed commandless adapter and omits execution checks for removed roles', () => {
