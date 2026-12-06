@@ -279,9 +279,10 @@ for (const vp of VIEWPORTS) {
           if (idle) await page.waitForLoadState('networkidle');
           await page.waitForTimeout(400);
           if (idle) await page.waitForLoadState('networkidle');
-          // Fully loaded: no "Loading…" text and no chat skeleton.
-          // The overview_loading scene is the one place that text is the point.
-          if (loadingScene && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText(/Loading/).first()).toBeVisible();
+          // Fully loaded: no loading text and no chat skeleton. The overview_loading scene
+          // shows the required-read status in the board headline.
+          if (scene.variant === 'overviewLoading' && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText('Checking what needs you…')).toBeVisible();
+          else if (scene.variant === 'deploysLoading' && process.env.SHOTS_BASELINE !== '1') await expect(page.getByText('Loading deploys…')).toBeVisible();
           else if (!loadingScene) await expect(page.getByText(/Loading/)).toHaveCount(0);
           if (scene.variant === 'deploysError') await expect(page.getByText('Could not load deploys.')).toBeVisible();
           await expect(page.locator('.chat-skel')).toHaveCount(0);

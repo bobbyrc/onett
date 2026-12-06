@@ -2,7 +2,7 @@ import './Overview.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getEventsHistory, listProblems } from '../api';
+import { ApiError, getEventsHistory, listProblems } from '../api';
 import { subscribe } from '../events';
 import { keys } from '../keys';
 import { useCan } from '../auth';
@@ -16,6 +16,7 @@ import { Callout } from '../components/Callout';
 import { AndonBoard } from '../components/AndonBoard';
 import { BoardVerdict } from '../components/BoardVerdict';
 import { Empty } from '../components/Empty';
+import { Button } from '../components/Button';
 import { ErrorLine } from '../components/ErrorLine';
 import { HeartbeatCard } from '../components/HeartbeatCard';
 import { HoldBanner } from '../components/HoldBanner';
@@ -33,6 +34,7 @@ const ACTIVITY_SHOWN = 10;
 export function Overview() {
   const owner = useCan('administer');
   const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
+  const [retrying, setRetrying] = useState(false);
   const projects = useProjects();
   const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
   const approvals = useApprovals('pending');
@@ -43,16 +45,24 @@ export function Overview() {
   const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;
-  // Nothing to show and onett is not answering: say so, and nothing else.
-  const unreachable =
-    (projects.isError && !projects.data) ||
-    (count === 0 && projects.isError && isUnreachable(projects.error)) ||
-    (problems.isError && !problems.data && isUnreachable(problems.error)) ||
-    (approvals.isError && !approvals.data && isUnreachable(approvals.error));
-  // Data is on screen but the latest refetch failed: say how old it is.
   const lists = [projects, problems, approvals];
-  const stale = !unreachable && lists.some((q) => q.isError && q.data && isUnreachable(q.error));
+  const denied = lists.some((q) => q.isError && q.error instanceof ApiError && q.error.status === 403);
+  const firstPending = lists.some((q) => q.isPending);
+  const initialFailure = lists.some((q) => q.isError && !q.data);
+  const unreachable = initialFailure && lists.some((q) => q.isError && !q.data && isUnreachable(q.error));
+  const genericFailure = initialFailure && !unreachable && !denied;
+  const stale = !denied && !initialFailure && lists.some((q) => q.isError && q.data);
   const oldest = Math.min(...lists.filter((q) => q.data && q.dataUpdatedAt > 0).map((q) => q.dataUpdatedAt));
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await Promise.all(lists.map((q) => q.refetch()));
+    } finally {
+      setRetrying(false);
+    }
+  };
+  // Nothing to show and onett is not answering: say so, and nothing else.
+  const inaccessible = denied || unreachable || genericFailure;
   const verdict = verdictFor({
     // A cached empty list is not evidence of an empty daemon after a failed refresh.
     // A populated board cannot say nothing needs attention until its first approvals read settles.
@@ -66,31 +76,33 @@ export function Overview() {
     unreachable,
   });
 
-  if (unreachable) {
+  if (inaccessible) {
     return (
       <div className="overview">
         <h1 className="sr-only">Overview</h1>
-        <BoardVerdict verdict={verdict} />
+        <BoardVerdict verdict={{ ...verdict, lamp: 'off', head: denied ? 'Overview access denied' : unreachable ? 'Cannot reach onett' : 'Cannot load Overview', lead: '', then: [], more: 0, tail: '', rest: denied ? 'Your account can’t read the information this board needs. Ask an owner to check your access.' : unreachable ? 'Check that onett is running and that this device can reach it.' : 'The board could not load. Try again.' }} />
+        {!denied ? <Button onClick={retry} disabled={retrying}>{retrying ? 'Trying again…' : 'Try again'}</Button> : null}
       </div>
     );
   }
 
+  const loading = firstPending && lists.some((q) => !q.data);
+  const headline = loading ? { ...verdict, lamp: 'off' as const, head: 'Checking what needs you…', lead: '', rest: '', then: [], more: 0, tail: '' } : stale ? { ...verdict, lamp: 'off' as const, head: 'Overview may be out of date', lead: '', rest: `Last checked successfully at ${new Date(oldest).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Showing the last available information.`, then: [], more: 0, tail: '' } : verdict;
+
   return (
     <div className="overview">
       <h1 className="sr-only">Overview</h1>
-      <BoardVerdict verdict={verdict} />
+      <BoardVerdict verdict={headline} actionsDisabled={stale} />
       {stale ? (
-        <Callout tone="info">
-          Not updated since {shortTime(new Date(oldest), now)}. onett is not answering; this is what it last said.
-        </Callout>
+        <Callout tone="info"><Button onClick={retry} disabled={retrying}>{retrying ? 'Trying again…' : 'Try again'}</Button></Callout>
       ) : (
         <ErrorLine error={problems.error ?? approvals.error ?? runs.error} />
       )}
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
-      <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} />
-      <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
+      {!stale ? <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
+      {!(stale && count === 0) ? <AndonBoard needs={denied ? [] : needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={stale} suppressAllClear={stale} /> : null}
+      {!stale ? <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} /> : null}
       <div className="ov-foot">
         <HeartbeatCard />
         <Activity problems={problems.data ?? []} />
