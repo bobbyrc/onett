@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keys } from '../keys';
 
 const api = vi.hoisted(() => ({
   listGithubRepos: vi.fn(),
@@ -46,8 +47,7 @@ function checkReturns(r: ReturnType<typeof result>) {
   });
 }
 
-function wrap(ui: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+function wrap(ui: React.ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>{ui}</MemoryRouter>
@@ -130,6 +130,32 @@ describe('AddProjectDialog', () => {
     expect(screen.getByText('Saved merge policies are unavailable. Retry before adding this project.')).toBeTruthy();
     expect(screen.queryByText('Merges wait for required review and CI.')).toBeNull();
     expect((screen.getByRole('button', { name: 'Add pimlo' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('waits for a fresh policy read before showing policy claims or allowing Add', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    client.setQueryData(keys.configDocument, {
+      document: { policies: { supervised: { gates: { high: { merge: true } } } } }, version: 'cached',
+    });
+    let resolveConfig!: (value: { document: { policies: Record<string, unknown> }; version: string }) => void;
+    api.getConfigDocument.mockReturnValue(new Promise((resolve) => { resolveConfig = resolve; }));
+    checkReturns(result());
+    wrap(<AddProjectDialog open onClose={() => {}} existing={[]} />, client);
+    await screen.findByRole('button', { name: 'Check' });
+    checkRepo('bobbyrc/pimlo');
+    expect(await screen.findByText('Merge policy unavailable.')).toBeTruthy();
+    expect(screen.queryByText(/wait for your approval/i)).toBeNull();
+    expect((screen.getByRole('button', { name: 'Add pimlo' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      resolveConfig({
+        document: { policies: { supervised: { gates: { high: { merge: true } } } } },
+        version: 'fresh',
+      });
+    });
+    expect(await screen.findAllByText(/Review its risk gates in Policies/)).toHaveLength(2);
+    expect(screen.getByText(/supervised · Custom policy\./)).toBeTruthy();
+    expect(screen.queryByText(/wait for your approval/i)).toBeNull();
   });
 
   it('names the repository field exactly Repository', async () => {

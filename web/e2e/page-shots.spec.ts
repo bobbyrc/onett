@@ -198,6 +198,7 @@ const SCENES: Scene[] = [
   { route: '/users', variant: 'default' },
   { route: '/users', variant: 'default', name: 'users_add', press: 'Add user' },
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
+  { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry_custom_default' },
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
   { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
   // Extra shots for data shapes and empty states the plain routes do not show.
@@ -240,6 +241,8 @@ const SCENES: Scene[] = [
   { route: '/triggers', variant: 'default', name: 'triggers_edit_schedule', press: 'Edit Weekday dependency check' },
   { route: '/triggers', variant: 'default', name: 'triggers_edit_issue', press: 'Edit Bug reports' },
   { route: '/projects?add=1', variant: 'default', name: 'projects_add_repository_picker' },
+  { route: '/projects?add=1', variant: 'default', name: 'projects_add_policy_summary' },
+  { route: '/projects?add=1', variant: 'default', name: 'projects_add_policy_picker' },
 ];
 
 const fileName = (s: Scene) =>
@@ -264,6 +267,38 @@ for (const vp of VIEWPORTS) {
         test(fileName(scene), async ({ page }) => {
           await page.clock.setFixedTime(new Date(d.FROZEN));
           await install(page, scene.variant);
+          if (scene.name === 'config_project_entry_custom_default') {
+            const config = structuredClone(d.configDocument);
+            (config.document as Record<string, unknown>).policies = {
+              default: { gates: { low: { merge: true }, medium: { merge: false }, high: { merge: false } } },
+            };
+            await page.route('**/api/v1/config/document', (route) => route.fulfill({
+              status: 200, contentType: 'application/json', body: JSON.stringify(config),
+            }));
+          }
+          if (scene.name === 'projects_add_policy_summary' || scene.name === 'projects_add_policy_picker') {
+            const config = structuredClone(d.configDocument);
+            (config.document as Record<string, unknown>).policies = {
+              supervised: { gates: { low: { merge: true }, medium: { merge: true }, high: { merge: true } } },
+            };
+            await page.route('**/api/v1/config/document', (route) => route.fulfill({
+              status: 200, contentType: 'application/json', body: JSON.stringify(config),
+            }));
+            const inspected = {
+              name: 'pimlo', repo: 'bobbyrc/pimlo', github: true, private: true,
+              copy: { ok: true, error: '' }, default_branch: 'main', branch_from: 'github',
+              pull_requests: { ok: true, gh_user: 'bobbyrc', error: '' },
+              guess: { setup: [{ name: 'npm ci', run: 'npm ci', from: 'package-lock.json' }], checks: [{ name: 'npm test', run: 'npm test', from: 'package.json' }], top_files: ['package.json'] },
+              suggest: '',
+            };
+            const stream = [
+              ...['copy', 'branch', 'pull_requests', 'guess'].map((name) => ({ step: { name, state: 'done' } })),
+              { result: inspected },
+            ].map((line) => JSON.stringify(line)).join('\n') + '\n';
+            await page.route('**/api/v1/projects/inspect', (route) => route.fulfill({
+              status: 200, contentType: 'application/x-ndjson', body: stream,
+            }));
+          }
           if (scene.route === '/config') {
             expect(d.configDocument.schema.fields?.map((field) => field.key)).toHaveLength(12);
           }
@@ -309,10 +344,29 @@ for (const vp of VIEWPORTS) {
             }
             else await page.getByRole('dialog').waitFor();
           }
+          if (scene.name === 'projects_add_policy_summary' || scene.name === 'projects_add_policy_picker') {
+            await page.getByRole('textbox', { name: 'Repository', exact: true }).fill('bobbyrc/pimlo');
+            await page.getByRole('button', { name: 'Check', exact: true }).click();
+            await expect(page.getByText('supervised · Custom policy.')).toBeVisible();
+            await expect(page.getByText(/Review its risk gates in Policies/).first()).toBeVisible();
+            if (scene.name === 'projects_add_policy_picker') {
+              await page.locator('details.ap-adv > summary').click();
+              const picker = page.getByRole('combobox', { name: 'Who merges', exact: true });
+              await expect(picker).toHaveValue('supervised');
+              await expect(picker.locator('option[value="supervised"]')).toHaveText('supervised · Custom policy');
+              await picker.scrollIntoViewIfNeeded();
+            } else {
+              await page.locator('.ap-policy').scrollIntoViewIfNeeded();
+            }
+          }
           if (scene.name === 'config_project_entry' || scene.route === '/config') {
             await expect(page.locator('.project-entry')).toHaveCount(2);
             await expect(page.getByText('bobbyrc/onett · main · All risk levels can merge automatically · Run a command · 1 check')).toBeVisible();
             if (vp.mobile) await expect(page.getByRole('combobox', { name: 'Settings group' })).toBeVisible();
+          }
+          if (scene.name === 'config_project_entry_custom_default') {
+            await expect(page.locator('.project-entry').first()).toContainText('default · Custom policy');
+            await expect(page.locator('#config-entry-onett .config-field-help').nth(2)).toContainText('Projects without a policy use default · Custom policy.');
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();

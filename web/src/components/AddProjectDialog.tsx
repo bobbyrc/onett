@@ -49,7 +49,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
   const startTask = useCreateTask();
   const config = useConfigDocument(open);
   const policies = ((config.data?.document as Record<string, unknown> | undefined)?.policies ?? {}) as Record<string, unknown>;
-  const policiesReady = config.data !== undefined && !config.isError;
+  const policiesReady = config.data !== undefined && !config.isFetching && !config.isError;
   const [phase, setPhase] = useState<Phase>('pick');
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState('');
@@ -61,6 +61,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
   const repoId = useId();
   const hintId = useId();
   const signedOut = repos.data !== undefined && !repos.data.gh.signed_in;
+  const selectedPolicy = values ? resolveMergePolicy(values.policy, policies) : null;
 
   // A check still running when the dialog goes away is abandoned.
   useEffect(() => () => attempt.current?.abort(), []);
@@ -274,7 +275,7 @@ export function AddProjectDialog({ open, onClose, existing }: { open: boolean; o
                 addCommand={addCommand}
               />
               <h3 className="ap-heading">Who merges</h3>
-              {policiesReady ? <p className="ap-policy">{resolveMergePolicy(values.policy, policies).summary}</p> : (
+              {policiesReady && selectedPolicy ? <p className="ap-policy"><strong>{selectedPolicy.label}.</strong> {selectedPolicy.summary}</p> : (
                 <div className="callout callout-info" role="alert">
                   <strong>Merge policy unavailable.</strong> Read the saved policies before adding a project.
                   <button type="button" className="btn btn-secondary" onClick={() => void config.refetch()}>Retry</button>
@@ -799,6 +800,7 @@ function ReadyBody({
 }) {
   const setup = values.none ? [] : values.setup.map((c) => c.trim()).filter(Boolean);
   const checks = values.none ? [] : values.checks.map((c) => c.trim()).filter(Boolean);
+  const policy = resolveMergePolicy(values.policy, policies);
   const mono = (list: string[]) => joinList(list.map((c) => <span className="ap-mono">{c}</span>), ', ');
   return (
     <>
@@ -811,7 +813,7 @@ function ReadyBody({
         {setup.length > 0 ? <> · setup {mono(setup)}</> : null}
         {checks.length > 0 ? <> · checks {mono(checks)}</> : null}
         {' · '}
-        {resolveMergePolicy(values.policy, policies).summary}
+        <strong>{policy.label}.</strong> {policy.summary}
       </p>
       <div className="ap-first">
         <h3>See it work once</h3>
