@@ -11,6 +11,7 @@ import { formatDateTime, parseTime } from '../lib/time';
 import { axisMinutes } from '../lib/runbar';
 import { useNow } from '../lib/clock';
 import { buildNeeds } from '../lib/needs';
+import { boardLanes } from '../lib/lanes';
 import { isUnreachable, verdictFor } from '../lib/verdict';
 import { Callout } from '../components/Callout';
 import { AndonBoard } from '../components/AndonBoard';
@@ -40,7 +41,16 @@ export function Overview() {
   const stats = useStats();
   const control = useControl();
   const now = useNow();
-  const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const allNeeds = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const needs = useMemo(
+    () => projects.data ? allNeeds.filter((need) => projects.data.some((project) => project.name === need.project)) : allNeeds,
+    [allNeeds, projects.data],
+  );
+  const followOnNeeds = useMemo(() => {
+    if (!projects.data) return needs.slice(1);
+    const ordered = boardLanes(projects.data, needs, runs.data ?? []).lanes.flatMap((lane) => lane.needs);
+    return ordered.filter((need) => need.key !== needs[0]?.key);
+  }, [projects.data, needs, runs.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;
   // Nothing to show and onett is not answering: say so, and nothing else.
@@ -59,6 +69,7 @@ export function Overview() {
     projects: count === 0 && projects.isError ? 1 : count === 0 ? (projects.isSuccess ? 0 : undefined) : count && (approvals.isPending || problems.isPending) ? undefined : count,
     owner,
     needs,
+    followOnNeeds,
     activeRuns: stats.data?.active_runs ?? runs.data?.length ?? 0,
     paused: control.data?.paused ?? false,
     now,
