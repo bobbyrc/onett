@@ -6,7 +6,7 @@ import { agentLabel } from '../lib/agentLabel';
 import { blankForm, formFromAgent, formFromEntry, hasEntry, saveChanges, type AgentEntry, type AgentForm } from '../lib/agentChanges';
 import { optionLabel, pickerOptions, switchHarness } from '../lib/agentHarness';
 import type { AgentView, Harness, HarnessChoices, SettingsChoice } from '../types';
-import { buildHarness, harnessTypeLabel, suggestedHarnessName, uniqueHarnessName, validHarnessName, type NewHarnessType } from '../lib/harnessQuickCreate';
+import { buildHarness, codexArgsAreReadOnly, harnessTypeLabel, suggestedHarnessName, uniqueHarnessName, validHarnessName, type NewHarnessType } from '../lib/harnessQuickCreate';
 import { Button } from './Button';
 import { AgentSaveFailure } from './AgentSaveFailure';
 import { Field } from './Field';
@@ -14,7 +14,7 @@ import { classifySaveFailure } from './config/saveFailure';
 
 const NO_CHOICES: HarnessChoices = { models: [], efforts: [], permission_modes: [] };
 type HarnessSettings = Pick<AgentForm, 'model' | 'effort' | 'permissionMode'>;
-type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; settingsByType: Record<string, HarnessSettings>; optionsByType: Record<string, { fullAccess: boolean; appServer: boolean }> };
+type HarnessDraft = { type: NewHarnessType | ''; name: string; nameEdited: boolean; fullAccess: boolean; appServer: boolean; command: string; previous: string; previousForm: AgentForm; effectiveType: string; preserveCodexReadOnly: boolean; settingsByType: Record<string, HarnessSettings>; optionsByType: Record<string, { fullAccess: boolean; appServer: boolean }> };
 
 /**
  * A setting in the harness's words: a dropdown of the harness's choices, or a text field when the
@@ -127,7 +127,7 @@ export function AgentEditor({
           : configured?.type === 'agy'
             ? { fullAccess: configured.agy?.full_access ?? false, appServer: false }
             : { fullAccess: false, appServer: false };
-      setNewHarness({ type: '', name: '', nameEdited: false, ...configuredOptions, command: '', previous: form.harness, previousForm: form, effectiveType, settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {}, optionsByType: effectiveType ? { [effectiveType]: configuredOptions } : {} });
+      setNewHarness({ type: '', name: '', nameEdited: false, ...configuredOptions, command: '', previous: form.harness, previousForm: form, effectiveType, preserveCodexReadOnly: configured?.type === 'codex' && codexArgsAreReadOnly(configured.args), settingsByType: effectiveType ? { [effectiveType]: { model: form.model, effort: form.effort, permissionMode: form.permissionMode } } : {}, optionsByType: effectiveType ? { [effectiveType]: configuredOptions } : {} });
       setHarnessError(null);
       return;
     }
@@ -187,7 +187,11 @@ export function AgentEditor({
       if (base) next.name = uniqueHarnessName(base, documentHarnessNames);
     }
     setNewHarness(next);
-    setForm((prev) => ({ ...prev, ...(restored ?? { model: '', effort: '', permissionMode: '' }) }));
+    setForm((prev) => ({
+      ...prev,
+      ...(restored ?? { model: '', effort: '', permissionMode: '' }),
+      ...(type === 'codex' && newHarness.preserveCodexReadOnly && !(restored?.permissionMode || prev.permissionMode) ? { permissionMode: 'read-only' } : {}),
+    }));
     setHarnessError(null);
     setCommandError(null);
   };
@@ -197,12 +201,15 @@ export function AgentEditor({
     if (!newHarness || !failure) return undefined;
     const saved = classifySaveFailure(failure);
     if (saved.kind !== 'problems') return undefined;
-    const path = `harnesses.${newHarness.name}.${key}`;
+    const path = `harnesses.${newHarness.name.trim()}.${key}`;
     return saved.problems.find((problem) => problem.path === path)?.message;
   };
 
   const chooseStart = (name: string) => {
     setStartFrom(name);
+    setNewHarness(null);
+    setHarnessError(null);
+    setCommandError(null);
     const source = existing.find((a) => a.name === name);
     const start = hasEntry(fileAgents, name)
       ? formFromEntry(name, fileAgents[name], source)

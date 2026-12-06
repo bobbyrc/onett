@@ -61,11 +61,15 @@ test('create a Codex app-server harness from the role editor', async ({ page }) 
 
   await page.getByRole('button', { name: 'Save agent' }).click();
   await expect.poll(() => patch).toBeDefined();
-  await expect(page.getByText('codex-app-server (codex) · gpt-6.2-sol')).toBeVisible();
+  const implementer = page.locator('.agent-card').filter({ hasText: 'implementer' });
+  await expect(implementer.locator('.agent-diagnostics')).toContainText('codex-app-server (codex)');
+  await expect(implementer.locator('.agent-diagnostics')).toContainText('gpt-6.2-sol');
   expect(patch!.changes).toEqual([
     { op: 'set', path: ['harnesses', 'codex-app-server'], value: { type: 'codex', codex: { full_access: false, app_server: true } } },
     expect.objectContaining({ path: ['agents', 'implementer'], value: expect.objectContaining({ harness: 'codex-app-server' }) }),
   ]);
   await page.reload();
-  await expect(page.getByText('codex-app-server (codex) · gpt-6.2-sol')).toBeVisible();
+  const reloadedImplementer = page.locator('.agent-card').filter({ hasText: 'implementer' });
+  await expect(reloadedImplementer.locator('.agent-diagnostics')).toContainText('codex-app-server (codex)');
+  await expect(reloadedImplementer.locator('.agent-diagnostics')).toContainText('gpt-6.2-sol');
 });

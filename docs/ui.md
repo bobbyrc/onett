@@ -829,9 +829,14 @@ one (Codex has no `opus`). **New harness…** opens a form for Claude Code, Code
 command you supply. It shows only that type's options; a Codex harness can enable app server and
 full access. Its editable name is unique by default, and the form saves the harness and role in one
 config change. Cancel restores the prior harness selection and its model, effort and permission
-mode while keeping other edits in the sheet. A card whose CLI is missing says which
-program onett could not find and offers **Check again**. "Start from" copies another agent's settings
-into the sheet, or starts blank. Cancel also restores the role's original model, effort and
+mode while keeping other edits in the sheet. A card whose CLI is missing says that the configured
+command could not be found and offers **Check again**. "Start from" copies another agent's settings
+into the sheet, or starts blank; choosing a template while a harness draft is open discards that
+draft and uses the template's harness settings. Switching draft types remembers each type's model,
+effort and permission mode, including an explicit Codex read-only setting when returning to Codex.
+If the source Codex harness enforces read-only through its arguments, creating another Codex
+harness makes that restriction explicit on the role before saving.
+Cancel also restores the role's original model, effort and
 permission mode. Command arguments may be quoted or escaped, so paths and values containing spaces
 stay a single argument; unmatched quotes, a trailing escape or an empty program show an error
 beside Command and block saving. A refused harness save keeps the draft open and shows each problem beside

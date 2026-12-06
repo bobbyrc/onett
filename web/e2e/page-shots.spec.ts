@@ -323,7 +323,7 @@ for (const vp of VIEWPORTS) {
             const effort = page.getByRole('combobox', { name: 'Effort' });
             if (await effort.locator('option[value="medium"]').count()) await effort.selectOption('medium');
             await page.getByRole('checkbox', { name: /Keep one Codex process per chat/ }).check();
-            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.locator('.harness-quick-create').scrollIntoViewIfNeeded();
           }
           if (scene.name === 'projects_add_repository_picker') {
             await expect(page.getByRole('dialog', { name: 'Add project' })).toBeVisible();

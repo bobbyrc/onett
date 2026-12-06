@@ -25,6 +25,29 @@ export function validHarnessName(name: string): boolean {
   return /^[a-z0-9-]+$/.test(name);
 }
 
+/** Keep a Codex profile's read-only sandbox when the editor moves it to a new harness. */
+export function codexArgsAreReadOnly(args: string[] = []): boolean {
+  let sandbox = '';
+  const set = (value: string) => {
+    const mode = value.trim().replace(/^['"]|['"]$/g, '');
+    if (mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access') sandbox = mode;
+  };
+  const config = (value: string) => {
+    const match = /^sandbox_mode=(.*)$/.exec(value.trim());
+    if (match) set(match[1]);
+  };
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--sandbox' || arg === '-s') set(args[i + 1] ?? '');
+    else if (arg.startsWith('--sandbox=')) set(arg.slice('--sandbox='.length));
+    else if (arg === '--full-auto' || arg === '--approve-for-me') set('workspace-write');
+    else if (arg === '--dangerously-bypass-approvals-and-sandbox') set('danger-full-access');
+    else if (arg === '-c' || arg === '--config') config(args[i + 1] ?? '');
+    else if (arg.startsWith('-c=') || arg.startsWith('--config=')) config(arg.slice(arg.indexOf('=') + 1));
+  }
+  return sandbox === 'read-only';
+}
+
 export function buildHarness(type: NewHarnessType, fullAccess: boolean, appServer: boolean, command: string): Harness {
   if (type === 'claude-code') return { type, claude: fullAccess ? { full_access: true } : undefined };
   if (type === 'codex') return { type, codex: fullAccess || appServer ? { full_access: fullAccess, app_server: appServer } : undefined };

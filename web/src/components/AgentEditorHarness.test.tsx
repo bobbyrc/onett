@@ -6,7 +6,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { fireEvent } from '@testing-library/dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { HarnessChoices } from '../types';
+import type { AgentView, HarnessChoices } from '../types';
 import { ConfigApiError } from '../api';
 
 const saveMutate = vi.hoisted(() => vi.fn());
@@ -47,7 +47,7 @@ afterEach(() => {
   saveMutate.mockReset();
 });
 
-function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}, mode: 'new' | 'edit' = 'edit', existing: AgentView[] = [], fileAgents: Record<string, Record<string, unknown>> = {}) {
+function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}, mode: 'new' | 'edit' = 'edit', existing: AgentView[] = [], fileAgents: Record<string, Record<string, unknown>> = {}, fileHarnesses: Record<string, { type: string; args?: string[] }> = {}) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -59,7 +59,7 @@ function mount(harness = 'claude', settings: Partial<{ model: string; effort: st
         initial={initial}
         existing={existing}
         fileAgents={fileAgents}
-        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, 'codex-alt': { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' }, __new__: { type: 'exec' } }}
+        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, 'codex-alt': { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' }, __new__: { type: 'exec' }, ...fileHarnesses }}
         version="v1"
         harnessChoices={choices}
         onDone={() => {}}
@@ -243,6 +243,34 @@ describe('AgentEditor harness choices', () => {
     }));
   });
 
+  it('restores the original role permission when abandoning a changed draft for its original harness', () => {
+    mount('codex');
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'codex');
+    act(() => fireEvent.change(control('Permission mode'), { target: { value: 'danger-full-access' } }));
+    pick(type, 'claude-code');
+    pick(control('Harness') as HTMLSelectElement, 'harness:codex');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex', permission_mode: 'read-only' }),
+    }));
+  });
+
+  it('makes a Codex harness read-only explicit when its source harness args enforce it', () => {
+    mount('codex', { permissionMode: '' }, 'edit', [], {}, { codex: { type: 'codex', args: ['--sandbox', 'read-only'] } });
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'codex');
+    expect(control('Permission mode').value).toBe('read-only');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-2', permission_mode: 'read-only' }),
+    }));
+  });
+
   it('clears draft settings when a blank role selects a configured harness of another type', () => {
     mount('', {}, 'new');
     pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
@@ -259,11 +287,12 @@ describe('AgentEditor harness choices', () => {
     mount();
     pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
     pick([...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!, 'codex');
+    act(() => fireEvent.change(control('Name'), { target: { value: 'codex-2 ' } }));
     act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     const options = saveMutate.mock.calls[0][1];
     act(() => options.onError(new ConfigApiError(422, 'invalid', [{ path: 'harnesses.codex-2.type', message: 'invalid type' }])));
     expect(host.querySelector('[aria-label="New harness"]')).not.toBeNull();
-    expect(control('Name').value).toBe('codex-2');
+    expect(control('Name').value).toBe('codex-2 ');
     const typeField = [...host.querySelectorAll('label.field-control')].find((label) => label.querySelector('.field-label')?.textContent === 'Runs on')!;
     expect(typeField.textContent).toContain('invalid type');
   });

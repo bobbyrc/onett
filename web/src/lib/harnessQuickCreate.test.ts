@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHarness, harnessTypeLabel, parseCommand, suggestedHarnessName, uniqueHarnessName, validHarnessName } from './harnessQuickCreate';
+import { buildHarness, codexArgsAreReadOnly, harnessTypeLabel, parseCommand, suggestedHarnessName, uniqueHarnessName, validHarnessName } from './harnessQuickCreate';
 
 describe('quick harness creation', () => {
   it('labels supported types and suggests unique names', () => {
@@ -24,5 +24,12 @@ describe('quick harness creation', () => {
     expect(() => parseCommand('agent --label "unfinished')).toThrow('Close the quote');
     expect(() => parseCommand('"" --flag')).toThrow('Enter a program');
     expect(() => parseCommand('agent trailing\\')).toThrow('Finish the escape');
+  });
+
+  it('recognizes the effective Codex sandbox selected by harness arguments', () => {
+    expect(codexArgsAreReadOnly(['--sandbox', 'read-only'])).toBe(true);
+    expect(codexArgsAreReadOnly(['-c', 'sandbox_mode="read-only"'])).toBe(true);
+    expect(codexArgsAreReadOnly(['--sandbox', 'read-only', '--full-auto'])).toBe(false);
+    expect(codexArgsAreReadOnly(['--sandbox', 'workspace-write'])).toBe(false);
   });
 });
