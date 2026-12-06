@@ -222,11 +222,15 @@ as a fallback.
   are active or the line is paused; with no project, "Not set up yet". It waits for both lists
   (problems and approvals) before it says anything. If one of them cannot be loaded it says
   "Cannot tell what needs you" instead of guessing. If onett does not answer at all (the projects
-  list failed, or another list failed on the network or a 5xx) it says "Cannot reach onett" with a
-  grey lamp, and the page shows nothing but that sentence: no lanes, setup steps, orchestrator,
-  activity or per-section errors. When data is already on screen and only a refetch failed, an info
-  note under the sentence says "Not updated since 14:02. onett is not answering; this is what it
-  last said." (the oldest update time of projects, problems and approvals). At its right end is the
+  list failed, or another list failed on the network or a 5xx) it says "Cannot reach onett" and
+  offers **Try again** while retaining Activity. A 403 says "Overview access denied". When a
+  required read fails after data is already on screen, the verdict says "Overview may be out of
+  date", suppresses all-clear claims, and shows the oldest successful required-read time with
+  **Try again**. The retry refreshes projects, problems and approvals in place; the prior failure
+  stays visible until it settles. Stale decision controls are disabled. If active runs could not be
+  loaded, the lane says so instead of claiming there are no active runs. A live event connection
+  drop shows "Live updates reconnecting." while successful reads continue to support the verdict.
+  At its right end is the
   line window: "Line running" or "Line paused", active runs, queued tasks and cost today. When the
   line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
   anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the

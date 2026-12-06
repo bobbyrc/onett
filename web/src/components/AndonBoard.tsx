@@ -22,7 +22,7 @@ import './AndonBoard.css';
  * project with nothing going on folds into one quiet line. A window links to that project's
  * open tasks.
  */
-export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, actionsDisabled = false, needsChecking = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; actionsDisabled?: boolean; needsChecking?: boolean }) {
+export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProjectAction = false, actionsDisabled = false, runsUnavailable = false, needsChecking = false }: { needs?: Need[]; runs?: Run[]; scale?: number; now?: number; showProjectAction?: boolean; actionsDisabled?: boolean; runsUnavailable?: boolean; needsChecking?: boolean }) {
   const projects = useProjects();
   const owner = useCan('administer');
   const deployments = useDeployments('');
@@ -66,7 +66,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
                 <p className="ov-none">{needsChecking ? 'Checking what needs you…' : actionsDisabled ? 'No attention items at the last check.' : 'Nothing needs you here.'}</p>
               )}
             </div>
-            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} actionsDisabled={actionsDisabled} />
+            <Flight runs={lane.runs} queued={lane.project.counts.queued} scale={scale} now={now} actionsDisabled={actionsDisabled || runsUnavailable} unavailable={runsUnavailable} />
           </div>
         );
       })}
@@ -80,7 +80,7 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
           <div className="ov-needs">
             <p className="ov-none">Runs that belong to no project.</p>
           </div>
-          <Flight runs={board.loose} queued={0} scale={scale} now={now} actionsDisabled={actionsDisabled} />
+          <Flight runs={board.loose} queued={0} scale={scale} now={now} actionsDisabled={actionsDisabled || runsUnavailable} unavailable={runsUnavailable} />
         </div>
       ) : null}
       {board.quiet.length > 0 ? (
@@ -103,16 +103,18 @@ export function AndonBoard({ needs = [], runs = [], scale = 0, now = 0, showProj
 }
 
 /** What is running in a lane, and how much waits behind it. */
-function Flight({ runs, queued, scale, now, actionsDisabled }: { runs: Run[]; queued: number; scale: number; now: number; actionsDisabled: boolean }) {
+function Flight({ runs, queued, scale, now, actionsDisabled, unavailable = false }: { runs: Run[]; queued: number; scale: number; now: number; actionsDisabled: boolean; unavailable?: boolean }) {
   const note =
     runs.length === 0
-      ? actionsDisabled
-        ? queued > 0
-          ? `No active runs at last check. ${queued} queued.`
-          : 'No active runs at last check.'
-        : queued > 0
-          ? `Nothing running. ${queued} queued.`
-          : 'Nothing running.'
+      ? unavailable
+        ? 'Active runs could not be loaded.'
+        : actionsDisabled
+          ? queued > 0
+            ? `No active runs at last check. ${queued} queued.`
+            : 'No active runs at last check.'
+          : queued > 0
+            ? `Nothing running. ${queued} queued.`
+            : 'Nothing running.'
       : queued > 0
         ? `${queued} queued`
         : '';
@@ -166,7 +168,7 @@ export function LineWindow({ actionsDisabled = false }: { actionsDisabled?: bool
         <span className="board-line-pause">
           <span className="board-line-note">{control.data?.pause ? describePause(control.data.pause) : 'No new runs start.'}</span>
           {canOperate ? (
-            <Button variant="primary" className="board-line-resume" disabled={actionsDisabled || toggle.isPending} onClick={() => toggle.mutate(false)}>
+            <Button variant="primary" className="board-line-resume" disabled={actionsDisabled || control.isError || toggle.isPending} onClick={() => toggle.mutate(false)}>
               Resume
             </Button>
           ) : null}

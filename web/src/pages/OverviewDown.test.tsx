@@ -156,6 +156,38 @@ describe('Overview when onett does not answer', () => {
     expect(screen.queryByText('Cannot reach onett')).toBeNull();
   });
 
+  it('allows recovery when a required read fails while another is still pending', async () => {
+    let projectReads = 0;
+    let problemReads = 0;
+    const pendingProblems: Array<(response: Response) => void> = [];
+    vi.stubGlobal('fetch', (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.includes('/projects')) {
+        projectReads += 1;
+        if (projectReads === 1) return Promise.resolve(new Response('unavailable', { status: 500 }));
+        return Promise.resolve(new Response(JSON.stringify([{ name: 'alpha', repo: 'owner/alpha', path: '/tmp/alpha', default_branch: 'main', policy: 'default', deploy: null, observe: [], paused: false, paused_by: '', counts: { queued: 0, running: 0, review: 0, awaiting_approval: 0, blocked: 0 } }]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (path.includes('/problems')) {
+        problemReads += 1;
+        return new Promise<Response>((resolve) => pendingProblems.push(resolve));
+      }
+      const body = path.includes('/control') ? { paused: false, pause: null } : path.includes('/stats') ? { tasks_by_status: {}, active_runs: 0, cost_today_usd: 0 } : [];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    show(() => {});
+
+    expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
+    await waitFor(() => expect(problemReads).toBe(1));
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    expect(retry).toBeEnabled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole('button', { name: 'Trying again…' })).toBeTruthy();
+    await waitFor(() => expect(problemReads).toBe(2));
+    await act(async () => pendingProblems[pendingProblems.length - 1](new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    expect(await screen.findByText('Nothing needs you')).toBeTruthy();
+    expect(screen.queryByText('Cannot reach onett')).toBeNull();
+  });
+
   it('does not claim setup is empty when a cached empty project list fails to refresh', async () => {
     let projectReads = 0;
     vi.stubGlobal('fetch', (input: RequestInfo | URL) => {

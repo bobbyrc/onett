@@ -1,7 +1,7 @@
 import './Overview.css';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, getEventsHistory, listProblems } from '../api';
 import { subscribe, useLiveStatus } from '../events';
 import { keys } from '../keys';
@@ -34,6 +34,7 @@ export function Overview() {
   const owner = useCan('administer');
   const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
   const [recovery, setRecovery] = useState<'unreachable' | 'unavailable' | 'denied' | 'stale' | null>(null);
+  const queryClient = useQueryClient();
   const projects = useProjects();
   const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
   const approvals = useApprovals('pending');
@@ -58,6 +59,7 @@ export function Overview() {
   const retry = async () => {
     setRecovery(denied ? 'denied' : stale ? 'stale' : unreachable ? 'unreachable' : 'unavailable');
     try {
+      await Promise.all([keys.projectsAll, keys.problemsAll, keys.approvalList('pending')].map((queryKey) => queryClient.cancelQueries({ queryKey, exact: true })));
       await Promise.all([projects.refetch(), problems.refetch(), approvals.refetch()]);
     } finally {
       setRecovery(null);
@@ -91,8 +93,8 @@ export function Overview() {
         <h1 className="sr-only">Overview</h1>
         <BoardVerdict verdict={verdict} />
         <p className="ov-refresh-note" role="status">
-          {showUnreachable ? 'Check that onett is running and that this device can reach it. ' : null}
-          <button type="button" className="link-button" onClick={() => void retry()} disabled={recovery !== null || projects.isFetching || problems.isFetching || approvals.isFetching}>
+          {showUnreachable ? 'Check that onett is running and that this device can reach it.' : null}{showUnreachable ? ' ' : null}
+          <button type="button" className="link-button" onClick={() => void retry()} disabled={recovery !== null}>
             {recovery !== null ? 'Trying again…' : 'Try again'}
           </button>
         </p>
@@ -108,7 +110,7 @@ export function Overview() {
       {showStale ? (
         <Callout tone="info">
           Last checked successfully at {shortTime(new Date(oldest), now)}. Showing the last available information.{' '}
-          <button type="button" className="link-button" onClick={() => void retry()} disabled={recovery !== null || projects.isFetching || problems.isFetching || approvals.isFetching}>
+          <button type="button" className="link-button" onClick={() => void retry()} disabled={recovery !== null}>
             {recovery !== null ? 'Trying again…' : 'Try again'}
           </button>
         </Callout>
@@ -121,7 +123,7 @@ export function Overview() {
       {count ? <OwnerUnreachableBanner /> : null}
       <HoldBanner />
       {showStale ? null : <SetupChecklist form="stations" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />}
-      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={showStale} needsChecking={checking} />
+      <AndonBoard needs={needs} runs={runs.data ?? []} scale={axisMinutes(longest)} now={now} showProjectAction={setupDismissed || !owner} actionsDisabled={showStale} runsUnavailable={runs.isError} needsChecking={checking} />
       {showStale ? null : <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />}
       <div className="ov-foot">
         <HeartbeatCard />
