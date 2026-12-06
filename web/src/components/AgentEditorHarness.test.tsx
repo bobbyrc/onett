@@ -12,7 +12,7 @@ import { ConfigApiError } from '../api';
 const saveMutate = vi.hoisted(() => vi.fn());
 
 vi.mock('../queries', () => ({
-  useConfig: () => ({ data: { harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' }, __new__: { type: 'exec' } } } }),
+  useConfig: () => ({ data: { harnesses: { claude: { type: 'claude-code' }, codex: { type: 'codex' }, 'codex-alt': { type: 'codex' }, mine: { type: 'exec' }, __new__: { type: 'exec' } } } }),
   useSaveConfigDocument: () => ({ mutate: saveMutate, isPending: false }),
 }));
 
@@ -47,7 +47,7 @@ afterEach(() => {
   saveMutate.mockReset();
 });
 
-function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}) {
+function mount(harness = 'claude', settings: Partial<{ model: string; effort: string; permissionMode: string }> = {}, mode: 'new' | 'edit' = 'edit', existing: AgentView[] = [], fileAgents: Record<string, Record<string, unknown>> = {}) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -55,11 +55,11 @@ function mount(harness = 'claude', settings: Partial<{ model: string; effort: st
   act(() =>
     root!.render(
       <AgentEditor
-        mode="edit"
+        mode={mode}
         initial={initial}
-        existing={[]}
-        fileAgents={{}}
-        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' }, __new__: { type: 'exec' } }}
+        existing={existing}
+        fileAgents={fileAgents}
+        fileHarnesses={{ claude: { type: 'claude-code' }, codex: { type: 'codex' }, 'codex-alt': { type: 'codex' }, mine: { type: 'exec' }, team: { type: 'exec' }, __new__: { type: 'exec' } }}
         version="v1"
         harnessChoices={choices}
         onDone={() => {}}
@@ -156,6 +156,21 @@ describe('AgentEditor harness choices', () => {
     const request = saveMutate.mock.calls[0][0];
     expect(request.changes).toContainEqual(expect.objectContaining({
       op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex', permission_mode: 'read-only' }),
+    }));
+  });
+
+  it('keeps the active draft permission over cached settings when selecting another harness of that type', () => {
+    mount('codex', { permissionMode: 'workspace-write' });
+    pick(control('Harness') as HTMLSelectElement, 'action:new-harness');
+    const type = [...host.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.textContent === 'Choose a type'))!;
+    pick(type, 'claude-code');
+    pick(type, 'codex');
+    act(() => fireEvent.change(control('Permission mode'), { target: { value: 'read-only' } }));
+    pick(control('Harness') as HTMLSelectElement, 'harness:codex-alt');
+    act(() => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    const request = saveMutate.mock.calls[0][0];
+    expect(request.changes).toContainEqual(expect.objectContaining({
+      op: 'set', path: ['agents', 'chief-of-staff'], value: expect.objectContaining({ harness: 'codex-alt', permission_mode: 'read-only' }),
     }));
   });
 
