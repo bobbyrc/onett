@@ -109,19 +109,41 @@ stop_daemon() {
   exit 1
 }
 
+# Open the capture file before running the command, so a failed redirection cannot skip it.
+# Keep the descriptor local to this subshell. Stdout goes to the capture for a launch and
+# stays separate for a health probe, where it carries the response body.
+capture_restart_diagnostics() (
+  local diagnostics=$1 output_fd=$2
+  shift 2
+  if ! { exec 3>"$diagnostics"; } 2>/dev/null; then
+    exec 3>/dev/null
+  fi
+  "$@" 2>&3 >&"$output_fd" 3>&-
+)
+
+log_restart_diagnostics() {
+  local diagnostics=$1
+  if [ ! -f "$diagnostics" ]; then
+    echo "update.sh: restart diagnostic output unavailable" >&2
+  elif [ -s "$diagnostics" ]; then
+    tail -c 512 "$diagnostics" >&2 || true
+    echo >&2
+  fi
+}
+
 # restart_daemon restarts the daemon on the binary now at $bin and waits until it answers with
 # version $1. $2 labels the attempt as candidate or rollback in the log. Under launchd, killing
 # the daemon would only make launchd start it again, so restart through `onett service install`.
 restart_daemon() {
-  local expected=$1 phase=$2 status observed probe
-  local diagnostics=$tmp/restart-diagnostics
+  local expected=$1 phase=$2 status observed probe attempt
+  local diagnostics=$tmp/restart-diagnostics probe_output
+  mkdir -p "$diagnostics" 2>/dev/null || true
   restart_failure="daemon launch failed"
   if [ "$service" = yes ]; then
-    "$bin" service install >"$diagnostics" 2>&1 || {
+    capture_restart_diagnostics "$diagnostics/$phase-launch" 3 "$bin" service install || {
       status=$?
       echo "update.sh: $phase ($expected) launch failed (exit $status; daemon log: $log)" >&2
-      tail -c 512 "$diagnostics" >&2
-      echo >&2
+      log_restart_diagnostics "$diagnostics/$phase-launch"
       return 1
     }
   else
@@ -135,8 +157,13 @@ restart_daemon() {
     disown
   fi
   restart_failure="daemon health check failed"
-  for _ in $(seq 1 60); do
-    if observed=$(curl -sfS "http://$addr/api/v1/health" 2>"$diagnostics" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'); then
+  for attempt in $(seq 1 60); do
+    # Only the final probe's output is reported. Its file has no earlier output to misattribute.
+    probe_output=/dev/null
+    if [ "$attempt" -eq 60 ]; then
+      probe_output=$diagnostics/$phase-probe
+    fi
+    if observed=$(capture_restart_diagnostics "$probe_output" 1 curl -sfS "http://$addr/api/v1/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'); then
       if [ "$observed" = "$expected" ]; then
         echo "update.sh: $phase ($expected) is healthy"
         return 0
@@ -149,10 +176,7 @@ restart_daemon() {
   done
   printf 'update.sh: %s (%s) health check failed at %s (%.160s; daemon log: %s)\n' \
     "$phase" "$expected" "$addr" "$probe" "$log" >&2
-  if [ -s "$diagnostics" ]; then
-    tail -c 512 "$diagnostics" >&2
-    echo >&2
-  fi
+  log_restart_diagnostics "$diagnostics/$phase-probe"
   return 1
 }
 

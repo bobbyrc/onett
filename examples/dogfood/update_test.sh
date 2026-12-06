@@ -27,6 +27,10 @@ cat >"$DOGFOOD/build" <<'STUB'
 #!/usr/bin/env bash
 sed 's/^version=previous$/version=candidate/' "$DOGFOOD/previous" >"$OUT"
 chmod +x "$OUT"
+if [ "${BLOCK_DIAGNOSTICS:-}" = yes ]; then
+  diagnostics=$(dirname "$OUT")/restart-diagnostics
+  mkdir -p "$diagnostics"/{candidate,rollback}-{launch,probe}
+fi
 STUB
 cat >"$DOGFOOD/previous" <<'STUB'
 #!/usr/bin/env bash
@@ -103,3 +107,12 @@ FAIL_LAUNCH=none FAIL_PROBE=none bash "$update" >"$scratch/update.log" 2>&1
 expect_log 'candidate (candidate) is healthy'
 grep -qx 'status=ok' "$ONETT_DATA_DIR/self-update.result"
 [ "$(cat "$DOGFOOD/running")" = candidate ]
+
+# A diagnostic path that cannot be opened must affect neither launch nor health.
+BLOCK_DIAGNOSTICS=yes failed_update none candidate
+expect_log 'candidate (candidate) health check failed'
+expect_log 'probe exited 7'
+expect_log 'restart diagnostic output unavailable'
+expect_log 'rollback (previous) is healthy'
+grep -qx 'reason=daemon health check failed' "$ONETT_DATA_DIR/self-update.result"
+[ "$(cat "$DOGFOOD/running")" = previous ]
