@@ -520,6 +520,11 @@ Each observer is polled every `prod_watch.every`. New signals (by fingerprint) a
 project's threshold become `incident` tasks for the `sre` role, deduped by fingerprint; a
 signal that keeps firing after its fix merged reopens.
 
+When a shell command used as an observer fails, its error distinguishes the observer's own
+timeout, cancellation by its caller (including the caller's deadline), and a command failure.
+If cancellation starts and the shell exits with SIGKILL, the error reports both events because
+the kill may have come from elsewhere. The error includes a bounded tail of the command output.
+
 ### Friction and self-improvement
 
 Every agent prompt ends with the outbox contract, including a `friction` list: anything that
@@ -592,6 +597,10 @@ exits non-zero, and the outcome (ok or rolled back) that the next daemon reports
 updater's own output lines in between are not stamped. The updater must outlive the daemon it
 restarts, so its output goes straight to the file; stamping each line would put a pipe under it,
 and a pipe whose reader dies kills the writer (SIGPIPE) in the middle of an update.
+The dogfood updater labels candidate and rollback outcomes separately. A failed launch or final
+health probe includes a bounded diagnostic in that log when capture is available. Launches and
+probes still run if the updater cannot open the diagnostic file. The startup result carries the
+candidate failure reason.
 
 The retro loop (`loops.retro`, default every 24h) is the factory's retrospective. Each day, code
 gathers the evidence of the last `lookback` (blocked and failed tasks with their reasons,
