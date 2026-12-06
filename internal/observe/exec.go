@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -19,6 +21,8 @@ import (
 
 // outputTail is how many trailing bytes of a failed command's output go into its error.
 const outputTail = 2 << 10
+
+var errObserverTimeout = errors.New("observer deadline expired")
 
 func init() {
 	Register("exec", newExecObserver)
@@ -54,7 +58,7 @@ func newExecObserver(cfg Config) (Observer, error) {
 // Poll runs the command with ONETT_SINCE set to since (RFC 3339, UTC). Stdout is a JSON array of
 // SignalObservation or JSON Lines, one per line. Observations without a fingerprint are dropped.
 func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.SignalObservation, error) {
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	ctx, cancel := context.WithTimeoutCause(ctx, o.timeout, errObserverTimeout)
 	defer cancel()
 
 	var stdout, stderr bytes.Buffer
@@ -66,13 +70,20 @@ func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.Sign
 	// grandchild still holds open. A command that exits 0 but leaves a background child behind still
 	// succeeds (see sysproc.Wait).
 	sysproc.Configure(cmd)
+	cancelGroup := cmd.Cancel
+	cancelCalled := false
+	cmd.Cancel = func() error {
+		cancelCalled = true
+		return cancelGroup()
+	}
 	err := cmd.Start()
 	if err == nil {
 		err = sysproc.Wait(cmd)
 	}
 	if err != nil {
 		output := strings.TrimSpace(stdout.String() + stderr.String())
-		return nil, fmt.Errorf("observer %q: command failed: %w: output: %s", o.name, err, tail(output))
+		// Wait synchronizes with Cancel.
+		return nil, fmt.Errorf("observer %q: %w: output: %s", o.name, o.commandError(ctx, err, cancelCalled), tail(output))
 	}
 
 	obs, err := parseObservations(stdout.Bytes())
@@ -86,6 +97,23 @@ func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.Sign
 		}
 	}
 	return kept, nil
+}
+
+func (o *execObserver) commandError(ctx context.Context, err error, cancelCalled bool) error {
+	reason := "poll cancelled by parent"
+	if context.Cause(ctx) == errObserverTimeout {
+		reason = fmt.Sprintf("observer deadline expired after %s", o.timeout)
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", reason, err)
+	}
+	var exitErr *exec.ExitError
+	if cancelCalled && errors.As(err, &exitErr) &&
+		exitErr.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL {
+		// Cancel can run after an independent kill if Wait hasn't collected the exit yet.
+		return fmt.Errorf("%s (SIGKILL cause uncertain): %w: %w", reason, ctx.Err(), err)
+	}
+	return fmt.Errorf("command failed: %w", err)
 }
 
 // parseObservations decodes a JSON array, or JSON Lines when the first non-space byte is not '['.
