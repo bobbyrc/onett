@@ -17,7 +17,7 @@ func TestExecCommandDiagnostics(t *testing.T) {
 		o := newTestExec(t, map[string]any{"command": "sleep 30 & wait", "timeout": "200ms"}, nil)
 		_, err := o.Poll(context.Background(), time.Now())
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.Contains(t, err.Error(), "command timed out after 200ms")
+		assert.Contains(t, err.Error(), "observer deadline expired after 200ms")
 	})
 
 	t.Run("parent cancelled", func(t *testing.T) {
@@ -53,4 +53,34 @@ func TestExecCommandDiagnostics(t *testing.T) {
 		assert.NotContains(t, output, "discard-me")
 		assert.True(t, strings.HasSuffix(output, "keep-me"))
 	})
+}
+
+func TestExecDiagnosticPreservesIndependentKillDuringCancellation(t *testing.T) {
+	// Collect a real independent SIGKILL, then model both possible orderings of Wait
+	// and the cancellation hook without relying on their scheduling.
+	waitErr := exec.Command("sh", "-c", "kill -KILL $$").Run()
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, waitErr, &exitErr)
+	require.Equal(t, syscall.SIGKILL, exitErr.Sys().(syscall.WaitStatus).Signal())
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	o := execObserver{}
+	err := o.commandError(ctx, waitErr, true)
+	assert.ErrorIs(t, err, waitErr)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "poll cancelled by parent (SIGKILL cause uncertain)")
+
+	deadlineCtx, stop := context.WithDeadlineCause(context.Background(), time.Now().Add(-time.Second), errObserverTimeout)
+	defer stop()
+	o.timeout = time.Second
+	err = o.commandError(deadlineCtx, waitErr, true)
+	assert.ErrorIs(t, err, waitErr)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Contains(t, err.Error(), "observer deadline expired after 1s (SIGKILL cause uncertain)")
+
+	err = o.commandError(ctx, waitErr, false)
+	assert.ErrorIs(t, err, waitErr)
+	assert.NotErrorIs(t, err, context.Canceled)
+	assert.Contains(t, err.Error(), "command failed: signal: killed")
 }

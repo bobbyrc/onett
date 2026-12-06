@@ -82,19 +82,8 @@ func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.Sign
 	}
 	if err != nil {
 		output := strings.TrimSpace(stdout.String() + stderr.String())
-		reason := "command failed"
-		// Wait synchronizes with Cancel. A context expiring while Wait drains output
-		// does not turn an independent command failure into a timeout.
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-			(cancelCalled && cmd.ProcessState != nil &&
-				cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL) {
-			reason = "poll cancelled by parent"
-			if context.Cause(ctx) == errObserverTimeout {
-				reason = fmt.Sprintf("command timed out after %s", o.timeout)
-			}
-			err = ctx.Err()
-		}
-		return nil, fmt.Errorf("observer %q: %s: %w: output: %s", o.name, reason, err, tail(output))
+		// Wait synchronizes with Cancel.
+		return nil, fmt.Errorf("observer %q: %w: output: %s", o.name, o.commandError(ctx, err, cancelCalled), tail(output))
 	}
 
 	obs, err := parseObservations(stdout.Bytes())
@@ -108,6 +97,23 @@ func (o *execObserver) Poll(ctx context.Context, since time.Time) ([]domain.Sign
 		}
 	}
 	return kept, nil
+}
+
+func (o *execObserver) commandError(ctx context.Context, err error, cancelCalled bool) error {
+	reason := "poll cancelled by parent"
+	if context.Cause(ctx) == errObserverTimeout {
+		reason = fmt.Sprintf("observer deadline expired after %s", o.timeout)
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%s: %w", reason, err)
+	}
+	var exitErr *exec.ExitError
+	if cancelCalled && errors.As(err, &exitErr) &&
+		exitErr.Sys().(syscall.WaitStatus).Signal() == syscall.SIGKILL {
+		// Cancel can run after an independent kill if Wait hasn't collected the exit yet.
+		return fmt.Errorf("%s (SIGKILL cause uncertain): %w: %w", reason, ctx.Err(), err)
+	}
+	return fmt.Errorf("command failed: %w", err)
 }
 
 // parseObservations decodes a JSON array, or JSON Lines when the first non-space byte is not '['.
