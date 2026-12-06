@@ -345,25 +345,26 @@ for (const vp of VIEWPORTS) {
           });
           // Chat threads open at the bottom; make sure of it before the shot.
           if (scene.route.startsWith('/chat')) {
-            await page.evaluate(() => {
-              for (const el of document.querySelectorAll<HTMLElement>('*')) {
-                if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight;
-              }
-            });
-            await page.waitForTimeout(300);
-            // The message rail marks the message at the reading line, and moves that mark from an
-            // IntersectionObserver callback that can run late on a busy machine (it was the one
-            // pixel difference between runs). Wait until the mark agrees with the scroll position.
+            // Decode attachments before measuring the reading line: an image changing height
+            // after the scroll can move the active message without another observer callback.
+            await page.waitForFunction(() => [...document.images].every((i) => i.complete));
+            const transcript = page.locator('.messages-scroll');
+            if (await transcript.count()) {
+              await transcript.evaluate((el: HTMLElement) => { el.scrollTop = el.scrollHeight; });
+            }
+            // The message rail observes transcript rows asynchronously. Wait for both the
+            // ticks and their active highlight to match the settled reading line before capture.
             await page.waitForFunction(() => {
-              const rows = [...document.querySelectorAll('.tr-row-you')];
-              const ticks = [...document.querySelectorAll('.msg-tick')];
-              if (rows.length < 2 || !ticks.length) return true;
-              let want = 0;
-              rows.forEach((r, i) => {
-                if (r.getBoundingClientRect().top <= window.innerHeight * 0.4) want = i;
+              const rows = [...document.querySelectorAll<HTMLElement>('.tr-row-you')];
+              const ticks = [...document.querySelectorAll<HTMLElement>('.msg-tick')];
+              if (rows.length < 2) return ticks.length === 0;
+              if (ticks.length !== rows.length) return false;
+              let current = 0;
+              rows.forEach((row, i) => {
+                if (row.getBoundingClientRect().top <= window.innerHeight * 0.4) current = i;
               });
-              return ticks[want]?.classList.contains('current') ?? false;
-            });
+              return ticks[current]?.classList.contains('current') ?? false;
+            }, undefined, { timeout: 5000 });
           }
           // Let images (the chat attachment) finish decoding.
           await page.waitForFunction(() => [...document.images].every((i) => i.complete));

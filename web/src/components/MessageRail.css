@@ -34,11 +34,13 @@
 
   .msg-tick span {
     display: block;
-    width: 12px;
+    width: 16px;
     height: 2px;
     border-radius: 1px;
     background: var(--chat-border);
-    transition: width 0.15s ease, background-color 0.15s ease;
+    transform: scaleX(0.75);
+    transform-origin: right center;
+    transition: transform 0.15s ease, background-color 0.15s ease;
   }
 
   .msg-tick:hover span,
@@ -47,7 +49,7 @@
   }
 
   .msg-tick.current span {
-    width: 16px;
+    transform: scaleX(1);
     background: var(--chat-fg-faint);
   }
 
