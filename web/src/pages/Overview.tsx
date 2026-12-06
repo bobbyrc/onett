@@ -41,12 +41,15 @@ export function Overview() {
   const stats = useStats();
   const control = useControl();
   const now = useNow();
-  const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const allNeeds = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
+  const needs = useMemo(
+    () => projects.data ? allNeeds.filter((need) => projects.data.some((project) => project.name === need.project)) : allNeeds,
+    [allNeeds, projects.data],
+  );
   const followOnNeeds = useMemo(() => {
     if (!projects.data) return needs.slice(1);
     const ordered = boardLanes(projects.data, needs, runs.data ?? []).lanes.flatMap((lane) => lane.needs);
-    const seen = new Set(ordered.map((need) => need.key));
-    return [...ordered, ...needs.filter((need) => !seen.has(need.key))].filter((need) => need.key !== needs[0]?.key);
+    return ordered.filter((need) => need.key !== needs[0]?.key);
   }, [projects.data, needs, runs.data]);
   const longest = Math.max(0, ...(runs.data ?? []).map((r) => now - (parseTime(r.started_at)?.getTime() ?? now)));
   const count = projects.data?.length;

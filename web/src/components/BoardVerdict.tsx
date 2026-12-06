@@ -45,7 +45,7 @@ export function BoardVerdict({ verdict }: { verdict: Verdict }) {
                   </a>
                 </Fragment>
               ))}
-              {more > 0 ? ` … and ${more} more.` : '.'}
+              {more > 0 ? ` … and ${more} more below.` : '.'}
             </>
           ) : null}
           {tail ? ` ${tail}` : null}

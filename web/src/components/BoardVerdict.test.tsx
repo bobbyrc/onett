@@ -70,7 +70,7 @@ describe('BoardVerdict', () => {
       </div>,
     );
     expect(document.querySelector('.ov-verdict-text')?.textContent).toBe(
-      '2 tasks on onett are blocked: Start there. Go to first item Also needs attention: Goal blocked on onett · Merge approval on onett … and 2 more. The line is paused: no new runs start.',
+      '2 tasks on onett are blocked: Start there. Go to first item Also needs attention: Goal blocked on onett · Merge approval on onett … and 2 more below. The line is paused: no new runs start.',
     );
     fireEvent.click(screen.getByRole('link', { name: 'Merge approval on onett' }));
     expect(scroll).toHaveBeenCalled();

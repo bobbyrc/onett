@@ -19,7 +19,10 @@ test('overview: tapping a need in the sentence puts its row in the viewport', as
       : head === 'problems' ? o.problems
       : head === 'projects' ? o.projects
       : head === 'stats' ? o.stats
-      : head === 'approvals' ? o.approvals
+      : head === 'approvals' ? [
+          ...o.approvals,
+          { ...o.approvals[0], id: 'approval-with-removed-project', project: 'removed-project', created_at: new Date().toISOString() },
+        ]
       : head === 'loops' ? o.loops
       : head === 'deployments' ? o.deployments
       : head === 'events' ? o.events
@@ -32,6 +35,12 @@ test('overview: tapping a need in the sentence puts its row in the viewport', as
   await page.goto('/');
   const sentence = page.locator('.ov-verdict-text');
   await expect(sentence.locator('.ov-verdict-link')).toHaveCount(5);
+  await expect(sentence.getByRole('link', { name: /removed-project/ })).toHaveCount(0);
+  const first = sentence.getByRole('link', { name: 'Go to first item' });
+  const firstRow = page.locator('[id^="need-blocked_tasks:widgets"]');
+  await first.tap();
+  await expect(firstRow).toBeInViewport();
+  await expect(firstRow.locator('.ov-need-title a')).toBeFocused();
   const link = sentence.getByRole('link', { name: 'Merge approval on onett' });
   const row = page.locator('[id^="need-approval:"]');
   await expect(row).not.toBeInViewport();
