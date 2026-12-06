@@ -24,7 +24,7 @@ export default defineConfig({
   webServer: {
     // Run `npm run build` first (the shots script does). The port is free
     // at startup, so parallel runs do not collide.
-    command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `npx vite preview --outDir e2e-results/page-shots-dist --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
   },
