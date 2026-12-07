@@ -1,0 +1,201 @@
+/* The activity line (docs/design/chat-visual.md, "Status and activity line"). */
+
+.chat-page .activity-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 24px;
+  /* The transcript's column (.tr-col): the line starts at the left edge of the agent's messages. */
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin: 0 auto;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-page .activity-lamp {
+  /* The 8px square is centred on the 12px text by the line's align-items. */
+  width: 8px;
+  height: 8px;
+  margin-right: var(--chat-space-2);
+  flex: none;
+  background: var(--chat-accent);
+  /* Two steps, on and off, like every onett lamp. */
+  animation: activity-blink 1.6s steps(1, end) infinite;
+}
+
+@keyframes activity-blink {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  60.01%,
+  100% {
+    opacity: 0.25;
+  }
+}
+
+.chat-page .activity-waiting .activity-lamp,
+.chat-page .activity-blocked .activity-lamp,
+.chat-page .activity-limited .activity-lamp,
+.chat-page .activity-lost .activity-lamp {
+  animation: none;
+}
+
+/* Lost contact: Idle Grey and still, since nothing is known to be running. */
+.chat-page .activity-lost .activity-lamp {
+  background: var(--chat-fg-faint);
+}
+
+/* A rate-limited run: Call Yellow, like the hold it waits on; the words keep the normal colour. */
+.chat-page .activity-limited .activity-lamp {
+  background: var(--chat-warning);
+}
+
+/* The blocked reason is one line: it clips, and the link after it stays visible. */
+.chat-page .activity-blocked {
+  flex-wrap: nowrap;
+}
+
+.chat-page .activity-clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-page .activity-blocked .activity-link,
+.chat-page .activity-waiting .activity-link {
+  flex: none;
+  white-space: pre;
+  color: var(--chat-fg-faint);
+}
+
+.chat-page .activity-waiting .activity-lamp {
+  background: var(--chat-warning);
+}
+
+.chat-page .activity-blocked .activity-lamp {
+  background: var(--chat-danger);
+}
+
+.chat-page .activity-waiting {
+  color: var(--chat-fg);
+}
+
+.chat-page .activity-blocked {
+  color: var(--chat-danger);
+}
+
+.chat-page .activity-working {
+  color: var(--chat-fg);
+}
+
+.chat-page .activity-working .activity-link,
+.chat-page .activity-working [aria-hidden='true'] {
+  color: var(--chat-fg-faint);
+}
+
+.chat-page .activity-working .activity-quiet {
+  color: var(--chat-warning);
+}
+
+.chat-page .activity-stopped,
+.chat-page .activity-failed {
+  color: var(--chat-danger);
+}
+
+.chat-page .activity-link a {
+  color: inherit;
+  text-decoration: underline;
+  /* A tappable target on a phone: 44px tall without growing the line. */
+  display: inline-block;
+  padding: 10px 4px;
+  margin: -10px -4px;
+}
+
+.chat-page .activity-link a:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+}
+
+/* "Worked for 1m 40s ›" and the hairline after it. */
+.chat-page .activity-worked {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-2);
+  min-width: 0;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-page .activity-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-space-2);
+  flex: none;
+  min-height: 24px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chat-page .activity-toggle:hover {
+  color: var(--chat-fg);
+}
+
+.chat-page .activity-toggle:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--chat-radius-sm);
+}
+
+/* The pointer is not precise on touch: a 44px target without growing the line. */
+@media (pointer: coarse) {
+  .chat-page .activity-toggle {
+    min-height: 44px;
+    margin: -10px 0;
+  }
+}
+
+.chat-page .activity-chev {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.chat-page .activity-chev.open {
+  transform: rotate(45deg);
+}
+
+.chat-page .activity-hair {
+  flex: 1;
+  min-width: 0;
+  border-top: 1px solid var(--chat-border);
+}
+
+/* Read by screen readers only: the coarse text for the live region. */
+.chat-page .activity-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-page .activity-lamp {
+    animation: none;
+  }
+}

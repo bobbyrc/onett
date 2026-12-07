@@ -1,0 +1,576 @@
+/* Transcript: conversation and terminal layouts (see docs/proposals/agent-conversations-mockup.html). */
+
+.tr-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--chat-border);
+  border-radius: 999px;
+  background: var(--chat-bg);
+}
+
+.tr-seg button {
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--chat-fg-faint);
+  padding: 3px 12px;
+  font: inherit;
+  font-size: var(--chat-text-sm);
+  cursor: pointer;
+}
+
+.tr-seg button:hover {
+  color: var(--chat-fg);
+}
+
+.tr-seg button:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 1px;
+}
+
+.tr-seg button.on {
+  background: var(--chat-user-bg);
+  color: var(--chat-fg-strong);
+}
+
+.tr-col {
+  max-width: var(--chat-max-width);
+  min-width: 0;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--chat-msg-gap);
+}
+
+/* One message with its action row underneath. The owner's sits on the right, the agent's on the left. */
+.tr-row {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tr-row-you {
+  align-items: flex-end;
+}
+
+/* The owner's message: a right-aligned sheet, no avatar. */
+.tr-you {
+  max-width: min(72ch, 85%);
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--chat-user-bg);
+  color: var(--chat-user-fg);
+  border: 1px solid var(--chat-user-border);
+  border-radius: var(--chat-radius-xl);
+  padding: 10px 14px;
+  font-size: var(--chat-text-md);
+  line-height: var(--chat-leading);
+  overflow-wrap: anywhere;
+}
+
+.tr-you.queued {
+  border-style: dashed;
+  background: transparent;
+  color: var(--chat-fg-faint);
+}
+
+.tr-body {
+  display: block;
+  white-space: pre-wrap;
+}
+
+/* A long message shows about eight lines and fades into the sheet. */
+.tr-body.folded {
+  position: relative;
+  max-height: calc(8 * var(--chat-leading) * 1em);
+  overflow: hidden;
+}
+
+.tr-body.folded::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 3em;
+  background: linear-gradient(to bottom, transparent, var(--chat-user-bg));
+  pointer-events: none;
+}
+
+.tr-you.queued .tr-body.folded::after {
+  background: linear-gradient(to bottom, transparent, var(--chat-bg));
+}
+
+.tr-fold {
+  display: block;
+  margin-top: var(--chat-space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--chat-text-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.tr-fold:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: -2px;
+}
+
+.tr-queued-note {
+  display: block;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+}
+
+.tr-lbl {
+  font-size: var(--chat-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--chat-fg-faint);
+  margin-bottom: var(--chat-space-1);
+}
+
+/* The timestamp and copy button under a message. Always in layout, so revealing them moves nothing. */
+.tr-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-2);
+  min-height: 26px;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+  transition: opacity 0.12s;
+}
+
+.tr-time {
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tr-actions .copy-btn-wrap {
+  position: static;
+  opacity: 1;
+}
+
+.tr-actions .copy-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--chat-fg-faint);
+  border-radius: var(--chat-radius-md);
+}
+
+.tr-actions .copy-btn:hover {
+  color: var(--chat-fg-strong);
+}
+
+.tr-actions .copy-btn:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 1px;
+}
+
+.tr-actions .copy-note {
+  position: static;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-fg-faint);
+  background: transparent;
+}
+
+/* A mouse reveals them on hover or focus; a touch screen has no hover, so they stay visible there. */
+@media (hover: hover) and (pointer: fine) {
+  .tr-actions {
+    opacity: 0;
+  }
+
+  .tr-row:hover .tr-actions,
+  .tr-row:focus-within .tr-actions {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .tr-actions {
+    min-height: 44px;
+  }
+
+  .tr-actions .copy-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .tr-fold {
+    min-height: 44px;
+    padding: 0 var(--chat-space-2);
+    margin-left: calc(-1 * var(--chat-space-2));
+  }
+}
+
+@media (max-width: 759px) {
+  .tr-you {
+    max-width: 90%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-actions {
+    transition: none;
+  }
+}
+
+.tr-ai {
+  min-width: 0;
+  color: var(--chat-fg);
+  font-size: var(--chat-text-md);
+  line-height: var(--chat-leading);
+}
+
+.tr-ai code,
+.tr-ai .markdown {
+  overflow-wrap: anywhere;
+}
+
+.tr-note,
+.tr-divider {
+  min-width: 0;
+}
+
+.tr-ai .markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* Assistant prose sits plain on the canvas: body-size bold headings, 12px between blocks, small mono
+   chips for inline code and a hairline around code blocks. */
+.tr-ai .markdown p,
+.tr-ai .markdown ul,
+.tr-ai .markdown ol,
+.tr-ai .markdown blockquote {
+  margin: 0 0 var(--chat-space-3);
+}
+
+.tr-ai .markdown h1,
+.tr-ai .markdown h2,
+.tr-ai .markdown h3,
+.tr-ai .markdown h4,
+.tr-ai .markdown h5,
+.tr-ai .markdown h6 {
+  margin: var(--chat-space-4) 0 var(--chat-space-2);
+  font-family: inherit;
+  font-size: var(--chat-text-md);
+  font-weight: 600;
+  line-height: var(--chat-leading);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--chat-fg-strong);
+}
+
+.tr-ai .markdown strong {
+  font-weight: 600;
+  color: var(--chat-fg-strong);
+}
+
+.tr-ai .markdown ul,
+.tr-ai .markdown ol {
+  padding-left: 1.5rem;
+}
+
+.tr-ai .markdown li {
+  margin: var(--chat-space-1) 0;
+}
+
+.tr-ai .markdown li > p {
+  margin: 0;
+}
+
+.tr-ai .markdown li > ul,
+.tr-ai .markdown li > ol {
+  margin: var(--chat-space-1) 0 0;
+}
+
+.tr-ai .markdown code {
+  font-family: var(--chat-font-mono);
+  font-size: var(--chat-text-code);
+  background: var(--chat-inline-code-bg);
+  border: 1px solid var(--chat-inline-code-border);
+  border-radius: var(--chat-radius-sm);
+  padding: 1px 5px;
+}
+
+.tr-ai .markdown pre,
+.tr-ai .markdown .code-block {
+  border-color: var(--chat-composer-border);
+  border-radius: var(--chat-radius-lg);
+  background: var(--chat-code-bg);
+}
+
+.tr-ai .markdown pre code {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.tr-ai-tool {
+  margin-top: -8px;
+}
+
+.tr-name {
+  font-weight: 600;
+  flex: none;
+}
+
+/* Notes are quiet lines on the canvas: faint 12px text, no box and no rule. */
+.tr-note pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--chat-text-sm) / 1.5 var(--chat-font-mono);
+}
+
+.tr-muted {
+  color: var(--chat-fg-faint);
+}
+
+.tr-stderr {
+  font-style: italic;
+}
+
+.tr-error,
+.tr-denial {
+  color: var(--chat-danger);
+}
+
+/* Sentence case, in the danger colour; the meaning is in the word, not the case. */
+.tr-denied {
+  display: inline-block;
+  margin-right: var(--chat-space-2);
+  font-weight: 500;
+  font-size: var(--chat-text-sm);
+  color: var(--chat-danger);
+}
+
+/* A soft hairline with a faint label. */
+.tr-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-3);
+  color: var(--chat-fg-faint);
+  font-size: var(--chat-text-sm);
+}
+
+.tr-divider::before,
+.tr-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--chat-border);
+}
+
+/* terminal view: exempt from the --chat-* guard (chatCss.test.ts); it keeps the andon-board look */
+/* terminal-view:start */
+.tr-term {
+  font: 12.5px/1.55 var(--mono);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.tr-term .tr-divider {
+  font-family: var(--mono);
+  margin: 4px 0;
+}
+
+.tr-ln {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 64px 18px minmax(0, 1fr);
+}
+
+.tr-ts {
+  color: var(--muted);
+}
+
+.tr-tx {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tr-tx pre {
+  margin: 0;
+  display: inline;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.tr-tx .tr-queued-note {
+  font-style: italic;
+}
+
+.tr-tx .link-button {
+  display: block;
+  font: inherit;
+}
+
+.k-user {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.k-tool .tr-mk {
+  color: var(--ok);
+}
+
+.k-res {
+  color: var(--muted);
+}
+
+.k-text {
+  color: var(--text);
+}
+
+.k-error,
+.k-denial {
+  color: var(--danger);
+}
+
+@media (max-width: 760px) {
+  .tr-ln {
+    grid-template-columns: 52px 18px minmax(0, 1fr);
+  }
+}
+
+/* terminal-view:end */
+
+/* Chip under an orchestrator turn that created a task. */
+.tr-chip {
+  align-self: flex-start;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  border: 1px solid var(--chat-border);
+  background: var(--chat-surface);
+  border-radius: var(--chat-radius-md);
+  padding: 6px 10px;
+  font-size: 13.5px;
+}
+
+.tr-chip a {
+  color: var(--chat-accent);
+  font-size: 12.5px;
+}
+
+.tr-chip .tr-chip-status {
+  color: var(--chat-fg-faint);
+}
+
+.tr-queued-note .tr-qa {
+  margin-left: 8px;
+}
+
+.tr-queued-note .tr-qa button {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  font: inherit;
+  color: var(--chat-accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+/* A turn that stopped: lamp, word and sentence on the left, the action on the right. On a phone
+   the action wraps under the sentence. */
+.tr-turn-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--chat-space-2) var(--chat-space-3);
+  font-size: var(--chat-text-sm);
+}
+
+.tr-turn-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.tr-turn-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--chat-space-2);
+  margin: 0;
+}
+
+.tr-turn-lamp {
+  /* A square, like every onett lamp; it is nudged onto the text's middle. */
+  width: 10px;
+  height: 10px;
+  flex: none;
+  align-self: center;
+}
+
+.tr-turn-lamp-limited {
+  background: var(--chat-warning);
+}
+
+.tr-turn-lamp-danger {
+  background: var(--chat-danger);
+}
+
+.tr-turn-word {
+  font-weight: 600;
+  color: var(--chat-fg);
+}
+
+.tr-turn-sentence {
+  color: var(--chat-fg-faint);
+  min-width: 0;
+}
+
+.tr-turn-details summary {
+  display: inline-block;
+  cursor: pointer;
+  color: var(--chat-fg-faint);
+  text-decoration: underline;
+}
+
+.tr-turn-details summary:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+}
+
+.tr-turn-details pre {
+  margin-top: var(--chat-space-1);
+  padding: var(--chat-space-2);
+  border: 1px solid var(--chat-border);
+  color: var(--chat-fg-faint);
+}
+
+.tr-turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--chat-space-2);
+  color: var(--chat-fg-faint);
+}
+
+.tr-turn-actions a {
+  color: var(--chat-accent);
+  text-decoration: underline;
+}
+
+@media (max-width: 759px), (pointer: coarse) {
+  .tr-turn-actions .btn,
+  .tr-turn-actions a,
+  .tr-turn-details summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

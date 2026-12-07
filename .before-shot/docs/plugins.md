@@ -1,0 +1,572 @@
+# Plugins
+
+Onett has four kinds of plugin. Each kind is a Go interface with built-in implementations, and
+you pick one per harness, project or notifier by its `type` in `onett.yaml`:
+
+- **Harnesses** run an agent CLI. Built in: `claude-code`, `codex`, `agy` (Google Antigravity; list it under `harnesses:` to use it). Any other program: the `exec`
+  type.
+- **Deployers** release a project after a merge. Built in: `command` (shell commands) and `noop`.
+  Deployers have no `exec` type; the `command` type plays that role.
+- **Observers** report production problems. Built in: `sentry`. Any program: the `exec` type.
+- **Notifiers** tell you about things that need attention. Built in: `log`, `ntfy`, `discord`, `telegram`. Any program: the
+  `exec` type.
+- **Intake sources** turn an external queue of work into tasks. There are no built-in types: any
+  program that prints JSON lines can be one. See [Intake sources](#intake-sources).
+
+The `exec` types let you add a plugin in any language, without recompiling onett. The source
+interfaces are in `internal/harness`, `internal/deploy`, `internal/observe` and `internal/notify`.
+The only source control implementation is GitHub (`internal/scm/github`), so there is no SCM plugin.
+
+Every plugin is configured in `onett.yaml`. The examples below are fragments of that file.
+
+## Harness plugins (exec)
+
+A harness runs one coding-agent CLI non-interactively and turns its output into a stream of events.
+The `exec` harness runs any program as that CLI. Use it for an agent onett does not ship with.
+
+### Registering a plugin
+
+Add a harness block to `onett.yaml`. `command` is the program and its fixed leading arguments.
+`args` and `env` are added to every session of that harness.
+
+```yaml
+harnesses:
+  mytool:
+    type: exec
+    command: ["/path/to/plugin"]
+    args: ["--quiet"]
+    env:
+      MYTOOL_HOME: /opt/mytool
+```
+
+A role that names `mytool` as its harness runs through this plugin:
+
+```yaml
+agents:
+  senior-engineer:
+    harness: mytool
+    model: fast-model        # passed to the plugin as ONETT_MODEL
+    prompt: builtin:senior-engineer
+```
+
+### What onett gives the plugin
+
+For each session onett starts the command with:
+
+| Source                       | What                                                                                     |
+|------------------------------|------------------------------------------------------------------------------------------|
+| argv                         | `command`, then the harness `args`, then the role's `args`                               |
+| working directory            | the run's git worktree                                                                   |
+| stdin                        | the prompt (the same text as in `ONETT_PROMPT_FILE`)                                   |
+| `ONETT_PROMPT_FILE`        | path to a file holding the task prompt                                                   |
+| `ONETT_INSTRUCTIONS_FILE`  | path to a file holding the system instructions (role, rules, outbox contract); the file is empty if there are none |
+| `ONETT_MODEL`              | the model name from the role; empty if none                                              |
+| `ONETT_RESUME_SESSION`     | a session ID to continue; empty for a new session                                        |
+| `env`                        | the harness `env`, then the role `env`, added to the inherited environment               |
+
+The two prompt files are temporary. Onett deletes them once the process has exited and its
+result has been collected. The plugin must not expect them to exist after it exits.
+
+Everything the agent does must happen inside the working directory. The agent reports back to
+onett through the outbox: the folder `.onett-run/` in the worktree, which git ignores. Onett
+puts that folder's full path in the `ONETT_OUTBOX` environment variable, so the
+`$ONETT_OUTBOX/result.json` that agent prompts name and `<worktree>/.onett-run/result.json` are
+the same file (described in [design.md](design.md)). The protocol below is only for the live
+stream.
+
+### Output protocol
+
+The plugin writes to stdout, one JSON object per line. Each object has a `type`:
+
+| `type`        | Meaning                                  | Fields used                       |
+|---------------|------------------------------------------|-----------------------------------|
+| `text`        | assistant prose                          | `text`                            |
+| `tool_use`    | the agent called a tool                  | `text`, for example `shell: ls`   |
+| `tool_result` | a tool returned                          | `text`                            |
+| `denial`      | a tool call was refused                  | `text`, the refused call          |
+| `system`      | bookkeeping shown in the log             | `text`                            |
+| `error`       | something failed                         | `text`                            |
+| `result`      | the final line; see below                | the fields below                  |
+
+Any object may also carry `session_id`. Onett remembers the latest one and returns it in the
+result, so a later run can resume the session.
+
+Lines that are not JSON are shown as `text`. Lines with an unknown `type` are shown as `system`.
+
+The final line is `type: "result"`:
+
+```json
+{"type":"result","session_id":"abc123","text":"Fixed the parser and added tests.","cost_usd":0.12,"input_tokens":5400,"output_tokens":900,"is_error":false,"denials":[]}
+```
+
+| Field           | Meaning                                                              |
+|-----------------|----------------------------------------------------------------------|
+| `text`          | the agent's final message                                            |
+| `session_id`    | the session to resume later                                          |
+| `cost_usd`      | total cost in US dollars, if known                                   |
+| `input_tokens`, `output_tokens` | token counts, if known                                 |
+| `is_error`      | true if the run failed                                               |
+| `denials`       | descriptions of refused tool calls; a denial stops the run's task    |
+
+If the plugin exits without a result line, onett uses the last `text` line as the final message.
+The run is an error if the exit code is non-zero. The exit code is always recorded.
+
+### Minimal example
+
+This plugin wraps a hypothetical CLI, `mytool`, that prints its progress as plain text and accepts
+the prompt on stdin. It needs `jq` to quote the progress lines:
+
+```sh
+#!/bin/sh
+# /path/to/plugin: run mytool on the prompt and report in the exec protocol.
+prompt=$(cat)   # the prompt arrives on stdin; it is also in $ONETT_PROMPT_FILE
+out=$(mktemp)
+printf '{"type":"system","text":"mytool starting"}\n'
+if mytool --model "${ONETT_MODEL:-default}" "$prompt" >"$out" 2>&1; then
+	failed=false
+else
+	failed=true
+fi
+jq -Rc '{type: "text", text: .}' "$out"
+rm -f "$out"
+printf '{"type":"result","text":"mytool finished","is_error":%s}\n' "$failed"
+```
+
+A real plugin can be as small as one line per event. Keep stdout for protocol lines only, and send
+diagnostics to stderr. Stderr is shown in the run log as `stderr` lines.
+
+## Deployers
+
+A deployer releases a project after its PR merges. It is chosen per project by `deploy.type`. A
+project without a `deploy` block has no deployer. Merged work is then not released, and onett only
+records the merge.
+
+The deploy watch runs these steps for each merged change:
+
+1. Calls `deploy` (for the `command` type), or does nothing (for `noop`), to create a release of the
+   merge commit.
+2. Polls the release until it is `ready`. A release that reports `error` or `canceled`, or that is
+   still not ready after the deploy-level `timeout`, fails. Nothing new is serving yet, so a failed
+   build is not rolled back.
+3. Watches a health window for `verify_for` (default 10m). `health_url`, if set, must answer 2xx.
+   Three failed health checks in a row, or a new production problem during the window, fail the
+   release. A clean window marks it healthy.
+4. A release that fails during the window is rolled back to the previous healthy release when
+   `auto_rollback` is on (the default). Onett then records the rollback, opens an `incident` task
+   and notifies you.
+
+These keys belong to the project's `deploy` block, not to the deployer's `options`:
+
+```yaml
+deploy:
+  type: command
+  options: { ... }           # type-specific, see below
+  health_url: https://myapp.example.com/healthz   # empty skips the HTTP check
+  verify_for: 10m            # how long a release is watched before it is called healthy
+  timeout: 30m               # a release still building after this long is failed
+  auto_rollback: true
+```
+
+Evidence for incidents. A release keeps the tail of its deploy command's output (the `command` type
+keeps the last 4 KB of stdout and stderr). When a release fails, or a production problem opens an
+incident, onett also runs the project's `deploy.logs` command (`sh -c`, in the project's clone, 30
+second limit) and keeps its last 8 KB, or the reason it failed. Both go into the incident's
+`## Evidence` section. A failing logs command is reported there and does not stop the release from
+being handled.
+
+### `command`
+
+Runs shell commands (`sh -c`) in the project's local clone. Use it for any platform that has a CLI or
+API you can call from a script.
+
+A `deploy` or `rollback` command may start long-running processes, such as a service in the
+background. They keep running after the command succeeds. If the command fails or hits its
+`timeout`, onett kills them. The command's stdout and stderr go to temporary files, not pipes, so a
+background process keeps its output working after the command exits: it is not cut off by a closed
+pipe and does not hold onett waiting. Redirecting its output (`> app.log 2>&1 &`) is still a good
+idea: without it, whatever the service prints after the command exits goes to a deleted temporary
+file that keeps growing until the service stops. The `deploy` result is read from the last non-empty line of stdout, and the incident
+evidence is the last 4 KB of stdout followed by stderr. Before evidence (deploy output, `logs` output,
+failure notes) is stored or handed to an agent, onett replaces secret values with `***`: the value
+of every environment variable (onett's own and the project's `env`) whose name has a segment such
+as `TOKEN`, `SECRET`, `PASSWORD`, `PASS`, `PASSWD`, `KEY`, `AUTH`, `APIKEY`, `CREDENTIAL`, `DSN`,
+`COOKIE` or `PAT` (or the plural of one with an S, such as `TOKENS` or `PASSWORDS`), and any URL
+with credentials in it. Values shorter than 8 characters are left alone; the
+password inside such a URL is also replaced wherever it appears on its own, if it has 6
+characters or more.
+
+| Option     | Required | Default | Meaning                                                              |
+|------------|----------|---------|----------------------------------------------------------------------|
+| `deploy`   | yes      |         | Creates a release of the ref in `ONETT_REF`.                      |
+| `status`   | no       |         | Reports the state of a release identified by `ONETT_DEPLOY_ID`.   |
+| `rollback` | no       |         | Restores a previous release. Without it, rollback is an error.      |
+| `timeout`  | no       | `30m`   | Kills each command after this long. Go duration syntax, e.g. `10m`. |
+
+Do not confuse the option `timeout` with the deploy-level `timeout` above. The option kills one
+command that runs too long. The deploy-level setting fails a release that is still building after
+that long.
+
+Environment: each command inherits onett's environment, then the project's `env` map, then:
+
+- `deploy`: `ONETT_REF` (the commit SHA to release).
+- `status`: `ONETT_DEPLOY_ID` (the ID that `deploy` returned).
+- `rollback`: `ONETT_ROLLBACK_ID` (the previous healthy release to restore) and
+  `ONETT_ROLLBACK_REF` (its commit SHA).
+
+The `status` command gets only `ONETT_DEPLOY_ID`. It does not get `ONETT_REF`, so it cannot look
+up a deployment by commit. A command that needs the commit must do that work in `deploy`.
+
+Output conventions. Onett reads only the **last non-empty stdout line**. Earlier lines are
+ignored, so print progress freely. On failure the error includes the tail of the output.
+
+- `deploy` may end with a JSON object `{"id": "...", "url": "...", "state": "..."}`, or with a bare
+  `https://` URL. Without an `id`, onett generates one. Without a `status` command, the deploy is
+  treated as finished and recorded as `ready` with its URL.
+- `status` must end with a JSON object `{"state": "...", "url": "...", "message": "..."}`, or a bare
+  state word. The states are `pending`, `building`, `ready`, `error` and `canceled`. Anything else is
+  an error.
+- A non-zero exit status from any command is a failure. The error includes the last 2 KB of output.
+
+Vercel example. Vercel's `deploy` prints the deployment URL as its last line, so no status command is
+needed:
+
+```yaml
+deploy:
+  type: command
+  options:
+    deploy: vercel deploy --prod --yes
+    rollback: vercel rollback $ONETT_ROLLBACK_ID --yes
+    timeout: 20m
+```
+
+**Platforms that deploy on push** (for example, a Vercel project connected to GitHub) release the
+merge themselves. For these, `deploy` must not create a second release. Use one of two patterns:
+
+- `type: noop`. Onett records nothing and still runs the health window and the observers after the
+  merge. This is the simple choice.
+- A `command` deployer whose `deploy` command finds the platform's deployment for `ONETT_REF` and
+  prints its `{"id": ...}`, and whose `status` command reports that deployment's state from
+  `ONETT_DEPLOY_ID`. The `deploy` command is required and runs on every release, so it must be
+  the lookup, not a create.
+
+### `noop`
+
+For projects released by something else, such as auto-deploy on push. `deploy` records nothing,
+`status` always returns `ready`, and `rollback` does nothing. The health window and observers still
+run after a merge, so a bad release is still caught.
+
+```yaml
+deploy:
+  type: noop
+```
+
+## Observers
+
+Each entry in a project's `observe` list is polled on the production watch interval (`loops.prod_watch.every`,
+default 10m). Each observer has a `name`, which becomes the signal's `source`, and a `type`:
+
+```yaml
+observe:
+  - name: sentry-prod        # unique within the project
+    type: sentry
+    options: { ... }         # type-specific
+```
+
+Each new problem above the project's threshold (`loops.prod_watch.min_level` and `min_count`) opens an
+`incident` task for the `sre` role. Problems are deduplicated by fingerprint. A problem that keeps
+firing after its fix merged reopens.
+
+### `exec`
+
+Runs a shell command that prints the production problems it sees. Onett passes the time of the
+last poll in `ONETT_SINCE` (RFC 3339, UTC).
+
+| Option    | Required | Default | Meaning                                        |
+|-----------|----------|---------|------------------------------------------------|
+| `command` | yes      |         | Shell command that prints observations.        |
+| `timeout` | no       | `60s`   | Kills the command after this long.             |
+
+Stdout is either a JSON array of observations, or JSON Lines with one per line. The first
+non-space character tells them apart. Each observation has these fields:
+
+```json
+{"fingerprint": "sentry-111", "title": "TypeError: nil", "level": "error", "count": 12,
+ "url": "https://example.com/issues/111", "culprit": "app.handler",
+ "first_seen": "2026-01-01T00:00:00Z", "last_seen": "2026-01-02T12:00:00Z"}
+```
+
+Observations with an empty `fingerprint` are dropped. The fingerprint identifies a problem, so use
+something stable, such as the error group ID. A non-zero exit is an error and includes the output
+tail.
+
+Example script that prints the errors written to a log file since the last poll, as JSON Lines:
+
+```sh
+#!/bin/sh
+# Print one observation per error line written since ONETT_SINCE.
+# Assumes lines look like: 2026-01-02T12:00:00Z ERROR <fingerprint> <message>
+since="$ONETT_SINCE"
+awk -v since="$since" '$2 == "ERROR" && $1 >= since {
+  printf "{\"fingerprint\":\"%s\",\"title\":\"%s\",\"level\":\"error\",\"count\":1,\"last_seen\":\"%s\"}\n", $3, $4, $1
+}' /var/log/myapp/app.log
+```
+
+Configured as `command: /usr/local/bin/myapp-errors.sh`. Comparing timestamps as strings works because
+RFC 3339 UTC sorts lexically.
+
+### `sentry`
+
+Reads a Sentry project's unresolved issues through the REST API and reports those last seen since the
+previous poll. It reads the issue list only; it never resolves or changes issues.
+
+| Option      | Required | Default               | Meaning                                                                 |
+|-------------|----------|-----------------------|-------------------------------------------------------------------------|
+| `org`       | yes      |                       | Sentry organization slug.                                               |
+| `project`   | yes      |                       | Sentry project slug.                                                    |
+| `base_url`  | no       | `https://sentry.io`   | Use for self-hosted Sentry.                                             |
+| `token_env` | no       | `SENTRY_AUTH_TOKEN`   | Name of the variable that holds the auth token (see below).             |
+| `query`     | no       | `is:unresolved`       | Sentry issue search query.                                              |
+
+The token is read from the project's `env` map under the name in `token_env`, then from onett's
+process environment. Onett's process environment includes `~/.config/onett/secrets.env`, so put
+the token there. If neither has it, onett refuses to start the observer and names the variable.
+The token needs `project:read` on the project. Never put the token itself in `onett.yaml`.
+
+```yaml
+observe:
+  - name: sentry
+    type: sentry
+    options:
+      org: acme
+      project: web
+      query: "is:unresolved level:error"
+```
+
+Each issue becomes an observation with fingerprint `sentry-<issue id>`, the issue title, level,
+event count, permalink, culprit and first and last seen times. Issues last seen before `since` are
+skipped.
+
+## Notifiers
+
+A notifier sends a message when something needs your attention: a blocked task, a rollback, an
+approval. The `notify` list in `onett.yaml` can hold several notifiers. Each one receives the
+messages at or above its own `min_priority`.
+
+```yaml
+notify:
+  - type: ntfy
+    options:
+      topic: onett-example-7f3a
+    min_priority: normal
+  - type: log
+```
+
+`min_priority` is `low`, `normal` or `high`. Empty means `normal`. Blocked work, rollbacks and
+approvals are `high`. If a notifier fails, onett logs a warning and carries on. Notifications are
+also recorded as events, so they show in the web UI's Activity feed.
+
+### `log`
+
+Writes each notification to the daemon's log, as an info-level `notification` line. It has no
+options. `onett init` adds it by default, so the notifications are visible even with no other
+channel.
+
+### `ntfy`
+
+Publishes to a topic on [ntfy](https://ntfy.sh) for push notifications on your phone or desktop.
+
+| Option      | Required | Default               | Meaning                                                                 |
+|-------------|----------|-----------------------|-------------------------------------------------------------------------|
+| `topic`     | yes      |                       | The topic to publish to. Anyone who knows the topic can read it, so pick a hard-to-guess name. |
+| `server`    | no       | `https://ntfy.sh`     | Use for a self-hosted ntfy server.                                      |
+| `token_env` | no       |                       | Name of an environment variable holding an access token, sent as a Bearer token. |
+
+Priority maps to ntfy's scale: `low` is 2, `normal` is 3 and `high` is 5. The notification's title
+and click URL (a link into the web UI) travel as headers.
+
+### `discord`
+
+Posts to a Discord channel through a [webhook](https://support.discord.com/hc/en-us/articles/228383668).
+Outbound only: there is no bot and onett reads nothing back.
+
+| Option            | Required | Default | Meaning                                                                 |
+|-------------------|----------|---------|-------------------------------------------------------------------------|
+| `webhook_url_env` | yes      |         | Name of an environment variable holding the webhook URL. The URL contains a secret token, so it never goes in `onett.yaml`, and onett keeps it out of logs and errors. |
+| `username`        | no       |         | Overrides the webhook's display name.                                   |
+
+Each notification is one embed: the title (cut to 256 characters), the body as the description (cut
+to 4096) and the click URL as the title's link. The side colour follows priority: `high` is red,
+`normal` blue and `low` grey. Discord's rate limit (HTTP 429) and any other non-2xx answer is an
+error with the status and the start of the response body.
+
+### `exec`
+
+Runs a shell command (`sh -c`) for each notification, so you can send to any channel with a script or
+CLI. Onett passes the message in environment variables:
+
+| Variable                  | Value                                                  |
+|---------------------------|--------------------------------------------------------|
+| `ONETT_NOTIFY_TITLE`    | the notification title                                 |
+| `ONETT_NOTIFY_BODY`     | the body text                                          |
+| `ONETT_NOTIFY_PRIORITY` | `low`, `normal` or `high`                              |
+| `ONETT_NOTIFY_URL`      | a link into the web UI, possibly empty                 |
+
+| Option    | Required | Default | Meaning                                                       |
+|-----------|----------|---------|---------------------------------------------------------------|
+| `command` | yes      |         | The shell command to run for each notification.               |
+
+The command has 30 seconds. A non-zero exit is an error, and it includes the command's output.
+
+```yaml
+notify:
+  - type: exec
+    options:
+      command: 'my-notify-script --title "$ONETT_NOTIFY_TITLE" --url "$ONETT_NOTIFY_URL"'
+    min_priority: high
+```
+
+### `telegram`
+
+Sends a plain-text message to a Telegram chat through the [Bot API](https://core.telegram.org/bots/api). Outbound only: onett does not read replies. Create a bot with @BotFather to get its token, send the bot a message, then read your chat ID from `https://api.telegram.org/bot<token>/getUpdates`.
+
+| Option          | Required | Default                    | Meaning                                                                 |
+|-----------------|----------|----------------------------|-------------------------------------------------------------------------|
+| `bot_token_env` | yes      |                            | Name of an environment variable holding the bot token. The token itself never goes in the config. |
+| `chat_id`       | yes      |                            | The chat to send to: a numeric ID or `@channelname`.                    |
+| `api_url`       | no       | `https://api.telegram.org` | Use for a self-hosted Bot API server.                                   |
+| `skip_approvals`| no       | `false`                    | Drop "Approval needed" messages. Onett sets it for you when a `telegram` channel is configured (see below), so approvals are not sent twice. |
+
+The message is the title, then the body and the link into the web UI, each after a blank line, cut
+to Telegram's 4096-character limit. Low-priority messages are delivered without a sound. Errors never
+include the token, which Telegram puts in the request URL.
+
+## Channels
+
+A channel is a two-way link between you and onett: it carries messages to the chief of staff chat and
+brings its replies and approval requests back. A notifier only sends. Channels are listed under
+`channels` in `onett.yaml` and start and stop with `onett serve`. Changing the list takes effect on the next config reload: changed bots restart, others keep running.
+
+```yaml
+channels:
+  - type: telegram
+    options:
+      bot_token_env: TELEGRAM_BOT_TOKEN
+      allowed_user_ids: [123456789]
+```
+
+### `telegram`
+
+A Telegram bot that long-polls for messages, so no public URL is needed. Only the user IDs in
+`allowed_user_ids` are obeyed, and only in private chats: an allowed user can approve merges. Each
+private chat is one chief-of-staff conversation.
+
+| Option             | Required | Default                           | Meaning                                                              |
+|--------------------|----------|-----------------------------------|----------------------------------------------------------------------|
+| `bot_token_env`    | yes      |                                   | Name of an environment variable holding the bot token (from @BotFather). `onett serve` refuses to start when it is empty. The token never goes in the config and is never logged. |
+| `allowed_user_ids` | yes      |                                   | Non-empty list of numeric Telegram user IDs.                         |
+| `state_file`       | no       | `<data_dir>/channels/telegram.json` | Where the bot keeps its poll offset and chat-to-conversation map.    |
+
+Approval requests reach you through the bot, with Approve and Reject buttons. While a `telegram`
+channel is configured, onett turns on `skip_approvals` for every `telegram` notifier, so the same
+request is not also sent as a plain message. Other notifiers still get it. A bot error is logged and
+never stops the daemon.
+
+### `discord`
+
+A Discord bot that connects out to the Discord Gateway (a websocket), so no public URL is needed.
+Only the user IDs in `allowed_user_ids` are obeyed, and only in direct messages: an allowed user can
+approve merges. Each DM channel is one chief-of-staff conversation. Create the bot in the Discord
+developer portal; it needs no privileged intents.
+
+| Option             | Required | Default                           | Meaning                                                              |
+|--------------------|----------|-----------------------------------|----------------------------------------------------------------------|
+| `bot_token_env`    | yes      |                                   | Name of an environment variable holding the bot token. `onett serve` refuses to start when it is empty. The token never goes in the config and is never logged. |
+| `allowed_user_ids` | yes      |                                   | Non-empty list of Discord user IDs, each a **quoted string** (the IDs are 64-bit numbers that some YAML readers round). |
+| `state_file`       | no       | `<data_dir>/channels/discord.json` | Where the bot keeps its DM-to-conversation map.                      |
+
+Approval requests reach you with Approve and Reject buttons. A bot error is logged and never stops
+the daemon.
+
+## Intake sources
+
+An intake source turns any external queue of work into onett tasks: a phone app's inbox, a ticket
+system, a chat bot, or a plain file. Onett runs each source's command for every project on the
+`exec_intake` loop (every 1m by default) and creates one task per new item the command prints.
+
+Sources are listed under a project in `onett.yaml`:
+
+```yaml
+projects:
+  myapp:
+    intake:
+      - name: inbox                    # lowercase letters, digits, - and _; unique per project
+        command: cat ~/onett-inbox.jsonl
+        kind: feature                  # default kind for items that name none (default feature)
+        timeout: 60s                   # for one run of the command (default 60s)
+```
+
+### The protocol
+
+- The command runs with `sh -c` in the project's clone, or in the data directory if the clone does
+  not exist yet. It gets onett's environment, the project's `env`, and `ONETT_PROJECT` set to
+  the project name.
+- It prints zero or more items on stdout, one JSON object per line. Blank lines are ignored.
+
+| Field      | Required | Meaning                                                                          |
+|------------|----------|----------------------------------------------------------------------------------|
+| `id`       | yes      | Your identifier for the item. Items are deduplicated by it (see below).          |
+| `title`    | yes      | The task title.                                                                  |
+| `body`     | no       | The task body. Onett adds a footer naming the source and the id.               |
+| `kind`     | no       | `feature`, `bugfix`, `chore`, `improve` or `question`. Anything else, or none, uses the source's `kind`. A line can never create a `review` or an `incident`. |
+| `priority` | no       | Integer. Higher runs first.                                                      |
+| `role`     | no       | An agent role name, as in `routing`. Empty uses the kind's routing.             |
+
+```json
+{"id": "2026-10-28-1", "title": "Add a /healthz endpoint", "body": "It returns 200 when the DB is up.", "kind": "feature", "priority": 1}
+```
+
+- A line that is not JSON, has a field that is not in the table, or lacks `id` or `title`, is skipped. Each run logs one warning that counts
+  the skipped lines. The run still succeeds.
+- A non-zero exit or a timeout is an error for that source. Its items from that run are not used,
+  and the error shows as the loop's last error in the web UI. Other sources still run.
+- Stdout is kept up to 1 MB. If the output is longer, the run reports an error and the items after
+  the cap are dropped; complete lines before the cap still create tasks. The last 4 KB of stderr is
+  kept for errors.
+
+### Dedupe by id
+
+Each task records the source ref `intake:<name>:<id>`. When an item's ref already has a task, in any
+state, the item is skipped. So the command may print its whole queue on every run: only new ids
+create tasks. To queue the same work again, give it a new id.
+
+### Example: a file queue
+
+Append one JSON object per line to `~/onett-inbox.jsonl`. Each line becomes a task within a
+minute. Lines already in the file are not queued again, so keep the file append-only.
+
+```yaml
+intake:
+  - name: inbox
+    command: cat ~/onett-inbox.jsonl
+```
+
+### Example: the Herdr phone app (sketch)
+
+This is a sketch, not a tested integration. The `herdr gram` command and its JSON fields `id` and
+`text` are assumptions. Verify them with `herdr gram list --queue` on your version before relying on
+this. The script claims each message, so the phone app no longer shows it, and then prints it as an
+item. A message that fails to claim is left in the queue and not printed.
+
+```sh
+#!/bin/sh
+# SKETCH: verify the field names (.result.messages[], .id, .text) against your herdr version.
+queue=$(herdr gram list --queue) || exit 1
+echo "$queue" | jq -c '.result.messages[]' | while read -r msg; do
+  id=$(echo "$msg" | jq -r '.id')
+  herdr gram grab "$id" --as onett >/dev/null 2>&1 || continue
+  echo "$msg" | jq -c '{id: .id, title: (.text | split("\n")[0]), body: .text}'
+done
+```
+
+Claiming a message before onett creates its task means a crash in between loses the message. If
+that matters, print the items first and claim them after a successful run.

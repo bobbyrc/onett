@@ -1,0 +1,29 @@
+{
+  "codexVersion": "codex-cli 0.172.0",
+  "files": {
+    "CommandExecutionRequestApprovalParams.json": "70cbd93a2bef34dfeb082baf2185a2d03e370b54041ef46035db474ca5343c55",
+    "CommandExecutionRequestApprovalResponse.json": "6d0767113e22f311381809b6b236b0dde2b99b01992879c26bf7b1ea0e003cb7",
+    "FileChangeRequestApprovalParams.json": "13848b26814c286ad6425a20d01c1691c86790e1f9e2529399677a8a22fe0d18",
+    "FileChangeRequestApprovalResponse.json": "b95b03ee6be674e25cee2e863cc135a28620e1070addd2f34685aadee27cde08",
+    "PermissionsRequestApprovalParams.json": "c11fbe632472ab0923aba5c0a53da3d6d86929bcd5c78e7c13c51c6b2db508ff",
+    "PermissionsRequestApprovalResponse.json": "23f3f24e9dbf35db3e0b85703f0d934da5a1cff3cbb611fba8bcd41f3b4a04b0",
+    "ServerRequest.json": "b66ea26aed97cf0e5bfc63f7676056cd7a2377321e45db5ce4c8d9e5f66b3693",
+    "v2/AccountRateLimitsUpdatedNotification.json": "fb62719b2edf989399a744e06e38b1828bf81bd10afaf6910d91c39b2e48d952",
+    "v2/ErrorNotification.json": "a6534b0a6ca87f5eed1f5da4ab20a0139066712dd38ccaaa4c1309c5d4600bca",
+    "v2/ItemCompletedNotification.json": "014920e27bd4b0d96bb63b1341251fd90b8f1708d865b3894fe3dfd6f0a83385",
+    "v2/ItemStartedNotification.json": "9b10a841b41b8026e594cf982e1562b5909016e0bde8ff6495d220f4e9841a6b",
+    "v2/ServerRequestResolvedNotification.json": "4f03d586a5af04edd912cad08cc97eceb658e7e06744565e6d41a93e04a55966",
+    "v2/ThreadResumeParams.json": "cb2daef3e452f9dcb6cdd7a7a389b866ac486614558a46f3ec5538f3fe3b3ea1",
+    "v2/ThreadResumeResponse.json": "d819f4d6614914fb612508d18335bbf95443dde3867ee3bb1aee9f78a3f6a4ee",
+    "v2/ThreadStartParams.json": "e9c6d3cc18d049bfbc0249add3808fb8e5a27e1a0b5a423767aafbc3859a9428",
+    "v2/ThreadStartResponse.json": "c5eadc366fe2a37f77a2a67f9d79d16035f8c661549eb296d4825fddccaddf49",
+    "v2/ThreadTokenUsageUpdatedNotification.json": "aba4f6c7e4a19b2b842c08ee793b57000c07dafd57b922ad0d8e7c76609108c2",
+    "v2/TurnCompletedNotification.json": "2396e8b74110357fc1186f4d8299e0104ecc88cd9819f47dd3fd094ee5b25f2e",
+    "v2/TurnInterruptParams.json": "6dff382dae73d1dbc58406ed045605f647e7a49660e2540fbd2c6c24d60c5f2b",
+    "v2/TurnStartParams.json": "7306e8a95152f1071b0fb8bcc22da20a798ae34c1c57b6d26dfafc2c2b47ee9e",
+    "v2/TurnStartResponse.json": "cec5885c0697eadbd1efc25511feba8592a0e069250de2412a89369fbf35ed8b",
+    "v2/TurnStartedNotification.json": "8880cfd9f1dee76f476d2b3d866392f5c4dcc38c2d10cebbad2a8113154e8106",
+    "v2/TurnSteerParams.json": "092cbdd6159de13ac3cb8acd223766b4450ab3004ad35608ad3c1746ece94c14",
+    "v2/TurnSteerResponse.json": "866ba9a77c12b5d570c837d58f73bf40b24e50fa93404bdf792dd984d313b1aa"
+  }
+}

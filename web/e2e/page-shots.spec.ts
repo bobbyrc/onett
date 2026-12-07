@@ -229,6 +229,9 @@ const SCENES: Scene[] = [
   { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },
   { route: `/tasks/${d.IDS.task}`, variant: 'tasksDown', name: 'task_down' },
   { route: '/runs', variant: 'emptyRuns', name: 'runs_empty' },
+  // Config's Agents & routing group: dropdowns for an agent's harness and each route, and the
+  // model, effort and permission mode of the harness the agent runs on.
+  { route: '/config?section=agents', variant: 'default', name: 'config_agents' },
   // Triggers: an issue trigger's page, the states the plain routes do not show, the phone's
   // second tab and the dialog.
   { route: `/triggers/${d.IDS.issueTrigger}`, variant: 'default' },

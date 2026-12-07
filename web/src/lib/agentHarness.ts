@@ -19,12 +19,17 @@ export function optionLabel(choice: SettingsChoice): string {
 }
 
 /**
- * The form after the owner picks another harness. A harness of another type does not understand
- * the old one's model, effort or permission mode (Codex has no "opus"), so those are cleared and
- * the new harness's defaults apply. A harness of the same type keeps them, and so does a first
- * pick (no harness before), where nothing was written for another type yet.
+ * Whether moving an agent from harness `from` to harness `to` clears its model, effort and
+ * permission mode. A harness of another type does not understand the old one's words (Codex has
+ * no "opus"), so those are cleared and the new harness's defaults apply. A harness of the same
+ * type keeps them, and so does a first pick (no harness before), where nothing was written for
+ * another type yet.
  */
+export function harnessChangeClears(from: string | undefined, to: string, typeOf: (name: string) => string | undefined): boolean {
+  return !!from && typeOf(from) !== typeOf(to);
+}
+
+/** The form after the owner picks another harness; see harnessChangeClears. */
 export function switchHarness(form: AgentForm, harness: string, typeOf: (name: string) => string | undefined): AgentForm {
-  const keep = !form.harness || typeOf(form.harness) === typeOf(harness);
-  return keep ? { ...form, harness } : { ...form, harness, model: '', effort: '', permissionMode: '' };
+  return harnessChangeClears(form.harness, harness, typeOf) ? { ...form, harness, model: '', effort: '', permissionMode: '' } : { ...form, harness };
 }

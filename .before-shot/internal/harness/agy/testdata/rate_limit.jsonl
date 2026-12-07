@@ -1,0 +1,2 @@
+{"event":"init","conversation_id":"c1","init":{"cwd":"/tmp/agyt","tools":[],"permission_mode":"request-review"}}
+{"event":"result","result":{"conversation_id":"c1","status":"ERROR","response":"","error":"RESOURCE_EXHAUSTED: rate limit exceeded (429), try again in 2 hours","num_turns":0,"finished_reason":"error"}}

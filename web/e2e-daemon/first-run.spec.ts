@@ -109,9 +109,11 @@ test('Config → Agents & routing: add a fake harness and an agent that uses it'
   await page.getByLabel('New agent name').fill('tester');
   await page.getByRole('button', { name: 'Add agent' }).click();
   // Fields of the new entries.
-  // The harness type is an enum, so the editor renders a dropdown. The agent's harness is free text.
+  // Both the harness type and the agent's harness reference are dropdowns.
   await page.getByRole('combobox', { name: 'Type', exact: true }).selectOption('fake');
-  await page.getByRole('textbox', { name: 'Harness', exact: true }).fill('fake');
+  const agentHarness = page.getByRole('combobox', { name: 'Harness', exact: true });
+  await expect(agentHarness.locator('option')).toContainText(['(not set)', 'fake']);
+  await agentHarness.selectOption('fake');
   await page.getByRole('textbox', { name: 'Prompt text', exact: true }).fill('You are a test agent.');
   await saveVisualEditor();
 });
@@ -119,7 +121,7 @@ test('Config → Agents & routing: add a fake harness and an agent that uses it'
 test('Config → project policy: change it and see it reload live', async () => {
   await page.goto(`${daemon.url}/config?section=projects`);
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
-  await page.getByRole('textbox', { name: 'Policy' }).fill('default');
+  await page.getByRole('combobox', { name: 'Policy' }).selectOption('');
   await saveVisualEditor();
   await page.screenshot({ path: `${SCREENSHOTS}/policy-saved.png` });
 });
@@ -178,7 +180,7 @@ test('on disk: onett.yaml and secrets.env hold the setup', async () => {
   expect(yaml).toMatch(/^projects:\s*$/m);
   expect(yaml).toContain('widgets:');
   expect(yaml).toMatch(new RegExp(`repo: ["']?${daemon.repoDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["']?`));
-  expect(yaml).toMatch(/policy: default/);
+  expect(yaml).not.toMatch(/policy:/);
   expect(yaml).toContain('type: ntfy');
   expect(yaml).toContain(`topic: ${TOPIC}`);
   expect(yaml).toContain('token_env: NTFY_TOKEN');
