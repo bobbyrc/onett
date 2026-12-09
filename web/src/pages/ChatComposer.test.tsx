@@ -41,7 +41,10 @@ beforeEach(() => {
   api.cancelRun.mockResolvedValue({});
   Element.prototype.scrollIntoView = vi.fn();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+});
 
 function renderChat(path = '/chat/c1') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -81,6 +84,28 @@ describe('chat composer drafts', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     await waitFor(() => expect(box.value).toBe(''));
     expect(stored()).toBeNull();
+  });
+
+  it('disables Send offline and keeps the draft when connectivity returns', async () => {
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+    renderChat();
+    const box = await field();
+    fireEvent.change(box, { target: { value: 'unsent draft' } });
+    await waitFor(() => expect(stored()).toBe('unsent draft'));
+    fireEvent(window, new Event('offline'));
+    expect(await screen.findByText("You're offline. Your draft is still here.")).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    expect(api.sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.submit(box.closest('form')!);
+    expect(api.sendMessage).not.toHaveBeenCalled();
+
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
+    fireEvent(window, new Event('online'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    expect(box.value).toBe('unsent draft');
+    expect(stored()).toBe('unsent draft');
+    expect(api.sendMessage).not.toHaveBeenCalled();
   });
 });
 

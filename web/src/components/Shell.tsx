@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useCan } from '../auth';
 import { useStats } from '../queries';
 import { useRouteTitle } from '../lib/pageTitle';
 import { AccountPanel } from './AccountPanel';
 import { BrandMark } from './BrandMark';
+import { eventStream, useLiveStatus, useStaleStatus } from '../events';
 import { LiveIndicator } from './LiveIndicator';
 import { PauseSwitch } from './PauseSwitch';
 import { RailLamps } from './RailLamps';
@@ -50,15 +51,34 @@ function CallBadge({ count, label, stop = false, spoken = true }: { count: numbe
 /** Sidebar on wide screens; a top bar with a slide-down drawer under 760px. */
 export function Shell({ children }: { children: ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const sidebarRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   useRouteTitle();
+  useLayoutEffect(() => {
+    eventStream.routeSettled();
+  }, [location.pathname, location.search]);
   const stats = useStats();
   const administer = useCan('administer');
   const pending = stats.data?.approvals_pending ?? 0;
   const blocked = stats.data?.tasks_by_status.blocked ?? 0;
+  const liveStatus = useLiveStatus();
+  const stale = useStaleStatus();
+  const connected = liveStatus === 'live' && !stale;
+  const previousConnected = useRef<boolean | null>(null);
+  const [connectionAnnouncement, setConnectionAnnouncement] = useState('');
   const close = () => setMenuOpen(false);
+
+  useEffect(() => {
+    if (previousConnected.current === null) {
+      if (!connected) setConnectionAnnouncement('Connection interrupted. Updates may be out of date.');
+      previousConnected.current = connected;
+    } else if (previousConnected.current !== connected) {
+      setConnectionAnnouncement(connected ? 'Connection restored.' : 'Connection interrupted. Updates may be out of date.');
+      previousConnected.current = connected;
+    }
+  }, [connected]);
 
   // While the drawer is open, Escape and a tap outside it close it. Taps on the menu button are
   // left to its own onClick, which toggles.
@@ -148,6 +168,13 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <main ref={mainRef} id="main" tabIndex={-1} className="main">
+        <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{connectionAnnouncement}</span>
+        {liveStatus === 'reconnecting' || stale ? (
+          <div className="connection-warning" aria-hidden="true">
+            {liveStatus === 'reconnecting' ? <span>Reconnecting…</span> : null}
+            {liveStatus === 'reconnecting' || stale ? <span>Updates may be out of date.</span> : null}
+          </div>
+        ) : null}
         {children}
       </main>
     </div>

@@ -8,7 +8,7 @@
 // Run with `npm run test:mobile`. Screenshots of every route land in e2e-results/screenshots.
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages } from './fixtures';
+import { CHAT_TASK_ID, CONV_ID, GOAL_ID, RUN_ID, TASK_ID, TRIGGER_ID, chatMessages, conversations, longChatMessages, runs } from './fixtures';
 import { mockBackend } from './mock';
 
 const VIEWPORTS = [
@@ -625,6 +625,608 @@ for (const vp of VIEWPORTS) {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(vw);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
+    });
+
+    test('chat shell and draft stay visible through an offline reconnect', async ({ page }) => {
+      await mockBackend(page);
+      let dropSocket: (() => void) | undefined;
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        dropSocket = () => ws.close();
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      const announcer = page.locator('main.main [role="status"].sr-only');
+      await expect(announcer).toBeAttached();
+      await announcer.evaluate((el) => el.setAttribute('data-announcer-probe', 'same-node'));
+      const draft = page.getByLabel('Message the orchestrator');
+      await expect(draft).toBeVisible();
+      await draft.fill('keep this draft');
+      await page.context().setOffline(true);
+      dropSocket?.();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toContainText('Reconnecting…');
+      await expect(warning).toContainText('Updates may be out of date.');
+      await expect(announcer).toHaveText('Connection interrupted. Updates may be out of date.');
+      await expect(page.getByText("You're offline. Your draft is still here.")).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(warning).toHaveCount(1);
+      if (vp.width === 390) {
+        await page.locator('.chat-page').evaluate((el) => el.style.setProperty('--composer-inset', '34px'));
+        const bounds = await page.evaluate(() => {
+          const composer = document.querySelector('.composer-dock')!.getBoundingClientRect();
+          return { documentHeight: document.documentElement.scrollHeight, viewportHeight: window.innerHeight, composerBottom: composer.bottom };
+        });
+        expect(bounds.documentHeight).toBeLessThanOrEqual(bounds.viewportHeight + 1);
+        expect(bounds.composerBottom).toBeLessThanOrEqual(bounds.viewportHeight - 33);
+      }
+
+      await page.context().setOffline(false);
+      await expect(warning).toHaveCount(0);
+      await expect(announcer).toHaveText('Connection restored.');
+      await expect(announcer).toHaveAttribute('data-announcer-probe', 'same-node');
+      await expect(draft).toHaveValue('keep this draft');
+      await expect(page).toHaveURL(`/chat/${CONV_ID}`);
+      await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('an older reconnect refresh cannot clear a newer outage', async ({ page }) => {
+      await mockBackend(page);
+      const held: Array<{ release: () => Promise<void> }> = [];
+      const sockets: Array<{ drop: () => void }> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          held.push({
+            release: async () => {
+              await route.fallback();
+              resolve();
+            },
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      const announcer = page.locator('main.main [role="status"].sr-only');
+      await announcer.evaluate((el) => el.setAttribute('data-announcer-probe', 'same-node'));
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toContainText('Updates may be out of date.');
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => held.length).toBe(1);
+      sockets[1]!.drop();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(3);
+      await expect.poll(() => held.length, { timeout: 10_000 }).toBe(2);
+      await held[0]!.release();
+      await expect(warning).toBeVisible();
+      await held[1]!.release();
+      await expect(warning).toHaveCount(0);
+      await expect(announcer).toHaveText('Connection restored.');
+      await expect(announcer).toHaveAttribute('data-announcer-probe', 'same-node');
+    });
+
+    test('a newly opened route can satisfy the latest reconnect refresh', async ({ page }) => {
+      await mockBackend(page);
+      const held: Array<() => Promise<void>> = [];
+      const heldUsers: Array<() => Promise<void>> = [];
+      const sockets: Array<{ drop: () => void }> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          held.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.route('**/api/v1/users', async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldUsers.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => held.length).toBe(1);
+
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await page.getByRole('link', { name: 'Users' }).click();
+      await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+      await expect.poll(() => heldUsers.length).toBe(1);
+      await expect(warning).toBeVisible();
+      await heldUsers[0]!();
+      await expect(warning).toHaveCount(0);
+      expect(held).toHaveLength(1);
+    });
+
+    test('leaving Chat does not wait for its held reconnect log read', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<{ drop: () => void }> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldLogs.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push({ drop: () => ws.close() });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await page.getByRole('link', { name: 'Users' }).click();
+      await expect(page.getByRole('heading', { name: 'Users' })).toBeVisible();
+      await expect(warning).toHaveCount(0);
+      expect(heldLogs.length).toBeGreaterThan(0);
+    });
+
+    test('a completed reconnect log catch-up satisfies a run revealed by its conversation', async ({ page }) => {
+      await mockBackend(page);
+      const discoveredRun = 'run-already-catching-up';
+      const sockets: Array<() => void> = [];
+      let holdConversation = false;
+      const releaseConversation: Array<() => Promise<void>> = [];
+      const releaseLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (!holdConversation) return route.fulfill({ json: {
+          conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+          messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+        } });
+        await new Promise<void>((resolve) => {
+          releaseConversation.push(async () => {
+            await route.fulfill({ json: {
+              conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+              messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+            } });
+            resolve();
+          });
+        });
+      });
+      await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => {
+          releaseLogs.push(async () => {
+            await route.fulfill({ json: [] });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      holdConversation = true;
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseConversation.length).toBe(1);
+      await expect.poll(() => releaseLogs.length).toBeGreaterThan(0);
+      for (const release of releaseLogs) await release();
+      await expect(warning).toBeVisible();
+      await releaseConversation[0]!();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('finished log refresh stays pending after the same run was read live', async ({ page }) => {
+      await mockBackend(page);
+      const discoveredRun = 'run-finishes-during-reconnect';
+      const sockets: Array<() => void> = [];
+      const releaseConversation: Array<() => Promise<void>> = [];
+      const releaseLiveLogs: Array<() => Promise<void>> = [];
+      const releaseFinishedLogs: Array<() => Promise<void>> = [];
+      let logRequests = 0;
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fulfill({ json: {
+          conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+          messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-finished-run', run_id: discoveredRun }],
+        } });
+        await new Promise<void>((resolve) => {
+          releaseConversation.push(async () => {
+            await route.fulfill({ json: {
+              conversation: { ...conversations[0]!, busy: false, active_run_id: discoveredRun },
+              messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-finished-run', run_id: discoveredRun }],
+            } });
+            resolve();
+          });
+        });
+      });
+      await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
+        logRequests += 1;
+        if (logRequests === 1) return route.fulfill({ json: [] });
+        if (logRequests === 2) {
+          await new Promise<void>((resolve) => {
+            releaseLiveLogs.push(async () => {
+              await route.fulfill({ json: [] });
+              resolve();
+            });
+          });
+          return;
+        }
+        await new Promise<void>((resolve) => {
+          releaseFinishedLogs.push(async () => {
+            await route.fulfill({ json: [] });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseLiveLogs.length).toBe(1);
+      await releaseLiveLogs[0]!();
+      await expect.poll(() => releaseConversation.length).toBe(1);
+      await releaseConversation[0]!();
+      await expect.poll(() => releaseFinishedLogs.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      for (const release of releaseFinishedLogs) await release();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('Chat waits for logs of a run discovered during reconnect', async ({ page }) => {
+      await mockBackend(page);
+      const discoveredRun = 'run-discovered-on-reconnect';
+      const sockets: Array<() => void> = [];
+      const releaseConversation: Array<() => Promise<void>> = [];
+      const releaseLogs: Array<() => Promise<void>> = [];
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          releaseConversation.push(async () => {
+            await route.fulfill({ json: {
+              conversation: { ...conversations[0]!, busy: true, active_run_id: discoveredRun },
+              messages: [...chatMessages, { ...chatMessages[0]!, id: 'message-reconnect-run', run_id: discoveredRun }],
+            } });
+            resolve();
+          });
+        });
+      });
+      await page.route(`**/api/v1/runs/${discoveredRun}/logs*`, async (route) => {
+        await new Promise<void>((resolve) => {
+          releaseLogs.push(async () => {
+            await route.fulfill({ json: [] });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => releaseConversation.length).toBe(1);
+      await releaseConversation[0]!();
+      await expect.poll(() => releaseLogs.length).toBe(1);
+      await expect(page.getByText('Loading…')).toHaveCount(0);
+      await expect(warning).toBeVisible();
+      sockets[1]!();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(3);
+      await expect.poll(() => releaseConversation.length).toBe(2);
+      await releaseConversation[1]!();
+      await releaseLogs[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => releaseLogs.length).toBeGreaterThanOrEqual(2);
+      await releaseLogs[1]!();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('Run Detail keeps the reconnect warning until its visible log refresh succeeds', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      const delayedAcks: Array<() => void> = [];
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fallback();
+        await new Promise<void>((resolve) => {
+          heldLogs.push(async () => {
+            await route.fallback();
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind !== 'subscribe') return;
+          const acknowledge = () => ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+          if (sockets.length > 1) delayedAcks.push(acknowledge);
+          else acknowledge();
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect(warning).toBeVisible();
+      await expect.poll(() => delayedAcks.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      delayedAcks[0]!();
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      for (const release of heldLogs) await release();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('a late run A response cannot satisfy run B while B acknowledgement is held', async ({ page }) => {
+      await mockBackend(page);
+      const runA = 'run-A';
+      const runB = 'run-B';
+      const sockets: Array<{ drop: () => void; send: (message: string) => void }> = [];
+      const heldA: Array<() => Promise<void>> = [];
+      const heldConversation: Array<() => Promise<void>> = [];
+      const heldB: Array<() => Promise<void>> = [];
+      let aLogRequests = 0;
+      let bLogRequests = 0;
+      let conversationRequests = 0;
+      const runALog = `**/api/v1/runs/${runA}/logs*`;
+      const runBLog = `**/api/v1/runs/${runB}/logs*`;
+      const conversation = (activeRun: string) => ({
+        conversation: { ...conversations[0]!, busy: true, active_run_id: activeRun },
+        messages: [...chatMessages, { ...chatMessages[0]!, id: `message-${activeRun}`, run_id: activeRun }],
+      });
+      await page.route(`**/api/v1/conversations/${CONV_ID}`, async (route) => {
+        conversationRequests += 1;
+        if (conversationRequests === 1) return route.fulfill({ json: conversation(runA) });
+        await new Promise<void>((resolve) => heldConversation.push(async () => {
+          await route.fulfill({ json: conversation(runB) });
+          resolve();
+        }));
+      });
+      await page.route(runALog, async (route) => {
+        aLogRequests += 1;
+        if (sockets.length < 2 || aLogRequests < 2) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => heldA.push(async () => {
+          await route.fulfill({ json: [{ run_id: runA, seq: 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'late run A' }] });
+          resolve();
+        }));
+      });
+      await page.route(runBLog, async (route) => {
+        bLogRequests += 1;
+        if (bLogRequests === 1) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => heldB.push(async () => {
+          await route.fulfill({ json: [{ run_id: runB, seq: 1, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'fresh run B' }] });
+          resolve();
+        }));
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        const entry = { drop: () => ws.close(), send: (message: string) => ws.send(message) };
+        sockets.push(entry);
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind !== 'subscribe') return;
+          if (sockets.length > 1 && msg.run_id === runB) return;
+          ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/chat/${CONV_ID}`);
+      await expect(page.locator('.chat-page')).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      sockets[0]!.drop();
+      const warning = page.locator('.connection-warning');
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldA.length).toBeGreaterThan(0);
+      await expect.poll(() => heldConversation.length).toBe(1);
+      await heldConversation[0]!();
+      await expect.poll(() => bLogRequests).toBeGreaterThan(0);
+      expect(bLogRequests).toBe(1);
+      await expect(warning).toBeVisible();
+
+      await heldA[0]!();
+      await expect(warning).toBeVisible();
+      await expect(page.getByText('late run A', { exact: true })).toHaveCount(0);
+      sockets[1]!.send(JSON.stringify({ kind: 'subscribed', run_id: runB }));
+      await expect.poll(() => heldB.length).toBeGreaterThan(0);
+      await expect(warning).toBeVisible();
+      await heldB.at(-1)!();
+      await expect(page.getByText('fresh run B', { exact: true })).toBeVisible();
+      await expect(warning).toHaveCount(0);
+    });
+
+    test('Run Detail waits for the acknowledged catch-up and every log page', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const delayedAcks: Array<() => void> = [];
+      const fallbackPolls: Array<() => Promise<void>> = [];
+      const catchUpPages: Array<() => Promise<void>> = [];
+      const catchUpCursors: number[] = [];
+      let reconnectSocket: { send: (message: string) => void } | undefined;
+      let reconnectRequestCount = 0;
+      const pageOf = (start: number, count = 1_000) => Array.from({ length: count }, (_, index) => ({
+        run_id: RUN_ID,
+        seq: start + index,
+        time: '2026-11-05T12:00:00Z',
+        kind: 'text',
+        text: `line ${start + index}`,
+      }));
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        if (sockets.length < 2) return route.fulfill({ json: [] });
+        reconnectRequestCount += 1;
+        catchUpCursors.push(Number(new URL(route.request().url()).searchParams.get('after') ?? 0));
+        if (reconnectRequestCount === 1) {
+          await new Promise<void>((resolve) => {
+            fallbackPolls.push(async () => {
+              await route.fulfill({ json: pageOf(1).slice(0, 1) });
+              resolve();
+            });
+          });
+          return;
+        }
+        const pageIndex = reconnectRequestCount - 2;
+        await new Promise<void>((resolve) => {
+          catchUpPages.push(async () => {
+            await route.fulfill({ json: pageOf(pageIndex === 0 ? 2 : 1_002, pageIndex === 0 ? 1_000 : 5) });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        if (sockets.length > 0) reconnectSocket = ws;
+        sockets.push(() => ws.close());
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind !== 'subscribe') return;
+          const acknowledge = () => ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+          if (sockets.length > 1) delayedAcks.push(acknowledge);
+          else acknowledge();
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => delayedAcks.length).toBeGreaterThan(0);
+
+      // A successful offline fallback poll is still not proof that the acknowledged watch has
+      // caught up. Its response ends at exactly one page, so the test can hold each catch-up page.
+      await expect.poll(() => fallbackPolls.length).toBe(1);
+      await fallbackPolls[0]!();
+      await expect(warning).toBeVisible();
+      // The socket can deliver a later line while an earlier stored line is still missing.
+      // The following HTTP catch-up must continue from the confirmed stored cursor (1).
+      reconnectSocket!.send(JSON.stringify({ kind: 'event', event: {
+        id: 10, type: 'run.log', time: '2026-11-05T12:00:01Z',
+        data: [{ run_id: RUN_ID, seq: 3, time: '2026-11-05T12:00:01Z', kind: 'text', text: 'line 3' }],
+      } }));
+      delayedAcks[0]!();
+      await expect.poll(() => catchUpPages.length).toBe(1);
+      expect(catchUpCursors.at(-1)).toBe(1);
+      await expect(warning).toBeVisible();
+      await catchUpPages[0]!();
+      await expect.poll(() => catchUpPages.length).toBe(2);
+      await expect(warning).toBeVisible();
+      await catchUpPages[1]!();
+      await expect(warning).toHaveCount(0);
+      await expect(page.getByText('line 2', { exact: true })).toBeVisible();
+      await expect(page.getByText('line 3', { exact: true })).toBeVisible();
+    });
+
+    test('Run Detail waits for finished logs after a live run ends during reconnect', async ({ page }) => {
+      await mockBackend(page);
+      const sockets: Array<() => void> = [];
+      const heldLogs: Array<() => Promise<void>> = [];
+      const heldRuns: Array<() => Promise<void>> = [];
+      let disconnected = false;
+      let logRequests = 0;
+      await page.route(`**/api/v1/runs/${RUN_ID}`, async (route) => {
+        if (!disconnected) return route.fallback();
+        const finished = { ...runs[0]!, status: 'succeeded', ended_at: '2026-11-05T12:00:00Z', exit_code: 0 };
+        await new Promise<void>((resolve) => {
+          heldRuns.push(async () => {
+            await route.fulfill({ json: finished });
+            resolve();
+          });
+        });
+      });
+      await page.route(`**/api/v1/runs/${RUN_ID}/logs*`, async (route) => {
+        logRequests += 1;
+        if (logRequests === 1) return route.fulfill({ json: [] });
+        await new Promise<void>((resolve) => {
+          const request = logRequests;
+          heldLogs.push(async () => {
+            await route.fulfill({ json: request === 2
+              ? [{ run_id: RUN_ID, seq: 2, time: '2026-11-05T12:00:00Z', kind: 'text', text: 'live catch-up line' }]
+              : [{ run_id: RUN_ID, seq: 3, time: '2026-11-05T12:00:01Z', kind: 'text', text: 'finished log line' }] });
+            resolve();
+          });
+        });
+      });
+      await page.routeWebSocket(/\/api\/v1\/ws/, (ws) => {
+        sockets.push(() => { disconnected = true; ws.close(); });
+        ws.onMessage((raw) => {
+          const msg = JSON.parse(String(raw)) as { kind: string; run_id?: string; conversation_id?: string };
+          if (msg.kind === 'subscribe') ws.send(JSON.stringify({ kind: 'subscribed', run_id: msg.run_id, conversation_id: msg.conversation_id }));
+        });
+      });
+      await page.goto(`/runs/${RUN_ID}`);
+      await expect(page.getByRole('heading', { name: /Log/ })).toBeVisible();
+      await expect.poll(() => sockets.length).toBe(1);
+      const warning = page.locator('.connection-warning');
+      sockets[0]!();
+      await expect(warning).toBeVisible();
+      await expect.poll(() => sockets.length, { timeout: 10_000 }).toBe(2);
+      await expect.poll(() => heldLogs.length).toBeGreaterThan(0);
+      await expect.poll(() => heldRuns.length).toBeGreaterThan(0);
+      // Let live catch-up succeed before the run response changes the visible log mode.
+      const liveCatchUp = page.waitForResponse((response) => response.url().includes(`/api/v1/runs/${RUN_ID}/logs`) && response.status() === 200);
+      await heldLogs[0]!();
+      await liveCatchUp;
+      await expect(warning).toBeVisible();
+      await heldRuns[0]!();
+      await expect.poll(() => page.getByText('Exit code').count()).toBe(1);
+      await expect.poll(() => heldLogs.length).toBeGreaterThanOrEqual(2);
+      await expect(warning).toBeVisible();
+      await heldLogs.at(-1)!();
+      await expect(warning).toHaveCount(0);
     });
 
     test('run log: scrolling up shows a tappable Jump to latest that returns to the end', async ({ page }) => {

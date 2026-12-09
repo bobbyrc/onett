@@ -150,12 +150,24 @@ describe('EventStream over WebSocket', () => {
     vi.stubGlobal('location', { protocol, host: 'onett.test' });
     vi.stubGlobal('window', fired);
     vi.stubGlobal('document', Object.assign(fired, { visibilityState: 'visible' }));
-    const invalidateQueries = vi.fn().mockResolvedValue(undefined);
-    const client = { invalidateQueries } as unknown as QueryClient;
+    let active = true;
+    const activeQuery = { queryHash: 'active-view', state: { status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => active };
+    const queries = [activeQuery];
+    const cacheListeners = new Set<(event: unknown) => void>();
+    const queryCache = {
+      getAll: () => queries,
+      subscribe: (listener: (event: never) => void) => { cacheListeners.add(listener as (event: unknown) => void); return () => cacheListeners.delete(listener as (event: unknown) => void); },
+    };
+    const invalidateQueries = vi.fn().mockImplementation(() => {
+      activeQuery.state.isInvalidated = true;
+      return Promise.resolve();
+    });
+    const cancelQueries = vi.fn();
+    const client = { invalidateQueries, cancelQueries, getQueryCache: () => queryCache } as unknown as QueryClient;
     const stream = new EventStream();
     started = stream;
     stream.start(client);
-    return { stream, client, invalidateQueries };
+    return { stream, client, invalidateQueries, cancelQueries, activeQuery, cacheListeners, queries, deactivateActiveQuery: () => { active = false; } };
   }
 
   // Waits out a failed connect: getStats fails here (no server), then the backoff timer runs.
@@ -190,6 +202,21 @@ describe('EventStream over WebSocket', () => {
     expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
+  it('refreshes the active view after the first connection attempt fails', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    socket().drop();
+    expect(stream.isStale()).toBe(true);
+    await reconnect();
+    socket().open();
+
+    expect(invalidateQueries).toHaveBeenCalledWith(undefined, { throwOnError: true });
+    expect(stream.isStale()).toBe(true);
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    expect(stream.isStale()).toBe(false);
+  });
+
   it('with no watches, is live on open and invalidates all queries once after a reconnect', async () => {
     const { stream, invalidateQueries } = setup();
     socket().open();
@@ -200,8 +227,178 @@ describe('EventStream over WebSocket', () => {
 
     socket().open();
     expect(invalidateQueries).toHaveBeenCalledTimes(1);
-    expect(invalidateQueries).toHaveBeenCalledWith();
+    expect(invalidateQueries).toHaveBeenCalledWith(undefined, { throwOnError: true });
     expect(stream.getStatus()).toBe('live');
+  });
+
+  it('keeps stale status until reconnect refreshes the active view', async () => {
+    let finishRefresh!: () => void;
+    const refresh = new Promise<void>((resolve) => { finishRefresh = resolve; });
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    invalidateQueries.mockImplementationOnce(() => refresh);
+    socket().open();
+    socket().drop();
+    expect(stream.isStale()).toBe(true);
+    await reconnect();
+    socket().open();
+    expect(stream.getStatus()).toBe('live');
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    activeQuery.state.dataUpdatedAt = 2;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    finishRefresh();
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('refreshes a newly mounted active route before clearing stale status', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners, queries, deactivateActiveQuery } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+
+    const usersQuery = { queryHash: 'users-route', state: { status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1 }, isActive: () => true };
+    deactivateActiveQuery();
+    for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: activeQuery });
+    queries.push(usersQuery);
+    for (const listener of cacheListeners) listener({ type: 'observerAdded', query: usersQuery });
+    expect(invalidateQueries).toHaveBeenLastCalledWith(
+      { predicate: expect.any(Function) },
+      { throwOnError: true },
+    );
+    expect((invalidateQueries.mock.calls.at(-1)![0] as { predicate: (query: { queryHash: string }) => boolean }).predicate(usersQuery)).toBe(true);
+    expect(stream.isStale()).toBe(true);
+
+    usersQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'fetch' } });
+    usersQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: usersQuery, action: { type: 'success', manual: false } });
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('adopts a paused first load reused by reconnect invalidation', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    activeQuery.state.fetchStatus = 'paused';
+    socket().open();
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.fetchStatus = 'fetching';
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.fetchStatus = 'idle';
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(false);
+    expect(invalidateQueries).toHaveBeenCalledTimes(1);
+  });
+
+  it('reevaluates readiness after leaving a route without adding destination queries', async () => {
+    const { stream, activeQuery, cacheListeners, queries } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    const departedQuery = { queryHash: 'departed-route', state: { status: 'success', fetchStatus: 'fetching', isInvalidated: true, dataUpdatedAt: 1 }, active: true, isActive() { return this.active; } };
+    queries.push(departedQuery);
+    for (const listener of cacheListeners) listener({ type: 'observerAdded', query: departedQuery });
+    for (const listener of cacheListeners) listener({ type: 'updated', query: departedQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    departedQuery.active = false;
+    for (const listener of cacheListeners) listener({ type: 'observerRemoved', query: departedQuery });
+    expect(stream.isStale()).toBe(true);
+    stream.routeSettled();
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('cancels only refresh fetches started for the superseded reconnect', async () => {
+    const { stream, cancelQueries, activeQuery, cacheListeners } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    socket().drop();
+    expect(cancelQueries).toHaveBeenCalledTimes(1);
+    const { predicate } = cancelQueries.mock.calls[0]![0] as { predicate: (query: { queryHash: string }) => boolean };
+    expect(predicate(activeQuery)).toBe(true);
+    expect(predicate({ queryHash: 'unrelated-first-load' })).toBe(false);
+    expect(stream.isStale()).toBe(true);
+  });
+
+  it('keeps stale status when the reconnect refresh fails', async () => {
+    const { stream, invalidateQueries, activeQuery, cacheListeners } = setup();
+    socket().open();
+    socket().drop();
+    await reconnect();
+    invalidateQueries.mockRejectedValueOnce(new Error('offline'));
+    socket().open();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    activeQuery.state.status = 'error';
+    expect(stream.isStale()).toBe(true);
+    activeQuery.state.isInvalidated = true;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.status = 'success';
+    activeQuery.state.isInvalidated = false;
+    activeQuery.state.dataUpdatedAt = 2;
+    // A manual cache write cannot stand in for the reconnect GET while it is still pending.
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: true } });
+    expect(stream.isStale()).toBe(true);
+    // A later successful active-view fetch clears the warning even though the reconnect batch failed.
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+    expect(stream.isStale()).toBe(false);
+  });
+
+  it('requires the finished-log read after the same run was read live', async () => {
+    const { stream, cacheListeners, queries, activeQuery } = setup();
+    const conversation = {
+      queryHash: 'conversation-c1',
+      queryKey: ['conversation', 'c1'],
+      state: {
+        status: 'success', fetchStatus: 'idle', isInvalidated: false, dataUpdatedAt: 1,
+        data: { conversation: { busy: false, active_run_id: 'r1' }, messages: [{ run_id: 'r1' }] },
+      },
+      isActive: () => true,
+    };
+    queries.push(conversation);
+    socket().open();
+    socket().drop();
+    await reconnect();
+    socket().open();
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'fetch' } });
+    activeQuery.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: activeQuery, action: { type: 'success', manual: false } });
+
+    for (const listener of cacheListeners) listener({ type: 'updated', query: conversation, action: { type: 'fetch' } });
+    conversation.state.fetchStatus = 'idle';
+    conversation.state.isInvalidated = false;
+    for (const listener of cacheListeners) listener({ type: 'updated', query: conversation, action: { type: 'success', manual: false } });
+    stream.routeSettled([{ runId: 'r1', mode: 'finished' }]);
+
+    // A fallback poll while the reconnect socket is still waiting for its watch ack is not proof
+    // that the server is streaming this run's current log.
+    expect(stream.runLogReadStarted('r1', 'live')).toBeNull();
+    expect(stream.isStale()).toBe(true);
+    const liveRead = stream.runLogReadStarted('r1', 'live', true);
+    expect(stream.isStale()).toBe(true);
+
+    const finishedRead = stream.runLogReadStarted('r1', 'finished', true);
+    // The visible Run Detail changed modes; the old live request may still be unresolved.
+    stream.runLogReadSettled('r1', liveRead, 'live');
+    expect(stream.isStale()).toBe(true);
+    stream.runLogReadSettled('r1', finishedRead, 'finished');
+    expect(stream.isStale()).toBe(false);
   });
 
   it('caps the reconnect delay at 5s', async () => {
