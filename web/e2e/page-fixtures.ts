@@ -447,14 +447,32 @@ export const endingRuns: Run[] = [
   endingRun('stalled', 1, { status: 'stalled', error: 'no output for 15m0s' }),
   endingRun('rateLimited', 2, {
     status: 'cancelled',
-    harness: 'codex',
-    model: 'gpt-5-codex',
+    harness: 'claude',
+    model: 'claude-sonnet-5-5',
     exit_code: -1,
     error: 'rate limited: You have hit your usage limit. Try again at 12:37 PM.',
   }),
   endingRun('interrupted', 3, { status: 'interrupted', exit_code: -1, error: 'onett restarted while this run was active' }),
   endingRun('cancelled', 4, { status: 'cancelled', exit_code: -1 }),
-  endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)' }),
+  endingRun('failedLong', 5, { status: 'failed', error: 'exit status 1: the sandbox could not bind 127.0.0.1:0 (operation not permitted)' }),
+  // Live and quiet for 11 minutes, so /runs shows the warn line next to the fresh running rows.
+  {
+    id: ulid(306),
+    task_id: tasks[2].id,
+    project: 'onett',
+    role: 'senior-engineer',
+    harness: 'claude',
+    model: 'claude-sonnet-5-5',
+    status: 'running',
+    branch: tasks[2].branch,
+    started_at: ago(48),
+    last_output_at: ago(11),
+    exit_code: 0,
+    cost_usd: 1.32,
+    billing: 'metered',
+    input_tokens: 700_000,
+    output_tokens: 18_900,
+  },
 ];
 // A few hundred lines with the error in the middle, to shoot "Show in log".
 const longLines: LogLine[] = [];
@@ -465,7 +483,7 @@ const longLines: LogLine[] = [];
     longLines.push(L(id, 2 + i * 2, 'tool_use', `Bash: go test -run TestCase${i} ./internal/engine/`, 94 - i * 0.2, `t${i}`));
     longLines.push(L(id, 3 + i * 2, 'tool_result', 'ok  \tgithub.com/bobbyrc/onett/internal/engine\t0.412s', 94 - i * 0.2, `t${i}`));
   }
-  longLines.push(L(id, 300, 'error', 'exit status 1: go test ./internal/engine/ failed: 3 tests failed (TestStallEndsOnCancel, TestShepherdRetry, TestLoopBackoff)', 75));
+  longLines.push(L(id, 300, 'error', 'exit status 1: the sandbox could not bind 127.0.0.1:0 (operation not permitted)', 75));
   for (let i = 0; i < 60; i++) longLines.push(L(id, 301 + i, 'text', `Cleaning up the worktree: step ${i + 1} of 60.`, 74 - i * 0.2));
 }
 export const endingLogs: Record<string, LogLine[]> = {
@@ -1043,7 +1061,7 @@ export const stats: Stats = {
 };
 
 // The rate-limited ending's Run detail: onett holds its harness until 37 minutes after the frozen clock.
-export const endingStats: Stats = { ...stats, holds: [{ harness: 'codex', until: new Date(T0 + 37 * 60_000).toISOString(), hits: 1 }] };
+export const endingStats: Stats = { ...stats, holds: [{ harness: 'claude', until: new Date(T0 + 37 * 60_000).toISOString(), hits: 1 }] };
 
 const ev = (id: number, minutes: number, type: string, message: string, over: Partial<OnettEvent> = {}): OnettEvent => ({
   id,

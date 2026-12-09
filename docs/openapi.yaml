@@ -3716,6 +3716,10 @@ components:
         last_output_at:
           type: string
           format: date-time
+        last_activity_at:
+          type: string
+          format: date-time
+          description: Internal watchdog baseline used to preserve stall timing across daemon restarts.
         exit_code:
           type: integer
         cost_usd:
