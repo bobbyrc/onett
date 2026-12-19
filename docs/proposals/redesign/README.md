@@ -1,11 +1,104 @@
-# Web UI redesign: three directions
+# Web UI redesign: proposals
 
-A design proposal for the whole web UI. Design only: no product code is changed. The owner chose
-to replace the current look, not polish it; this folder holds three candidate directions to choose
-from. Each one is a single set of tokens (named values for colour, type, spacing, radius and
-motion) that serves both the app and Chat, so the second visual system goes away.
+A design proposal for the whole web UI. Design only: no product code is changed.
 
-**Recommendation: Direction A, "Ledger".** The reasons are under [Recommendation](#recommendation).
+**Status: round 1 was rejected; round 2 is waiting for the owner's choice.** The owner found the
+three round 1 directions (Ledger, Workbench, Console) too far from what they want: "truly stunning
+and spectacular", "incredibly intuitive", with effects that "help the user understand what's going
+on and how to use the app". Round 2 answers that with two live prototypes. Round 1 is kept below
+for the record.
+
+## Round 2: two live prototypes
+
+| Open this file in a browser | Direction | The idea |
+|---|---|---|
+| [`round2/line/index.html`](round2/line/index.html) | **Line** ([notes](round2/line/README.md)) | The task flow is a lit track with nine stations; every task is a token you watch travel along it |
+| [`round2/pulse/index.html`](round2/pulse/index.html) | **Pulse** ([notes](round2/pulse/README.md)) | Onett says how things are in one huge sentence, the light of the whole page agrees, and what needs you is a deck of cards |
+
+Each prototype is one HTML file, one stylesheet and two script files (`round2/proto.js` is the
+shared fake factory; `<direction>/app.js` draws it). No inline script, no network request, no
+package. Open the file from a checkout of the repository, because the fonts load from
+`web/src/assets/fonts`.
+
+**What plays.** A scripted 44-second day that loops: a run starts and streams output, a task moves
+through PR, CI and review, an agent is denied and blocked, a high-risk merge waits and is approved
+(by the script at 17 s, or by you before that), a release ships, another fails its health check
+and is rolled back, which queues an incident task. Things to try:
+
+- click **Approve merge** or **Retry task** before the script does;
+- click a task to open it, and Back to return;
+- **Chat** in the top bar: a turn streams with two tool calls; send a message for a second turn;
+- **Pause the line**, and in "Prototype controls" (bottom right) **Drop the connection**,
+  **Restart the loop** and **Speed up**;
+- the account menu (top right): **Light / Dark / System**, remembered in the browser. This switch
+  was decided by the owner and is part of the redesign whichever direction is chosen;
+- a narrow window (390 px) for the phone layout.
+
+Work, Operations and Settings are not built; they show "Not in this prototype".
+
+`round2/shots/` holds 22 screenshots of key moments, named
+`<direction>-<moment>-<desktop|phone>-<light|dark>.png`. They are stills; the prototypes are the
+proposal.
+
+### How the two differ
+
+| | Line | Pulse |
+|---|---|---|
+| Centre of the first screen | the nine-station track with every task on it | a sentence, four numbers and the top card of the deck |
+| How you see a task's progress | where its token is on the shared track | a nine-dot journey on that task's own card |
+| What needs you | cards under the track; the task also stops visibly at its station | a stacked deck; handle the top card and the next comes forward |
+| Mood of the page | the headline mark and a soft glow on the track | the light of the whole page and its speed |
+| Best at | seeing the whole factory and its bottleneck at once | telling you in one second whether you are needed |
+| Weakest at | many tasks at one station (needs a "+N more" rule, not prototyped) | comparing many tasks; the backdrop repaints continuously |
+| Fonts (both already in the repository) | Geist | Barlow, Barlow Condensed |
+
+Both use the same five meanings for colour, each with its own shape and words: blue dot or
+spinner = moving by itself, green tick = passed, amber triangle = waiting for you, red square =
+stopped or failed, grey ring = queued or paused. Each direction's README has the full table of
+states and effects, the tokens with motion durations and easings, and the cost to build.
+
+### Checks run on round 2
+
+In headless Chromium, both directions, 1440 px and 390 px, light and dark, at 11 scripted moments
+(44 renders per direction):
+
+- **Passed:** text contrast at least 4.5:1 (3:1 for large text, control borders and status
+  marks); no horizontal overflow; no clipped label; every target at least 24 px; no text under
+  12 px; no script error; no network request.
+- **Smoothness:** over 18 s of live play at 2.5x speed, every frame arrived within 16.8 ms
+  (60 per second, none dropped) in both directions at both widths.
+- **Keyboard:** Tab reaches every control with a visible focus ring; Enter on Approve or Retry
+  works; the account menu opens with Enter and closes with Escape.
+- **Reduced motion** (`prefers-reduced-motion`): no moving animation runs; states still change
+  with their colour, shape and words.
+- **Pulse's backdrop:** text contrast measured against the strongest point of the light, not a
+  flat colour: at least 4.6:1 in light, 6.0:1 in dark.
+- **Not zero: layout shift.** The browser's layout-shift score over the run is 0.01 for Line on
+  desktop, but 1.08 for Line on a phone and 0.5 to 0.7 for Pulse. That score counts every element
+  whose box moves, and here cards and stations do move when a task arrives, leaves or changes
+  place. Each such move is animated (the element slides from its old place), so nothing jumps
+  under the pointer, but the score does not see that. The real UI should still reserve space
+  where it can.
+- **Not checked:** Safari and Firefox, a real phone, a screen reader, and battery cost of Pulse's
+  backdrop.
+
+### Recommendation for round 2: Line
+
+The brief asks for the task flow as the central live visual and for effects that explain what is
+happening. Line is that literally: position on the track is the state, so the motion carries
+meaning by itself, and a stop (a closed gate, a red station) is visible where it happens. Pulse is
+the stronger first glance and the better phone screen, but its light says only "calm, waiting or
+bad"; the detail is still read card by card. A fair mix is possible: Line's track with Pulse's
+sentence-style headline.
+
+---
+
+# Round 1 (rejected): three directions
+
+Kept for the record. Each direction is a single set of tokens (named values for colour, type,
+spacing, radius and motion) that serves both the app and Chat, so the second visual system goes
+away. The recommendation made at the time was Direction A, "Ledger"; see
+[Recommendation](#recommendation).
 
 ## What is here
 
