@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · Workbench · onett redesign mockup</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="overview.html"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke="var(--warning)" stroke-width="44" stroke-linecap="round"/></svg>onett</a>
+  <nav class="sections" aria-label="Main"><ul><li><a href="overview.html" aria-current="true">Overview</a></li><li><a href="tasks.html">Work<span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>3<span class="vh"> need you</span></span></span></a></li><li><a href="chat.html">Chat</a></li><li><a href="#">Operations</a></li><li><a href="config.html">Settings</a></li></ul></nav>
+  <div class="top-right"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Line running</span><button type="button" class="btn sm">Pause</button><a class="user" href="#">bcraig</a></div>
+</header>
+
+<main id="main" class="page ">
+
+<div class="hero"><h1>3 things need you</h1><p class="meta">Oldest first. Everything else is moving by itself.</p></div>
+<div class="over">
+  <div class="over-main">
+    <ol class="need-cards">
+      <li class="card need need-blocked">
+        <div class="need-top"><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Blocked</span><span class="meta">onett · Attempt 1 of 3 · blocked 8h ago · told you at 04:13</span></div>
+        <h2><a href="#">Publish agent screenshots from the outbox into the PR body</a></h2>
+        <p class="need-why">The agent was denied: <code>Bash(git push origin HEAD)</code> is not allowed. Onett pushes branches itself; the agent must not.</p>
+        <div class="need-foot"><span class="risk risk-low"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>Low<span class="vh"> risk</span></span><span class="grow"></span><button type="button" class="btn primary">Retry task</button><button type="button" class="btn ">Open task</button></div>
+      </li><li class="card need need-needs">
+        <div class="need-top"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs approval</span><span class="meta">onett · PR #297 · asked 12m ago</span></div>
+        <h2><a href="#">Show elapsed time on running tool rows from tool_progress</a></h2>
+        <p class="need-why">Touches <code>web/src/components/Transcript.tsx</code> (user-visible behaviour). The diff is 412 lines, over the 400-line default.</p>
+        <div class="need-foot"><span class="risk risk-medium"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>Medium<span class="vh"> risk</span></span><span class="grow"></span><button type="button" class="btn ">Review</button></div>
+      </li><li class="card need need-needs">
+        <div class="need-top"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs approval</span><span class="meta">home-lab · PR #58 · asked 3h ago</span></div>
+        <h2><a href="#">Rotate the backup bucket credentials</a></h2>
+        <p class="need-why">Touches <code>infra/secrets/**</code> (rule: secrets).</p>
+        <div class="need-foot"><span class="risk risk-high"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>High<span class="vh"> risk</span></span><span class="grow"></span><button type="button" class="btn ">Review</button></div>
+      </li>
+    </ol>
+    <section aria-labelledby="h-proj"><h2 id="h-proj" class="sec-h">Projects</h2>
+      <ul class="proj-grid"><li class="card proj"><a class="proj-n" href="#">onett</a><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Blocked</span><p>1 blocked · 1 approval · 2 running · 2 queued</p><p class="meta">Deployed 2h ago</p></li><li class="card proj"><a class="proj-n" href="#">home-lab</a><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs you</span><p>1 approval</p><p class="meta">No deployer</p></li><li class="card proj"><a class="proj-n" href="#">widgets</a><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span><p>1 running · 3 queued</p><p class="meta">Deployed 1d ago</p></li><li class="card proj"><a class="proj-n" href="#">dotfiles</a><span class="st st-idle"><i class="mk" aria-hidden="true"></i>Idle</span><p>No work in flight</p><p class="meta">Deployed 6d ago</p></li></ul>
+    </section>
+  </div>
+  <aside class="over-side">
+    <section class="card" aria-labelledby="h-line"><h2 id="h-line" class="card-h">The line</h2>
+      <p class="line-state"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span></p>
+      <dl class="stats"><div><dt>Running</dt><dd>3</dd></div><div><dt>Queued</dt><dd>5</dd></div><div><dt>Spent today</dt><dd>$18.42</dd></div></dl>
+      <div class="meter" role="img" aria-label="Budget: $18.42 of $25.00 spent today"><i style="width:74%"></i></div><p class="meta">74% of the $25.00 daily budget</p>
+    </section>
+    <section class="card" aria-labelledby="h-run"><h2 id="h-run" class="card-h">Running now</h2>
+      <ul class="run-list"><li><a href="#">Fix chat threads: system-started turns, viewport scroll, internal lines, ring, branch</a><p class="meta">onett · Senior Engineer · 41m · output 3m ago</p></li><li><a href="#">Review: Show elapsed time on running tool rows from tool_progress</a><p class="meta">onett · Code Reviewer · 6m · output 40s ago</p></li><li><a href="#">Fix flaky widget cache test</a><p class="meta">widgets · Senior Engineer · 18m · output 12s ago</p></li></ul>
+    </section>
+    <section class="card setup" aria-labelledby="h-setup"><h2 id="h-setup" class="card-h">Setup: 4 of 5 done</h2><p>Set the secret <code>SLACK_BOT_TOKEN</code> so onett can message you.</p><a class="btn" href="config.html">Open Secrets</a></section>
+  </aside>
+</div>
+<section aria-labelledby="h-act"><h2 id="h-act" class="sec-h">Activity today</h2>
+  <ul class="card feed"><li><time>14:21</time><span class="feed-p">onett</span><span>Run started: Review: Show elapsed time on running tool rows</span></li><li><time>14:15</time><span class="feed-p">onett</span><span>Approval asked: PR #297, medium risk</span></li><li><time>14:11</time><span class="feed-p">onett</span><span>Deploy started: Show the next heartbeat time on Overview</span></li><li><time>13:46</time><span class="feed-p">onett</span><span>PR #284 opened: Title every chat from its first message</span></li><li><time>11:32</time><span class="feed-p">home-lab</span><span>Approval asked: PR #58, high risk</span></li><li><time>06:13</time><span class="feed-p">onett</span><span>Task blocked: Publish agent screenshots from the outbox</span></li></ul>
+</section>
+</main>
+<nav class="tabbar" aria-label="Main (bottom bar)"><ul><li><a href="overview.html" aria-current="true"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/><rect x="11" y="11" width="6" height="6"/></svg><span>Overview</span></a></li><li><a href="tasks.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l2 2 3-3M3 12l2 2 3-3M11 6h6M11 13h6"/></svg><span>Work</span><span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>3<span class="vh"> need you</span></span></span></a></li><li><a href="chat.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/></svg><span>Chat</span></a></li><li><a href="#"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-5 4 10 2-5h4"/></svg><span>Operations</span></a></li><li><a href="config.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg><span>Settings</span></a></li></ul></nav>
+</body>
+</html>

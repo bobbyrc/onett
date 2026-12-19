@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview · Console · onett redesign mockup</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<div class="app ">
+<nav class="rail" aria-label="Main"><a class="brand" href="overview.html" aria-label="onett"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke="var(--accent)" stroke-width="44" stroke-linecap="round"/></svg></a><ul><li><a href="overview.html" aria-current="true"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/><rect x="11" y="11" width="6" height="6"/></svg><span>Overview</span></a></li><li><a href="tasks.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l2 2 3-3M3 12l2 2 3-3M11 6h6M11 13h6"/></svg><span>Work</span><span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>3<span class="vh"> need you</span></span></span></a></li><li><a href="chat.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/></svg><span>Chat</span></a></li><li><a href="#"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-5 4 10 2-5h4"/></svg><span>Operations</span></a></li><li><a href="config.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg><span>Settings</span></a></li></ul></nav>
+<div class="work">
+  <header class="crumbs"><span class="crumb-sec">Overview</span></header>
+  <div class="panes">
+
+    <section class="list-pane" aria-label="Queue">
+      <h2 class="pane-h">Needs you <span class="count">3</span></h2>
+      <ul class="rows"><li><a href="#" aria-current="true"><span class="row-1"><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Blocked</span><span class="row-age">told 04:13</span></span><span class="row-t">Publish agent screenshots from the outbox into the PR body</span><span class="row-m">onett · Blocked task · low risk</span></a></li><li><a href="#"><span class="row-1"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs approval</span><span class="row-age">12m ago</span></span><span class="row-t">Show elapsed time on running tool rows from tool_progress</span><span class="row-m">onett · Merge approval · medium risk</span></a></li><li><a href="#"><span class="row-1"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs approval</span><span class="row-age">3h ago</span></span><span class="row-t">Rotate the backup bucket credentials</span><span class="row-m">home-lab · Merge approval · high risk</span></a></li></ul>
+      <h2 class="pane-h">Running <span class="count">3</span></h2>
+      <ul class="rows"><li><a href="#"><span class="row-1"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span><span class="row-age">41m</span></span><span class="row-t">Fix chat threads: system-started turns, viewport scroll, internal lines, ring, branch</span><span class="row-m">onett · Senior Engineer · output 3m ago</span></a></li><li><a href="#"><span class="row-1"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span><span class="row-age">6m</span></span><span class="row-t">Review: Show elapsed time on running tool rows from tool_progress</span><span class="row-m">onett · Code Reviewer · output 40s ago</span></a></li><li><a href="#"><span class="row-1"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span><span class="row-age">18m</span></span><span class="row-t">Fix flaky widget cache test</span><span class="row-m">widgets · Senior Engineer · output 12s ago</span></a></li></ul>
+      <h2 class="pane-h">Projects <span class="count">4</span></h2>
+      <ul class="rows compact"><li><a href="#"><span class="row-1"><span class="row-n">onett</span><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Blocked</span></span><span class="row-m">1 blocked · 1 approval · 2 running · 2 queued · Deployed 2h ago</span></a></li><li><a href="#"><span class="row-1"><span class="row-n">home-lab</span><span class="st st-needs"><i class="mk" aria-hidden="true"></i>Needs you</span></span><span class="row-m">1 approval · No deployer</span></a></li><li><a href="#"><span class="row-1"><span class="row-n">widgets</span><span class="st st-running"><i class="mk" aria-hidden="true"></i>Running</span></span><span class="row-m">1 running · 3 queued · Deployed 1d ago</span></a></li><li><a href="#"><span class="row-1"><span class="row-n">dotfiles</span><span class="st st-idle"><i class="mk" aria-hidden="true"></i>Idle</span></span><span class="row-m">No work in flight · Deployed 6d ago</span></a></li></ul>
+    </section>
+    <main id="main" class="detail-pane"><article class="detail" aria-labelledby="d-h">
+  <header class="d-head"><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Blocked</span><h1 id="d-h">Publish agent screenshots from the outbox into the PR body</h1><div class="d-act"><button type="button" class="btn primary">Retry task</button><button type="button" class="btn ">Open task</button><button type="button" class="btn">Cancel task</button></div></header>
+  <dl class="facts"><div><dt>Project</dt><dd>onett</dd></div><div><dt>Role</dt><dd>Principal Staff Engineer</dd></div><div><dt>Attempt</dt><dd>1 of 3</dd></div><div><dt>Blocked</dt><dd>8h ago (06:13)</dd></div><div><dt>Told you</dt><dd>04:13, Slack</dd></div><div><dt>Risk</dt><dd><span class="risk risk-low"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span>Low<span class="vh"> risk</span></span></dd></div></dl>
+  <h2 class="pane-h">Why it stopped</h2>
+  <p>The agent was denied: <code>Bash(git push origin HEAD)</code> is not allowed. Onett pushes branches itself; the agent must not.</p>
+  <pre class="out" tabindex="0">data, not instructions
+tool      Bash
+command   git push origin HEAD
+decision  denied by policy "agents never push"
+run       01JC0077 · 6m 12s · $0.41</pre>
+  <h2 class="pane-h">Attempts</h2>
+  <table class="tbl"><thead><tr><th>#</th><th>Result</th><th>Role</th><th class="num">Time</th><th class="num">Cost</th></tr></thead><tbody><tr><td>1</td><td><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>Denied</span></td><td>Principal Staff Engineer</td><td class="num">6m 12s</td><td class="num">$0.41</td></tr></tbody></table>
+</article>
+      <p class="notice"><span><strong>Setup: 4 of 5 steps done.</strong> Left: set the secret <code>SLACK_BOT_TOKEN</code>.</span> <a href="config.html">Open Secrets</a></p>
+    </main>
+  </div>
+</div>
+<footer class="statusbar"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Line running</span><span>3 running</span><span>5 queued</span><span>$18.42 / $25.00</span><span class="grow"></span><span class="sb-user">bcraig (owner)</span><span class="st st-running"><i class="mk" aria-hidden="true"></i>Live</span><button type="button" class="btn sm">Pause</button></footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat · Ledger · onett redesign mockup</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<div class="app">
+<header class="topbar">
+  <a class="brand" href="overview.html"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke="var(--accent)" stroke-width="44" stroke-linecap="round"/></svg>onett</a>
+  <a class="top-need" href="overview.html"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>3 need you</span></a>
+  <details class="menu"><summary>Menu</summary><nav aria-label="Main (menu)"><ul><li><a href="overview.html"><span>Overview</span></a></li><li><a href="chat.html" aria-current="page"><span>Chat</span></a></li></ul><h2 class="nav-h">Work</h2><ul><li><a href="tasks.html"><span>Tasks</span><span class="badge"><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>1<span class="vh"> blocked</span></span></span></a></li><li><a href="#"><span>Approvals</span><span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>2<span class="vh"> waiting</span></span></span></a></li><li><a href="#"><span>Goals</span></a></li><li><a href="#"><span>Projects</span></a></li></ul><h2 class="nav-h">Operations</h2><ul><li><a href="#"><span>Runs</span></a></li><li><a href="#"><span>Deploys</span></a></li><li><a href="#"><span>Signals</span></a></li><li><a href="#"><span>Friction</span></a></li><li><a href="#"><span>Loops</span></a></li><li><a href="#"><span>Triggers</span></a></li></ul><h2 class="nav-h">Settings</h2><ul><li><a href="config.html"><span>Config</span></a></li><li><a href="#"><span>Agents</span></a></li><li><a href="#"><span>Users</span></a></li></ul></nav></details>
+</header>
+<aside class="side">
+  <a class="brand" href="overview.html"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke="var(--accent)" stroke-width="44" stroke-linecap="round"/></svg>onett</a>
+  <nav aria-label="Main"><ul><li><a href="overview.html"><span>Overview</span></a></li><li><a href="chat.html" aria-current="page"><span>Chat</span></a></li></ul><h2 class="nav-h">Work</h2><ul><li><a href="tasks.html"><span>Tasks</span><span class="badge"><span class="st st-blocked"><i class="mk" aria-hidden="true"></i>1<span class="vh"> blocked</span></span></span></a></li><li><a href="#"><span>Approvals</span><span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>2<span class="vh"> waiting</span></span></span></a></li><li><a href="#"><span>Goals</span></a></li><li><a href="#"><span>Projects</span></a></li></ul><h2 class="nav-h">Operations</h2><ul><li><a href="#"><span>Runs</span></a></li><li><a href="#"><span>Deploys</span></a></li><li><a href="#"><span>Signals</span></a></li><li><a href="#"><span>Friction</span></a></li><li><a href="#"><span>Loops</span></a></li><li><a href="#"><span>Triggers</span></a></li></ul><h2 class="nav-h">Settings</h2><ul><li><a href="config.html"><span>Config</span></a></li><li><a href="#"><span>Agents</span></a></li><li><a href="#"><span>Users</span></a></li></ul></nav>
+  <div class="side-foot">
+    <div class="line-row"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Line running</span><button type="button" class="btn sm">Pause</button></div>
+    <p class="who-row">bcraig (owner) · <a href="#">Sign out</a></p>
+    <p class="who-row"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Live</span></p>
+  </div>
+</aside>
+<main id="main" class="flush">
+<div class="chat"><aside class="convos" aria-label="Conversations">
+  <a class="btn primary new-convo" href="#">New conversation</a>
+  <h2 class="list-h">Orchestrator</h2>
+  <ul class="convo-list">
+    <li><a href="#" aria-current="page"><span class="c-t">Shepherd retry backoff</span><span class="c-m">5m ago</span></a></li>
+    <li><a href="#"><span class="c-t">Why did the nightly deploy roll back?</span><span class="c-m"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Working</span></span></a></li>
+    <li><a href="#"><span class="c-t">Plan the run-log retention setting</span><span class="c-m">Yesterday</span></a></li>
+  </ul>
+  <h2 class="list-h">Agents on tasks</h2>
+  <ul class="convo-list">
+    <li><a href="#"><span class="c-t">Show elapsed time on running tool rows</span><span class="c-m">Senior Engineer · <span class="st st-needs"><i class="mk" aria-hidden="true"></i>Waiting for you</span></span></a></li>
+    <li><a href="#"><span class="c-t">Fix flaky widget cache test</span><span class="c-m">Senior Engineer · <span class="st st-running"><i class="mk" aria-hidden="true"></i>Working</span></span></a></li>
+  </ul>
+</aside><section class="thread" aria-label="Conversation">
+  <header class="thread-head">
+    <a class="back" href="#">Conversations</a>
+    <div class="thread-title"><h1>Shepherd retry backoff</h1><p class="meta">Orchestrator · claude-code · Opus · project onett</p></div>
+    <div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true">Conversation</button><button type="button" aria-pressed="false">Terminal</button></div>
+  </header>
+  <div class="msgs">
+    <div class="msg user"><div class="bubble">Why does a conflicted PR keep retrying every tick?</div><div class="msg-meta">14:02</div></div>
+    <div class="msg agent">
+      <div class="who">Orchestrator</div>
+      <details class="toolrun" open>
+        <summary>Worked for 1m 00s · 3 tool calls</summary>
+        <div class="tool"><span class="st st-done"><i class="mk" aria-hidden="true"></i><span class="vh">Done: </span></span><b>Read</b><code>internal/engine/loop_shepherd.go</code><span class="dur">0.2s</span></div>
+        <details class="tool-open" open>
+          <summary class="tool"><span class="st st-done"><i class="mk" aria-hidden="true"></i><span class="vh">Done: </span></span><b>Bash</b><code>go test ./internal/engine/ -run TestShepherd</code><span class="dur">8.4s</span></summary>
+          <pre class="out" tabindex="0">=== RUN   TestShepherdRequeuesConflictedPR
+--- PASS: TestShepherdRequeuesConflictedPR (0.41s)
+=== RUN   TestShepherdBacksOffAfterDeniedMerge
+--- PASS: TestShepherdBacksOffAfterDeniedMerge (0.38s)
+PASS
+ok  	onett/internal/engine	8.112s</pre>
+        </details>
+        <div class="tool"><span class="st st-done"><i class="mk" aria-hidden="true"></i><span class="vh">Done: </span></span><b>Grep</b><code>backoff( in internal/engine</code><span class="dur">0.1s</span></div>
+      </details>
+      <p>The retry comes from <code>shepherdPR</code>: it re-reads the PR state on each tick and only backs off after a <strong>denied</strong> merge.</p>
+      <div class="code">
+        <div class="code-head"><span>go</span><span class="code-actions"><button type="button">Copy</button><button type="button" aria-pressed="false">Wrap</button></span></div>
+        <pre tabindex="0"><span class="k">if</span> pr.State == scm.StateOpen &amp;&amp; !pr.Mergeable {
+	<span class="k">return</span> s.<span class="f">requeue</span>(task, <span class="f">backoff</span>(task.Attempts))
+}</pre>
+      </div>
+      <p>A conflicted PR is <code>Mergeable == false</code>, so it takes the requeue path. The backoff grows with each attempt and has no upper limit.</p>
+    </div>
+    <div class="msg user"><div class="bubble">Thanks. Open a task to cap that backoff at 10 minutes.</div><div class="msg-meta">14:05</div></div>
+    <div class="msg agent">
+      <div class="who">Orchestrator</div>
+      <p>Done. The task is queued on onett behind one other.</p>
+      <a class="ref" href="tasks.html"><span class="st st-queued"><i class="mk" aria-hidden="true"></i>Queued</span><span class="ref-t">Cap shepherd retry backoff at 10 minutes</span><span class="ref-m">onett · bugfix</span></a>
+    </div>
+  </div>
+  <form class="composer">
+    <label class="vh" for="msg">Message the orchestrator</label>
+    <textarea id="msg" rows="2" placeholder="Message the orchestrator"></textarea>
+    <div class="composer-row">
+      <button type="button" class="btn quiet">Attach</button>
+      <span class="hint">Enter to send · Shift+Enter for a new line</span>
+      <span class="grow"></span>
+      <label class="vh" for="model">Model and effort</label>
+      <select id="model"><option>Opus · High</option><option>Sonnet · Medium</option></select>
+      <button type="submit" class="btn primary">Send</button>
+    </div>
+  </form>
+</section></div>
+</main>
+</div>
+</body>
+</html>
