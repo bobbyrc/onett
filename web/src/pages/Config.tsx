@@ -15,6 +15,7 @@ import { Empty } from '../components/Empty';
 import { ErrorLine } from '../components/ErrorLine';
 import { JsonView } from '../components/JsonView';
 import { PageHeader } from '../components/PageHeader';
+import './Config.css';
 
 type Mode = 'visual' | 'yaml' | 'secrets' | 'setup';
 

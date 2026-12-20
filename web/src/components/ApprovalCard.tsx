@@ -13,6 +13,7 @@ import { RelTime } from './RelTime';
 import { RiskBadge } from './RiskBadge';
 import { StatusPill } from './StatusPill';
 import { IdChip } from './IdChip';
+import './ApprovalCard.css';
 
 /**
  * An approval shows the gate it is asking you to open: the risk and why, and the one commit the

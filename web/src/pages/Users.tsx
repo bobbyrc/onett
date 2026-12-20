@@ -8,6 +8,7 @@ import { RelTime } from '../components/RelTime';
 import { Table, type Column } from '../components/Table';
 import { useCreateUser, useDeleteUser, useSetUserPassword, useSetUserRole, useUsers } from '../queries';
 import type { Role, User } from '../types';
+import './Users.css';
 
 const ROLES: Role[] = ['viewer', 'operator', 'owner'];
 const ROLE_NAMES: Record<Role, string> = {

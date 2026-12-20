@@ -461,3 +461,465 @@
     gap: 28px;
   }
 }
+
+/* ---- moved from styles.css ---- */
+
+.board-window {
+  text-decoration: none;
+}
+
+.board-count,
+.run-axis,
+.feed-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The Overview's Heartbeat card: the same sheet as a call item, with a key/value list. */
+.heartbeat-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 16px 18px;
+}
+
+.heartbeat-card > h2 {
+  margin-bottom: 0;
+}
+
+.heartbeat-error,
+.heartbeat-link {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- feed: fixed columns, rows update in place ---- */
+
+.feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.feed-row {
+  display: grid;
+  grid-template-columns: 64px 120px minmax(0, 1fr);
+  gap: 2px 12px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+  font-size: 14px;
+}
+
+.feed-time {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.feed-row .tag {
+  border: 0;
+  padding: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-message {
+  overflow-wrap: anywhere;
+}
+
+.feed-link {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.feed-more {
+  margin-top: 10px;
+}
+
+/* ---- the andon board (Overview) ---- */
+
+/* The board is only as wide as its windows: AndonBoard sets --board-windows to the project count,
+   and the windows' track grows to that many 208px windows. Where they do not fit, the board
+   stops at the main column and the windows wrap into rows that fill it. Unset (loading, no
+   projects) the board spans the column. */
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--board-windows, 99) * 210px - 2px)) 260px;
+  gap: 2px;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--board);
+  padding: 14px;
+  margin-bottom: 28px;
+  --focus: var(--lamp-call);
+}
+
+.board-windows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
+  gap: 2px;
+  min-width: 0;
+}
+
+.board-window {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--board-3);
+  color: var(--board-text);
+  padding-bottom: 12px;
+}
+
+a.board-window:hover .board-name {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.board-lamp {
+  height: 12px;
+  background: var(--lamp-off);
+  transition: background-color var(--switch);
+}
+
+.board-window.lamp-run .board-lamp {
+  background: var(--lamp-run);
+}
+
+.board-window.lamp-call .board-lamp {
+  background: var(--lamp-call);
+}
+
+.board-window.lamp-stop .board-lamp {
+  background: var(--lamp-stop);
+}
+
+.board-name {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 10px 14px 0;
+  overflow-wrap: anywhere;
+}
+
+.board-count {
+  padding: 2px 14px 0;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--board-text);
+}
+
+.board-window.lamp-call .board-count {
+  color: var(--lamp-call);
+}
+
+.board-window.lamp-stop .board-count {
+  color: #ff8a80;
+}
+
+.board-detail {
+  padding: 0 14px;
+  font-size: 13px;
+  color: var(--board-muted);
+}
+
+/* The last deploy sits at the foot of the window, so a row of windows lines it up. */
+.board-deploy {
+  margin-top: auto;
+  padding: 8px 14px 0;
+  font-size: 13px;
+  color: var(--board-muted);
+}
+
+.board-stop-word {
+  color: #ff8a80;
+}
+
+.board-line {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--board-rule);
+  color: var(--board-text);
+}
+
+.board-line-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 24px;
+  letter-spacing: 0.02em;
+}
+
+.board-line-state .lamp {
+  width: 12px;
+  height: 12px;
+}
+
+.board-line-pause {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.board-line-note {
+  font-size: 13.5px;
+  color: var(--board-muted);
+}
+
+/* The filled action on the charcoal board is Board Text with charcoal text. */
+.btn.board-line-resume {
+  padding: 4px 12px;
+  background: var(--board-text);
+  border-color: var(--board-text);
+  color: var(--board);
+}
+
+.btn.board-line-resume:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--board-text) 85%, var(--board));
+}
+
+.board-line-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  font-size: 13.5px;
+  color: var(--board-muted);
+}
+
+.board-line-stats b {
+  color: var(--board-text);
+  font-weight: 600;
+}
+
+.board-empty {
+  color: var(--board-muted);
+  padding: 14px;
+  background: var(--board-3);
+}
+
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.overview-grid > .section:first-child,
+.overview-side > .section:first-child {
+  margin-top: 0;
+}
+
+/* Live runs: bar length is elapsed time on one shared axis. */
+.run-axis {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.run-axis-ticks {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 2px;
+}
+
+.run-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-item {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.run-item-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.run-item-head a {
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.run-item .btn {
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 759px) {
+
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .overview-side {
+    margin-top: 28px;
+  }
+
+  .feed-row {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+
+  .feed-row .tag {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .board-lamp {
+    transition: none;
+  }
+}
+
+/* First-run checklist on the Overview. */
+.setup-checklist {
+  margin-bottom: 1rem;
+}
+
+/* ---- Overview on phones ---- */
+
+/* The collapsed summary exists only on narrow screens; desktop always lists every step. */
+.setup-summary {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .overview {
+    display: flex;
+    flex-direction: column;
+  }
+  /* Flatten the two-column grid so Needs you can move above the setup card when it has items. */
+  .overview-grid {
+    display: contents;
+  }
+  .needs-you.has-items {
+    order: -1;
+    margin-top: 0;
+    margin-bottom: 20px;
+  }
+  .overview-side {
+    margin-top: 28px;
+  }
+
+  .setup-checklist {
+    padding: 12px 14px;
+  }
+  .setup-checklist h2 {
+    font-size: 15px;
+  }
+  .setup-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    margin-top: 4px;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: var(--muted);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .setup-checklist:not(.is-open) .setup-steps {
+    display: none;
+  }
+
+  /* One full-width row per project, lamp as a side bar, inside the page margins: the name and
+     the lamp's words on the first line, the other counts and the last deploy under them. */
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+    width: auto;
+    padding: 8px;
+    margin-bottom: 20px;
+  }
+  .board-windows {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-window {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    align-items: baseline;
+    column-gap: 12px;
+    padding: 0 12px 10px 0;
+  }
+  .board-lamp {
+    grid-row: 1 / span 3;
+    grid-column: 1;
+    height: auto;
+    align-self: stretch;
+    margin-bottom: -10px;
+  }
+  .board-name {
+    grid-column: 2;
+    padding: 10px 0 0;
+    font-family: var(--font);
+    font-size: 16px;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .board-count {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 10px 0 0;
+    font-size: 13.5px;
+  }
+  .board-detail,
+  .board-deploy {
+    grid-column: 2 / span 2;
+    padding: 0;
+  }
+  .board-line-state {
+    gap: 8px;
+    font-family: var(--font);
+    font-size: 15px;
+    letter-spacing: 0;
+  }
+  .board-line-state .lamp {
+    width: 10px;
+    height: 10px;
+  }
+  .board-line {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+    padding: 8px 12px;
+    border: 0;
+    border-top: 1px solid var(--board-rule);
+  }
+}

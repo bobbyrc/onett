@@ -23,6 +23,7 @@ import {
 } from '../lib/agentChanges';
 import { useAgents, useConfigDocument, useSaveConfigDocument } from '../queries';
 import type { AgentView, ConfigChange } from '../types';
+import './Agents.css';
 
 type Editing = { mode: 'new' } | { mode: 'edit'; agent: AgentView };
 
