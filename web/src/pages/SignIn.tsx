@@ -7,6 +7,7 @@ import { Field } from '../components/Field';
 import { errorMessage } from '../lib/format';
 import { usePageTitle } from '../lib/pageTitle';
 import { setupCodeFromHash } from '../lib/setupCode';
+import './SignIn.css';
 
 const MIN_PASSWORD = 12;
 

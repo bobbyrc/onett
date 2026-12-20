@@ -143,7 +143,7 @@
 
 .spec-sheet {
   position: sticky;
-  top: 16px;
+  top: calc(var(--shell-top) + 16px);
   margin: 0;
   padding: 16px 18px;
   background: var(--panel);
@@ -235,8 +235,9 @@
   }
 }
 
-/* On a phone the seven stations share the width instead of scrolling. The names keep their 12px
-   and give up their letter-spacing: that is what lets "Deploying" fit a 360px screen. */
+/* On a phone the seven stations share the width instead of scrolling. Seven names do not fit a
+   360px screen side by side, so only the station the task is at keeps its name; the lamps and
+   their order say the rest (the names are aria-hidden: the list items carry the spoken text). */
 @media (max-width: 520px) {
   .task-line {
     grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -245,6 +246,11 @@
 
   .task-station-label {
     letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .task-station:not(.task-station--current, .task-station--stopped) .task-station-label {
+    display: none;
   }
 }
 

@@ -1,0 +1,112 @@
+/* ApprovalCard: rules moved from styles.css, unchanged. */
+
+/* Needs-you items: a lit lamp before the title says why the item is here. */
+.call-item {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 16px 18px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+
+.call-item.is-stop {
+  border-color: color-mix(in srgb, var(--lamp-stop) 55%, var(--border));
+}
+
+.call-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.call-title .lamp {
+  width: 12px;
+  height: 12px;
+  transform: translateY(1px);
+}
+
+.call-title h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+}
+
+.call-meta {
+  margin: 4px 0 10px 22px;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.call-body {
+  margin-left: 22px;
+}
+
+.gate {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.gate dt {
+  color: var(--muted);
+}
+
+.gate dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.gate ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 759px) {
+
+  .call-meta,
+  .call-body {
+    margin-left: 0;
+  }
+
+  .gate {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .gate dd + dt {
+    margin-top: 6px;
+  }
+}
+
+.approval-section {
+  margin-top: 12px;
+}
+
+.approval-section h4 {
+  margin: 0 0 4px;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.approval-card .decide {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+  margin: 12px 0 4px;
+}
+
+.approval-card .decide .field {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+
+.approval-card .decide .error-line {
+  flex-basis: 100%;
+}

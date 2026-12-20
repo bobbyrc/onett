@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest';
 const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '');
 const chatCss = strip(readFileSync(new URL('../chat-tokens.css', import.meta.url), 'utf8'));
 const appCss = strip(readFileSync(new URL('../styles.css', import.meta.url), 'utf8'));
-const darkMarker = 'prefers-color-scheme: dark';
+// The dark palette is the block under :root[data-theme='dark'] (the theme switch sets the attribute).
+const darkMarker = "[data-theme='dark']";
 
 type Rgb = [number, number, number];
 type Decls = Record<string, string>;
@@ -74,7 +75,7 @@ function palette(chat: Decls, app: Decls): Record<string, Rgb> {
   const out: Record<string, Rgb> = {};
   for (const [k, v] of Object.entries(chat)) {
     if (!k.startsWith('--chat-') || /transparent/.test(v)) continue;
-    if (/^(--chat-(font|text|space|radius|msg|max|leading|shadow))/.test(k)) continue;
+    if (/^(--chat-(font|text|space|radius|msg|max|leading|shadow|shell))/.test(k)) continue;
     out[k] = resolve(v, decls);
   }
   return out;
@@ -124,13 +125,13 @@ const pairs: [string, string, number][] = [
 
 describe('chat token contrast', () => {
   it('parses both palettes', () => {
-    expect(hex(light['--chat-bg'])).toBe('#e3eae4');
-    expect(hex(dark['--chat-bg'])).toBe('#111614');
+    expect(hex(light['--chat-bg'])).toBe('#f1f3f9');
+    expect(hex(dark['--chat-bg'])).toBe('#090b11');
   });
   it('resolves the mixes over onett tokens with a plain sRGB mix', () => {
-    // 4% of --text (#18201c) over --bg (#e3eae4) in light; 7% of --text (#e4ebe6) over --bg (#111614) in dark.
-    expect(hex(light['--chat-user-bg'])).toBe(hex([0, 1, 2].map((i) => Math.round(parseHex('#18201c')[i] * 0.04 + parseHex('#e3eae4')[i] * 0.96)) as Rgb));
-    expect(hex(dark['--chat-user-bg'])).toBe(hex([0, 1, 2].map((i) => Math.round(parseHex('#e4ebe6')[i] * 0.07 + parseHex('#111614')[i] * 0.93)) as Rgb));
+    // 4% of --text (#1f2333) over --bg (#f1f3f9) in light; 7% of --text (#e3e7f1) over --bg (#090b11) in dark.
+    expect(hex(light['--chat-user-bg'])).toBe(hex([0, 1, 2].map((i) => Math.round(parseHex('#1f2333')[i] * 0.04 + parseHex('#f1f3f9')[i] * 0.96)) as Rgb));
+    expect(hex(dark['--chat-user-bg'])).toBe(hex([0, 1, 2].map((i) => Math.round(parseHex('#e3e7f1')[i] * 0.07 + parseHex('#090b11')[i] * 0.93)) as Rgb));
     for (const k of ['--chat-user-bg', '--chat-code-bg', '--chat-inline-code-bg']) {
       expect(light[k], k).toBeDefined();
       expect(dark[k], k).toBeDefined();

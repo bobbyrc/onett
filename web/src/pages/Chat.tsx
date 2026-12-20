@@ -52,6 +52,7 @@ import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
 import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
+import './ChatLegacy.css';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
 

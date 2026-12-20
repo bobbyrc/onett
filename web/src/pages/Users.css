@@ -1,0 +1,24 @@
+/* Users: rules moved from styles.css, unchanged. */
+
+/* The add-user sheet: its fields sit in a row that wraps on a phone. */
+.users-add {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.users-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.users-form-row .field {
+  flex: 1 1 180px;
+}
+
+/* The users table: centre each cell's contents so the name and date line up with the controls. */
+.users-table .table td {
+  vertical-align: middle;
+}

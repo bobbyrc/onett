@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Config · Console · onett redesign mockup</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="">
+<a class="skip" href="#main">Skip to content</a>
+<div class="app ">
+<nav class="rail" aria-label="Main"><a class="brand" href="overview.html" aria-label="onett"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke="var(--accent)" stroke-width="44" stroke-linecap="round"/></svg></a><ul><li><a href="overview.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="6" height="6"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/><rect x="11" y="11" width="6" height="6"/></svg><span>Overview</span></a></li><li><a href="tasks.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5l2 2 3-3M3 12l2 2 3-3M11 6h6M11 13h6"/></svg><span>Work</span><span class="badge"><span class="st st-needs"><i class="mk" aria-hidden="true"></i>3<span class="vh"> need you</span></span></span></a></li><li><a href="chat.html"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h14v9H8l-4 3v-3H3z"/></svg><span>Chat</span></a></li><li><a href="#"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-5 4 10 2-5h4"/></svg><span>Operations</span></a></li><li><a href="config.html" aria-current="true"><svg class="ico" viewBox="0 0 20 20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h8M15 6h2M3 14h2M9 14h8"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg><span>Settings</span></a></li></ul></nav>
+<div class="work">
+  <header class="crumbs"><span class="crumb-sec">Settings</span><nav aria-label="Settings"><ul><li><a href="config.html" aria-current="page">Config</a></li><li><a href="#">Agents</a></li><li><a href="#">Users</a></li></ul></nav></header>
+  <div class="panes">
+
+    <section class="list-pane cfg-list"><div class="cfg-tools"><div class="seg" role="group" aria-label="Editor"><button type="button" aria-pressed="true">Visual</button><button type="button" aria-pressed="false">Setup</button><button type="button" aria-pressed="false">YAML</button><button type="button" aria-pressed="false">Secrets</button></div><p class="meta path">~/.local/share/onett-dogfood/onett.yaml</p><button type="button" class="btn sm">Reload from file</button></div><nav class="cfg-nav" aria-label="Config sections"><ul><li><a href="#">Projects</a></li><li><a href="#">Agents and routing</a></li><li><a href="#">Policies</a></li><li><a href="#" aria-current="page">Limits and budget<span class="changed">2 changes</span></a></li><li><a href="#">Loops</a></li><li><a href="#">Goals</a></li><li><a href="#">Self-update</a></li><li><a href="#">Channels and notifiers</a></li><li><a href="#">Chat</a></li><li><a href="#">Server</a></li></ul></nav></section>
+    <main id="main" class="detail-pane"><form class="cfg-form" aria-labelledby="cfg-h">
+  <h2 id="cfg-h">Limits and budget</h2>
+  <p class="lede">How much work runs at once, what it may cost in a day, and when onett gives up on a run.</p>
+  <div class="field"><label for="c-runs">Runs at the same time</label><input id="c-runs" type="number" inputmode="numeric" value="3"><p class="help">Across all projects. 3 are running now.</p></div>
+  <div class="field is-changed"><label for="c-budget">Daily budget (US dollars) <span class="changed">Changed from 20.00</span></label><input id="c-budget" type="text" inputmode="decimal" value="25.00"><p class="help">Spent today: $18.42.</p></div>
+  <div class="field is-invalid"><label for="c-stall">Stall timeout <span class="changed">Changed from 10m</span></label><input id="c-stall" type="text" value="10 minutes" aria-invalid="true" aria-describedby="c-stall-e"><p class="err" id="c-stall-e"><i class="mk" aria-hidden="true"></i>Write a duration such as 10m or 1h.</p></div>
+  <div class="field"><label for="c-att">Attempts for each task</label><input id="c-att" type="number" inputmode="numeric" value="3"><p class="help">After the last attempt the task is blocked and you are told.</p></div>
+  <div class="field"><label for="c-over">When the budget is reached</label><select id="c-over"><option>Pause the line and tell me</option><option>Finish running work, start nothing new</option><option>Only tell me</option></select></div>
+  <div class="field switch-field"><label class="switch"><input type="checkbox" role="switch" checked><span class="track" aria-hidden="true"></span><span>Start new runs during quiet hours</span></label><p class="help">Quiet hours are 22:00 to 07:00. Messages to you always wait until morning.</p></div>
+</form><div class="savebar" role="region" aria-label="Unsaved changes"><p><strong>2 unsaved changes.</strong> 1 needs fixing: Stall timeout.</p><div class="savebar-actions"><button type="button" class="btn">Discard changes</button><button type="button" class="btn primary">Save changes</button></div></div></main>
+  </div>
+</div>
+<footer class="statusbar"><span class="st st-running"><i class="mk" aria-hidden="true"></i>Line running</span><span>3 running</span><span>5 queued</span><span>$18.42 / $25.00</span><span class="grow"></span><span class="sb-user">bcraig (owner)</span><span class="st st-running"><i class="mk" aria-hidden="true"></i>Live</span><button type="button" class="btn sm">Pause</button></footer>
+</div>
+</body>
+</html>

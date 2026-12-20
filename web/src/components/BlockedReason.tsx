@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Callout } from './Callout';
+import './BlockedReason.css';
 
 /** Text clamped to about three lines. The toggle appears only when the text really overflows, which is measured. */
 export function Clamped({ text, className, more, less }: { text: string; className: string; more: string; less: string }) {

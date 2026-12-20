@@ -1,0 +1,27 @@
+/* Tasks: rules moved from styles.css, unchanged. */
+
+/* Why a task waits on its owner: one line on a desktop, two on a phone. */
+.task-why {
+  font-size: 0.875rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 759px) {
+
+  /* A cell of several lines (a title over its meta line) must stack and take the card's width,
+     not sit beside its sibling in the flex row above. */
+  .cell-stack {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .task-why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}

@@ -9,8 +9,8 @@
 .run-detail {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 76px);
-  min-height: calc(100dvh - 76px);
+  min-height: calc(100vh - var(--shell-offset));
+  min-height: calc(100dvh - var(--shell-offset));
 }
 
 .run-detail .run-header {
@@ -272,4 +272,132 @@
 .run-detail .log-line:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
+}
+
+/* ---- moved from styles.css ---- */
+
+/* ---- run log ---- */
+
+.log-panel {
+  position: relative;
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+}
+
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.log {
+  flex: 1;
+  min-height: 300px;
+  max-height: 70vh;
+  max-height: 70dvh;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+/* "Jump to latest" floats over the bottom of the log box (the box is the panel's last child). */
+.log-panel .log-jump {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  max-width: calc(100% - 16px);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.log-panel .log-jump .jump-count {
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .log-panel .log-jump {
+    min-height: 44px;
+  }
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  padding: 1px 12px;
+}
+
+.log-line pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.gutter {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding-top: 1px;
+}
+
+.log-body {
+  min-width: 0;
+}
+
+/* tool_use: the marker sits inline at the start of the text; wrapped lines hang under the text. */
+.log-tool {
+  display: flex;
+  align-items: flex-start;
+}
+
+.log-tool pre {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kind-tool_result {
+  color: var(--muted);
+}
+
+.kind-prompt {
+  color: var(--muted);
+}
+
+.log-label {
+  display: block;
+  font-weight: 600;
+  font-size: 0.85em;
+}
+
+.kind-stderr {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.kind-error {
+  color: var(--danger);
+}
+
+.kind-system {
+  color: var(--muted);
 }

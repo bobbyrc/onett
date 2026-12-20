@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>onett</title>
+<link rel="stylesheet" href="../kit.css">
+<link rel="stylesheet" href="inbox.css">
+<script src="../proto.js" defer></script>
+<script src="../kit.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="#/"><svg class="brand-mark" viewBox="106 106 300 300" aria-hidden="true" focusable="false"><path d="M383.5 244.8 A128 128 0 1 1 267.2 128.5" fill="none" stroke="currentColor" stroke-width="44" stroke-linecap="round"/><path class="brand-seg" d="M329.4 151.1 A128 128 0 0 1 360.9 182.6" fill="none" stroke-width="44" stroke-linecap="round"/></svg>onett</a>
+  <nav class="nav" aria-label="Main">
+    <a data-nav="home need task" href="#/">Inbox</a>
+    <a data-nav="stub" href="#/stub">Work</a>
+    <a data-nav="chat" href="#/chat">Chat</a>
+    <a href="#/stub">Operations</a>
+    <a href="#/stub">Settings</a>
+  </nav>
+  <div class="top-right">
+    <div class="line-state" data-line-state role="status"><span class="beat" aria-hidden="true"></span><span data-line-word>Line running</span></div>
+    <button type="button" class="btn" data-pause>Pause the line</button>
+    <details class="account">
+      <summary>bcraig</summary>
+      <div class="menu">
+        <p class="menu-who">Signed in as <strong>bcraig</strong> (owner)</p>
+        <p class="menu-label" id="theme-l">Theme</p>
+        <div class="seg" role="group" aria-labelledby="theme-l">
+          <button type="button" data-theme-choice="light">Light</button>
+          <button type="button" data-theme-choice="dark">Dark</button>
+          <button type="button" data-theme-choice="system">System</button>
+        </div>
+        <button type="button" class="btn menu-pause" data-pause>Pause the line</button>
+        <a href="#/">Sign out</a>
+      </div>
+    </details>
+  </div>
+</header>
+
+<div class="banner" data-banner role="status" hidden></div>
+
+<main id="main">
+  <section data-view="home need" class="view home">
+    <div class="status">
+      <div class="hero">
+        <h1><span class="hero-mark tk-shape" data-hero-mark data-shape="dot" aria-hidden="true"></span><span data-headline>Everything is moving by itself</span></h1>
+        <p class="hero-sub" data-sub></p>
+      </div>
+      <form class="new" data-new aria-label="Start new work">
+        <label class="vh" for="new-t">What should onett do?</label>
+        <input id="new-t" type="text" placeholder="What should onett do?" autocomplete="off" data-new-text>
+        <div class="seg" role="group" aria-label="Kind of work">
+          <button type="button" data-kind="task" aria-pressed="true">Task</button>
+          <button type="button" data-kind="goal" aria-pressed="false">Goal</button>
+          <button type="button" data-kind="ask" aria-pressed="false">Ask</button>
+        </div>
+        <label class="vh" for="new-p">Project</label>
+        <select id="new-p" data-project></select>
+        <button type="submit" class="btn primary">Start</button>
+        <p class="new-note" data-new-note role="status"></p>
+      </form>
+    </div>
+
+    <section class="flow" data-flow aria-label="The line: how many tasks are at each stage. Select a stage to list its tasks."></section>
+
+    <div class="split fades">
+      <section class="queue panel" aria-labelledby="needs-h">
+        <h2 id="needs-h">Needs you <span class="count" data-needs-count>0</span></h2>
+        <ul class="qlist" data-needs></ul>
+        <p class="meta" data-clear hidden>Nothing. Onett notifies you when something does.</p>
+        <p class="keys meta" aria-hidden="true"><kbd>J</kbd><kbd>K</kbd> next and previous · <kbd>N</kbd> new work</p>
+        <h2 class="sub-h">Moving by itself <span class="count" data-moving-count>0</span></h2>
+        <div class="mv-list" data-moving></div>
+        <p class="meta" data-idle hidden>Nothing is running or queued.</p>
+      </section>
+      <section class="pane" aria-label="The selected decision">
+        <p class="pane-nav"><a class="btn back" href="#/">Inbox</a><span class="meta" data-pos></span></p>
+        <div data-pane></div>
+      </section>
+    </div>
+  </section>
+
+  <section data-view="task" class="view" hidden><div data-task></div></section>
+
+  <section data-view="stub" class="view" hidden>
+    <div class="stub"><h1>Not in this prototype</h1><p>The prototype covers the home screen, a task and its story, and the conversation. <a href="#/">Back to the home screen</a></p></div>
+  </section>
+
+  <section data-view="chat" class="view" hidden>
+    <div class="chat" data-chat>
+      <header class="chat-head">
+        <div><h1>Shepherd retry backoff</h1><p class="meta">Orchestrator · claude-code · Opus · project onett</p></div>
+        <button type="button" class="btn" data-replay>Replay this turn</button>
+      </header>
+      <div class="msgs" data-msgs aria-live="polite"></div>
+      <form class="composer">
+        <label class="vh" for="msg">Message the orchestrator</label>
+        <textarea id="msg" rows="1" placeholder="Message the orchestrator"></textarea>
+        <button type="submit" class="btn primary">Send</button>
+        <p class="composer-state" aria-hidden="true">Orchestrator is working</p>
+      </form>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar" aria-label="Main (bottom bar)">
+  <a data-nav="home need task" href="#/"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v12H3zM3 11h4l1 2h4l1-2h4"/></svg>Inbox</a>
+  <button type="button" data-new-jump><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>New work</button>
+  <a data-nav="chat" href="#/chat"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4h14v9H8l-4 3v-3H3z"/></svg>Chat</a>
+</nav>
+
+<details class="demo">
+  <summary>Prototype controls</summary>
+  <p>Not part of the design. Pick the fake data:</p>
+  <button type="button" data-scn="normal" aria-pressed="true">A normal day (45 s loop)</button>
+  <button type="button" data-scn="busy" aria-pressed="false">A busy day (30 tasks)</button>
+  <button type="button" data-scn="empty" aria-pressed="false">First run (nothing set up)</button>
+  <p>And:</p>
+  <button type="button" data-demo="restart">Restart</button>
+  <button type="button" data-demo="offline" aria-pressed="false">Drop the connection</button>
+  <button type="button" data-demo="speed" aria-pressed="false">Speed up</button>
+</details>
+</body>
+</html>

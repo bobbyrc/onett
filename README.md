@@ -301,6 +301,11 @@ chief of staff, open any task's agent from the sidebar or from a task, watch its
 happen (Conversation or Terminal view), type while it works, queue a message, stop a run with Stop
 or Esc, and close or reopen a task agent's conversation. See [docs/ui.md](docs/ui.md).
 
+The web UI's pages are grouped into five sections in the top bar (Inbox, Work, Chat, Operations,
+Settings); on a phone the sections are a tab bar at the bottom. It follows your system's light or
+dark setting; to choose one yourself, open the account menu (your username, top right) and pick
+Light, Dark or System under Theme. The choice is remembered in that browser.
+
 To use the web UI on a phone, add it to the home screen; see [docs/ui.md](docs/ui.md#install-on-a-phone).
 
 ### Commands

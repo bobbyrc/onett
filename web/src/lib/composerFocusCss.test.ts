@@ -9,7 +9,7 @@ const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '');
 const composerCss = strip(readFileSync(new URL('../components/Composer.css', import.meta.url), 'utf8'));
 const chatCss = strip(readFileSync(new URL('../chat-tokens.css', import.meta.url), 'utf8'));
 const appCss = strip(readFileSync(new URL('../styles.css', import.meta.url), 'utf8'));
-const darkMarker = 'prefers-color-scheme: dark';
+const darkMarker = "[data-theme='dark']";
 
 type Decls = Record<string, string>;
 function decls(block: string): Decls {

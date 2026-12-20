@@ -82,6 +82,8 @@ test('create the owner account and see the unfinished checklist', async () => {
 });
 
 test('add a project from Projects', async () => {
+  // Projects is a page of the Work section: its link is in the row under the top bar.
+  await page.getByRole('link', { name: 'Work', exact: true }).click();
   await page.getByRole('link', { name: 'Projects', exact: true }).click();
   await page.getByRole('button', { name: 'Add project' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add project' });

@@ -22,6 +22,7 @@ import { taskSourceLabel } from '../lib/taskSource';
 import { IdChip } from '../components/IdChip';
 import { clipTitle, taskWhy, waitsFor } from '../lib/taskWhy';
 import { isUnreachable } from '../lib/verdict';
+import './Tasks.css';
 
 /** The statuses shown by default: everything the factory is still moving. */
 const ACTIVE = ['queued', 'running', 'review', 'awaiting_approval', 'merged', 'deploying', 'blocked'];
