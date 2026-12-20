@@ -156,7 +156,7 @@ describe('Projects page', () => {
     renderPage();
 
     const empty = screen.getByText(/No projects yet\./);
-    expect(within(empty).getByRole('button', { name: 'Add project' })).toBeTruthy();
+    expect(within(empty).getByRole('button', { name: 'Add the first one' })).toBeTruthy();
   });
 
   it('says there are no projects without an Add project button for a non-owner', () => {

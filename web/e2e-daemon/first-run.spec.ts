@@ -99,7 +99,7 @@ test('add a project from Projects', async () => {
   await expect(ready.getByText('Ready for work')).toBeVisible();
   await ready.getByRole('button', { name: 'Done' }).click();
   await expect(ready).toBeHidden();
-  const sheet = page.locator('article.project-sheet', { hasText: 'widgets' });
+  const sheet = page.locator('article.project-row', { hasText: 'widgets' });
   await expect(sheet).toContainText(daemon.repoDir);
   await expect(sheet).toContainText('idle');
 });

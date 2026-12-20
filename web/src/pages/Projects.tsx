@@ -73,7 +73,7 @@ export function Projects() {
           No projects yet. A project is a repository onett works on.{' '}
           {canAdminister ? (
             <button type="button" className="link-button" onClick={() => setAdding('1')}>
-              Add project
+              Add the first one
             </button>
           ) : (
             'An owner can add one.'
