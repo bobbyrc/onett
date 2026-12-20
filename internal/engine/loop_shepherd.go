@@ -77,6 +77,7 @@ func (e *Engine) shepherdLoop(ctx context.Context, p *config.Project) error {
 	if err != nil {
 		return fmt.Errorf("pr shepherd: list tasks: %w", err)
 	}
+	e.pruneChanges(p.Name, tasks)
 	var errs []error
 	for _, t := range tasks {
 		if err := e.shepherdTask(ctx, s, p, t); err != nil {
@@ -108,6 +109,7 @@ func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project,
 	}
 	pr, err := s.GetPR(ctx, t.PRNumber)
 	if err != nil {
+		e.forgetChangeChecks(t.ID)
 		return fmt.Errorf("get PR #%d: %w", t.PRNumber, err)
 	}
 	t, ok, err := e.freshShepherdTask(ctx, t.ID)
@@ -140,6 +142,7 @@ func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project,
 		e.d.Logger.Warn("PR has no head commit; task skipped this pass", "task", t.ID, "pr", t.PRNumber)
 		return nil
 	}
+	e.noteChangePR(p.Name, t.ID, pr)
 
 	// A new head starts its own CI grace period, whoever pushed it.
 	if t.CIHeadSHA != pr.HeadSHA || t.CIHeadSeenAt == nil {
@@ -159,6 +162,7 @@ func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project,
 	// Awaiting approval: the human decides, not the loop. Only check that the approval still
 	// applies to this PR head.
 	if t.Status == domain.TaskAwaitingApproval {
+		e.ensureChangeFiles(ctx, p, t.ID, pr.HeadSHA)
 		return e.checkAwaitingApproval(ctx, t, pr)
 	}
 
@@ -177,6 +181,7 @@ func (e *Engine) shepherdTask(ctx context.Context, s scm.SCM, p *config.Project,
 	if err != nil {
 		return fmt.Errorf("diff: %w", err)
 	}
+	e.noteChangeFiles(t.ID, pr.HeadSHA, files)
 	if t, ok, err = e.freshShepherdTask(ctx, t.ID); err != nil || !ok {
 		return err
 	}

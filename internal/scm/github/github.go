@@ -126,6 +126,10 @@ type checkJSON struct {
 	Conclusion string `json:"conclusion"`
 	Context    string `json:"context"`
 	State      string `json:"state"`
+	// kept as text: they only feed a duration for display, and a value gh formats oddly must not
+	// fail the whole read
+	StartedAt   string `json:"startedAt"`
+	CompletedAt string `json:"completedAt"`
 }
 
 // GetPR fetches one pull request with its state, merge commit, labels and CI status.
@@ -150,6 +154,7 @@ func (g *GitHub) GetPR(ctx context.Context, number int) (scm.PR, error) {
 		Mergeable:  mergeable(raw.Mergeable),
 		CI:         ci,
 		FailingCI:  failing,
+		Checks:     checksFrom(raw.StatusCheckRollup),
 	}
 	if raw.MergeCommit != nil {
 		pr.MergeSHA = raw.MergeCommit.Oid
@@ -222,6 +227,44 @@ func ciFromChecks(checks []checkJSON) (scm.CIState, []string) {
 		return scm.CIPending, nil
 	}
 	return scm.CISuccess, nil
+}
+
+// checksFrom lists every check with its own result, for people to read. It follows ciFromChecks:
+// a conclusion that counts as failing there is failed here, and anything not yet completed is
+// running. The result is never nil, so "no checks" stays distinct from "not reported".
+func checksFrom(checks []checkJSON) []scm.Check {
+	out := make([]scm.Check, 0, len(checks))
+	for _, c := range checks {
+		if isStatusContext(c) {
+			status := scm.CheckPassed
+			switch c.State {
+			case "FAILURE", "ERROR":
+				status = scm.CheckFailed
+			case "PENDING", "EXPECTED":
+				status = scm.CheckRunning
+			}
+			out = append(out, scm.Check{Name: c.Context, Status: status})
+			continue
+		}
+		ch := scm.Check{Name: c.Name, Status: scm.CheckPassed}
+		switch {
+		case failedConclusions[c.Conclusion]:
+			ch.Status = scm.CheckFailed
+		case c.Status != "COMPLETED":
+			ch.Status = scm.CheckRunning
+		case c.Conclusion == "SKIPPED":
+			ch.Status = scm.CheckSkipped
+		}
+		if c.Status == "COMPLETED" {
+			started, err1 := time.Parse(time.RFC3339, c.StartedAt)
+			completed, err2 := time.Parse(time.RFC3339, c.CompletedAt)
+			if err1 == nil && err2 == nil && !started.IsZero() && completed.After(started) {
+				ch.Duration = completed.Sub(started)
+			}
+		}
+		out = append(out, ch)
+	}
+	return out
 }
 
 // isStatusContext tells a StatusContext from a CheckRun, falling back to the fields present

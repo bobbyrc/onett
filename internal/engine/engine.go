@@ -124,6 +124,10 @@ type Engine struct {
 	// (see mergeRefused). Kept in memory; a restart only grants a few more tries.
 	mergeRetryMu sync.Mutex
 	mergeRetries map[string]int
+	// changeMu guards changes: what the shepherd last read about each task's pull request, by
+	// task ID (see task_change.go). Kept in memory; after a restart the next pass fills it again.
+	changeMu sync.Mutex
+	changes  map[string]taskChangeEntry
 
 	// followups tracks tasks delegated from chat; see chat_followup.go.
 	followups *chatFollowups
@@ -212,6 +216,7 @@ func New(d Deps) (*Engine, error) {
 		kicks:        map[string]chan string{},
 		projPaused:   map[string]bool{},
 		mergeRetries: map[string]int{},
+		changes:      map[string]taskChangeEntry{},
 		followups:    newChatFollowups(),
 	}
 	if d.Heartbeat == nil {

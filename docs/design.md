@@ -255,6 +255,15 @@ queued ─► running ─► review ─► merged ─► deploying ─► done
   evidence. The shepherd takes that verdict only once every CI run of the head commit has ended:
   the `gh` CLI prints no log of a run that is still going, not even for a job in it that has
   already failed, and a note without the log leaves the next attempt guessing.
+- While a task is in `review` or `awaiting_approval`, the shepherd keeps what it last read about the
+  pull request in memory: the head commit, the changed files with line counts (the same diff the
+  risk rules read, capped at 200 files) and each CI check with its result. `GET /tasks/{id}/change`
+  answers from that, so the page that asks you to approve a merge never waits on GitHub and no
+  request can make onett call it. Nothing is stored: after a restart the next shepherd pass fills it
+  in again, and once a task leaves those two statuses its entry is dropped. When the pull request
+  cannot be read, the checks become unknown rather than stale; the files stay, because they belong
+  to the head commit shown with them. The same happens when the last reading is older than three
+  shepherd passes, as for a paused project: a check can fail while nobody looks.
 - Every automatic status change is guarded by the status it expects, atomically. A run or loop
   that finishes after you cancelled or blocked a task cannot revive it.
 - An agent-reported failure, failing CI, a merge conflict or "request changes" from the
