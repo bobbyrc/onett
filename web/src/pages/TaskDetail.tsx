@@ -1,4 +1,5 @@
 import { releaseFailure } from '../lib/needWords';
+import { ProblemCard } from '../components/ProblemCard';
 import { Link, useParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { Deployment, Run, Task } from '../types';
@@ -114,6 +115,28 @@ export function TaskDetail() {
   const liveRuns = runs.filter((run) => run.status === 'running' || run.status === 'starting');
 
   const rolled = releaseFailure(task.blocked_reason);
+  // What went wrong, in order: the story's red lines.
+  const stopped = story.filter((e) => e.tone === 'danger');
+  const choices = canOperate ? (
+    <ul className="task-choices">
+      <li>
+        <RetryTaskControl taskId={task.id} primary />
+        <p>
+          Puts the task back in the queue with its attempts reset. Reviews of the old attempt that have not finished are cancelled. A note
+          you add is given to the next agent.
+        </p>
+      </li>
+      <li>
+        <CancelTaskButton taskId={task.id} />
+        <p>
+          Stops the task: its live runs stop, its pending approvals are rejected and its subtasks are cancelled. You can still retry it
+          later.
+        </p>
+      </li>
+    </ul>
+  ) : (
+    <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
+  );
   return (
     <div className="task-page">
       <Link className="btn btn-secondary task-back" to="/">
@@ -161,7 +184,27 @@ export function TaskDetail() {
       />
       {needsYou ? (
         <section className="task-needs" aria-label={task.status === 'blocked' && !canOperate ? 'Waiting on an operator' : 'Needs you'}>
-          {task.status === 'blocked' ? (
+          {task.status === 'blocked' && rolled ? (
+            // A failed release gets the card the Inbox shows for it, with this page's timeline.
+            <ProblemCard
+              problem={{
+                kind: 'blocked_tasks',
+                project: task.project,
+                key: `task:${task.id}`,
+                title: task.title,
+                detail: task.blocked_detail ?? '',
+                count: 1,
+                since: task.blocked_at ?? task.updated_at,
+                tasks: [{ id: task.id, title: task.title, attempts: task.attempts, max_attempts: task.max_attempts }],
+              }}
+              now={now}
+              heading="h2"
+              showTask={false}
+              happened={stopped.length > 0 ? <TaskStory entries={stopped} live={false} /> : undefined}
+            >
+              {choices}
+            </ProblemCard>
+          ) : task.status === 'blocked' ? (
             <article className="dec tone-danger">
               <header className="dec-head">
                 <h2 className="dec-kind">
@@ -171,26 +214,7 @@ export function TaskDetail() {
               <BlockedReason title={blockedTitle} detail={task.blocked_detail}>
                 {task.blocked_reason || NO_REASON}
               </BlockedReason>
-              {canOperate ? (
-                <ul className="task-choices">
-                  <li>
-                    <RetryTaskControl taskId={task.id} primary />
-                    <p>
-                      Puts the task back in the queue with its attempts reset. Reviews of the old attempt that have not finished are cancelled. A note
-                      you add is given to the next agent.
-                    </p>
-                  </li>
-                  <li>
-                    <CancelTaskButton taskId={task.id} />
-                    <p>
-                      Stops the task: its live runs stop, its pending approvals are rejected and its subtasks are cancelled. You can still retry it
-                      later.
-                    </p>
-                  </li>
-                </ul>
-              ) : (
-                <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
-              )}
+              {choices}
             </article>
           ) : null}
           {queuedInPausedProject ? <Callout tone="muted">This project is paused in onett.yaml, so queued work will not start.</Callout> : null}

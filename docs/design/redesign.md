@@ -345,6 +345,11 @@ it settled, beyond values:
   and its Cancel moved to the task's page.
 - **The task page opens as the prototype does**: back, state pill, title, decision, journey,
   Story beside Agent output; the facts, runs and actions follow.
+- **Page changes** use the browser's View Transitions API (no package): old page out in 160ms,
+  new page in over 260ms, a task's title growing from the clicked row in 420ms; off under
+  reduced motion, and the route never waits for the animation.
+- **A rolled-back task stops at Deploy** in the journey, as it does on the track, and its page
+  shows the same card as the Inbox.
 - **Kept from the app** where it carries more than the prototype: the row of a section's pages
   and the counts on links; five phone tabs (with the prototype's icons); underlined links; 44px
   touch targets; the note field and the PR link on an approval; wording that describes what

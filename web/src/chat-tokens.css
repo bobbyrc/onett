@@ -76,7 +76,7 @@
   --chat-text-xs: 11px;
   --chat-text-code: 12px;
   /* Tailwind leading-relaxed, which Orca uses for message prose */
-  --chat-leading: 1.625;
+  --chat-leading: 1.65;
 
   /* space: the app's steps */
   --chat-space-1: var(--s1);

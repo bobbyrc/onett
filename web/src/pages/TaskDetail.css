@@ -55,6 +55,7 @@
 }
 
 .task-head h1 {
+  view-transition-name: task-hero;
   font-size: var(--title);
   font-weight: 600;
   line-height: 1.15;

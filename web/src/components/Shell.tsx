@@ -6,6 +6,8 @@ import { useControl, useStats } from '../queries';
 import { isUnder, sectionFor, SECTIONS, type NavPage } from '../lib/nav';
 import { useRouteTitle } from '../lib/pageTitle';
 import { describePause } from '../lib/pause';
+import { usePageTransitions } from '../lib/pageTransition';
+import { moodOf, useNeeds } from '../lib/useNeeds';
 import { useConnection } from '../lib/connection';
 import { formatDuration } from '../lib/time';
 import { cx } from '../lib/format';
@@ -63,6 +65,7 @@ function LostBanner({ since }: { since: number }) {
 export function Shell({ children }: { children: ReactNode }) {
   const mainRef = useRef<HTMLElement>(null);
   useRouteTitle();
+  usePageTransitions();
   const { pathname } = useLocation();
   const stats = useStats();
   const control = useControl();
@@ -82,9 +85,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const pause = control.data?.paused ? control.data.pause : undefined;
   const live = useLiveStatus() === 'live';
   const connection = useConnection(live);
+  const { needs } = useNeeds();
   // The mood of the line colours the brand's lit segment and the line's moving dashes: grey while
   // paused or offline, red while something is stopped, amber while something waits, else blue.
-  const mood = !live || control.data?.paused ? 'idle' : counts.blocked > 0 ? 'bad' : counts.approvals > 0 ? 'warn' : 'go';
+  // It reads the same list of needs as the Inbox's headline, so the two cannot disagree.
+  const mood = !live || control.data?.paused ? 'idle' : moodOf(needs);
 
   return (
     <div className="app" data-mood={mood}>

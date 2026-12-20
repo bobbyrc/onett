@@ -1813,6 +1813,43 @@ input[type='radio'] {
   }
 }
 
+/* Pages change with a short slide, and a clicked task's words grow into the page title
+   (lib/pageTransition.ts). Only where the browser has view transitions. */
+::view-transition-old(root) {
+  animation: 160ms ease-in both vt-out;
+}
+
+::view-transition-new(root) {
+  animation: 260ms var(--e-out) both vt-in;
+}
+
+::view-transition-group(task-hero) {
+  animation-duration: 420ms;
+  animation-timing-function: var(--e-travel);
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root),
+  ::view-transition-group(*) {
+    animation: none !important;
+  }
+}
+
 /* A card or a row arrives: it rises and settles with a small overshoot. */
 @keyframes card-in {
   from {

@@ -1533,7 +1533,7 @@ const st = (project: string, over: Partial<Task>): Task => task(500 + stressN, {
 const S_REASON = 'x'.repeat(400);
 const S_RELEASE = `release failed: health check failed; rolled back to a1b2c3d; incident task ${ulid(599)}`;
 const S_BLOCKED = st('onett', { title: 'Task stopped with a very long reason', status: 'blocked', blocked_reason: S_REASON, blocked_at: ago(300), updated_at: ago(300) });
-const S_RELEASED = st('widgets', { title: 'Ship the widget exporter', status: 'blocked', blocked_reason: S_RELEASE, blocked_at: ago(90), updated_at: ago(90), pr_number: 61 });
+const S_RELEASED = st('widgets', { title: 'Ship the widget exporter', status: 'blocked', blocked_reason: S_RELEASE, blocked_at: ago(90), updated_at: ago(90), pr_number: 61, merge_sha: 'c0ffee1' });
 const S_APPROVE_1 = st('onett', { ...T_ELAPSED, id: A_ELAPSED.task_id, title: A_ELAPSED.title });
 const S_APPROVE_2 = st('home-lab', { id: A_BACKUP.task_id, title: A_BACKUP.title, status: 'awaiting_approval', risk: 'high', pr_number: 58, pr_url: PR + '/58' });
 const S_CAPS = st('dotfiles', { title: 'REWRITE THE ENTIRE SHELL STARTUP SO THAT EVERY PLUGIN LOADS LAZILY AND NOTHING BLOCKS THE PROMPT FOR MORE THAN FIFTY MILLISECONDS ON ANY MACHINE', status: 'queued' });

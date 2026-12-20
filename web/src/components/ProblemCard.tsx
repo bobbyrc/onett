@@ -26,12 +26,20 @@ export function ProblemCard({
   now,
   hotkeys = false,
   heading: H = 'h3',
+  showTask = true,
+  happened,
+  children,
   onDecided,
 }: {
   problem: Problem;
   now: number;
   hotkeys?: boolean;
   heading?: 'h2' | 'h3';
+  /** False on the task's own page: no title, no link to the task, and the page's own retry and cancel follow as `children`. */
+  showTask?: boolean;
+  /** What to show under "What happened" for a failed release, in place of the one-line reason: the page's timeline. */
+  happened?: ReactNode;
+  children?: ReactNode;
   onDecided?: Decided;
 }) {
   const single = problem.kind === 'blocked_tasks' && problem.count < 2;
@@ -68,7 +76,7 @@ export function ProblemCard({
     if (rf) {
       body = (
         <>
-          {section('What happened', <><p>{rf.text}</p>{error}</>)}
+          {section('What happened', happened ?? <><p>{rf.text}</p>{error}</>)}
           {section(
             'Now',
             rf.rolledBackTo ? (
@@ -89,11 +97,11 @@ export function ProblemCard({
           )}
         </>
       );
-      actions = (
+      actions = !showTask && !rf.incidentId ? null : (
         <>
           {rf.incidentId ? link(`/tasks/${rf.incidentId}`, 'Open the incident task', 'o', true) : null}
-          {id ? link(`/tasks/${id}`, 'Open task', rf.incidentId ? null : 'o', !rf.incidentId) : null}
-          {id ? <RetryTasksButton ids={[id]} label="Retry" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} /> : null}
+          {id && showTask ? link(`/tasks/${id}`, 'Open task', rf.incidentId ? null : 'o', !rf.incidentId) : null}
+          {id && showTask ? <RetryTasksButton ids={[id]} label="Retry" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} /> : null}
         </>
       );
     } else {
@@ -206,13 +214,21 @@ export function ProblemCard({
   return (
     <article className="dec tone-danger" data-decision={problem.key}>
       <header className="dec-head">
-        <p className="dec-kind">
-          <Shape tone="danger" /> {w.kind}
-        </p>
-        <H className="dec-title" tabIndex={-1}>
-          {w.title}
-        </H>
-        <p className="dec-meta" title={w.age || undefined}>{w.meta.join(' · ')}</p>
+        {showTask ? (
+          <>
+            <p className="dec-kind">
+              <Shape tone="danger" /> {w.kind}
+            </p>
+            <H className="dec-title" tabIndex={-1}>
+              {w.title}
+            </H>
+            <p className="dec-meta" title={w.age || undefined}>{w.meta.join(' · ')}</p>
+          </>
+        ) : (
+          <H className="dec-kind">
+            <Shape tone="danger" /> {w.kind}
+          </H>
+        )}
       </header>
       {body}
       {actions ? (
@@ -221,6 +237,7 @@ export function ProblemCard({
           {more}
         </footer>
       ) : null}
+      {children}
     </article>
   );
 }

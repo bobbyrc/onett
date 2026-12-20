@@ -149,8 +149,16 @@ page file therefore wins a tie against a shared rule.
   (the age counts up, and is not read out each second); when it returns, a green "Reconnected.
   Catching up on what you missed." shows for 2.4 seconds.
 - **Mood**: the lit segment of the brand mark and the line's moving dashes take one colour for
-  the state of the factory: blue when work moves by itself, yellow when an approval waits, red
-  when a task is blocked, grey while paused or offline. The colour changes over 800ms.
+  the state of the factory: blue when work moves by itself, yellow when only approvals wait, red
+  when anything in "Needs you" is a problem, grey while paused or offline. It reads the same list
+  as the Inbox's headline (`src/lib/useNeeds.ts`), so the two cannot disagree. The colour changes
+  over 800ms.
+- **Page changes**: following a link to another page plays a short slide (the old page leaves in
+  160ms, the new one arrives in 260ms), and a task's title grows out of the row that was clicked
+  (420ms). It uses the browser's View Transitions API where it exists (`src/lib/pageTransition.ts`)
+  and is off with the system's "reduce motion" setting. The route changes in the transition's
+  first frame; nothing waits for the animation. Back and Forward, and a change of filters on the
+  same page, do not animate.
 - **Account button and menu**: the button shows the signed-in username. Its menu shows the
   username and role ("Signed in as bcraig (owner)"; a screen reader hears "role: owner"), the **theme switch**
   (Light, Dark, System; see Tokens), the pause switch on narrow screens, "Change password" and
@@ -335,9 +343,10 @@ time on a phone. The tab title is "Inbox · onett".
     **+N more** button that opens that stage's list. The merge stage is a gate: its bars close
     while a merge waits for you. A stage with a stopped task turns red. A task rolled back after
     a failed release moves back to the Deploy stage and stays there in red. A task that ships
-    bursts at Shipped today and stays on the track until the page is reloaded. Below 1100px the
-    track and the belt are replaced by a list of tasks under each stage's own button; below
-    760px the stages are three to a row (a list again while the track is open). On the open map
+    bursts at Shipped today and stays on the track until the page is reloaded. From 760px up
+    the closed strip is always the row with its belt. Below 1100px the open track is replaced by
+    a list of tasks under each stage's own button; below 760px the closed strip is three stages
+    to a row. On the open map
     the tokens stand for a stage's count, so the numbers are hidden from the eye (a screen reader
     still hears them) and the last node shows today's shipped count.
   - **Reduced motion.** With the system's "reduce motion" setting, tokens do not slide, the gate,
@@ -615,8 +624,9 @@ pinned beside the thread, so it never sets the page's height. Under 760px an ope
 `/chat` (where the full list and New conversation show) and the open conversation's title, muted and
 cut with an ellipsis on one line.
 
-The header names who you are talking to ("Orchestrator", or the role such as "Implementer"), with
-harness · model (from the latest run) and the conversation title, or for a task agent its task as
+The header heads the thread's own column (46rem wide, centred): the conversation's title (or the
+task's), and under it who you are talking to ("Orchestrator", or the role such as "Implementer")
+with harness · model (from the latest run), or for a task agent its task as
 a link, its branch and status. On the right sit Close (task agents, operators, while open) and the
 **Conversation / Terminal** switch; the choice is remembered in the browser. Under 760px, with a
 thread open, the page's "Chat" heading is hidden from sight (it stays the page's h1 for screen
@@ -801,16 +811,20 @@ Cancel task and Retry for a task that is not blocked, the summary, attempt notes
 (a run that is going now is a card with its elapsed time, a bar that shows whether output still
 flows, and **Cancel**; then the table of every run), subtasks, and the facts beside them. Below that
 is the journey: the nine stages (Queued, Agent run, PR open, CI, Review, Merge, Deploy, Health
-check, Done), each with a mark: a tick when passed, a dot while moving, a triangle when it waits for
+check, Done; the last reads "Live" for a task that has a release), each with a mark: a tick when passed, a dot while moving, a triangle when it waits for
 you, a square when it stopped, and a ring when not yet reached. Passed stages are joined by a green
 line. CI is the automated checks on the pull request, and Review is a second agent reading the diff.
 onett cannot tell which of the two is running while a task is in review, so both stages are lit and
-the words say "CI and review". On a phone the labels give way to the marks and a caption, "Stage 4
+the words say "CI and review". A task stopped by a failed release has passed Merge and stops at
+Deploy, as on the track; after a rollback the words "Rolled back" stand under that stage. On a phone the labels give way to the marks and a caption, "Stage 4
 of 9 · CI and review". The spark is drawn for a move seen while the page is open, not when the page
 first learns the stage. Under the journey is one sentence: what happens next. When the task moves to another stage while the page is open, a spark travels from the old
 stage to the new one. Needs you (only when something waits): a blocked task shows a callout titled
 "Blocked 8h ago" with the reason and, under it, the underlying error in monospace clamped to three
-lines with Show full error / Hide error. Then each choice, with what it does before it is pressed.
+lines with Show full error / Hide error. A task stopped by a failed release shows the Inbox's
+card instead ("A release was rolled back" or "A release failed": What happened, as the story's
+red lines with their times; Now; What to do next; **Open the incident task** when there is one;
+no acknowledge button). Then each choice, with what it does before it is pressed.
 Retry puts the task back in the queue with its attempts reset, cancels the reviews of the old
 attempt that have not finished, and sends a note you add to the next agent. Cancel task stops its
 live runs, rejects its pending approvals and cancels its subtasks; it can be retried later. A viewer

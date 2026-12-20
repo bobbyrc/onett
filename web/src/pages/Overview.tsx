@@ -2,7 +2,7 @@ import './Overview.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getEventsHistory, listProblems } from '../api';
+import { getEventsHistory } from '../api';
 import { subscribe, useLiveStatus } from '../events';
 import { keys } from '../keys';
 import { useCan } from '../auth';
@@ -12,7 +12,7 @@ import { headlineFor } from '../lib/headline';
 import { doneToday, placeTasks, shippedToday } from '../lib/line';
 import { useNow } from '../lib/clock';
 import { useConnection } from '../lib/connection';
-import { buildNeeds } from '../lib/needs';
+import { useNeeds } from '../lib/useNeeds';
 import { usePageTitle } from '../lib/pageTitle';
 import type { Tone } from '../lib/status';
 import { formatDateTime, parseTime } from '../lib/time';
@@ -33,7 +33,7 @@ import { NewWork } from '../components/NewWork';
 import { OwnerUnreachableBanner } from '../components/OwnerUnreachableBanner';
 import { setupChecklistWasDismissed, SetupChecklist } from '../components/SetupChecklist';
 import { Shape } from '../components/Shape';
-import { LIST_REFRESH_MS, useApprovals, useControl, useDeployments, useProjects, useRuns, useStats, useTasks } from '../queries';
+import { useControl, useDeployments, useProjects, useRuns, useStats, useTasks } from '../queries';
 import type { OnettEvent, Problem } from '../types';
 import type { Need } from '../lib/needs';
 
@@ -50,8 +50,7 @@ export function Overview() {
   const owner = useCan('administer');
   const [setupDismissed, setSetupDismissed] = useState(setupChecklistWasDismissed);
   const projects = useProjects();
-  const problems = useQuery({ queryKey: keys.problemsAll, queryFn: listProblems, refetchInterval: LIST_REFRESH_MS });
-  const approvals = useApprovals('pending');
+  const { problems, approvals, needs } = useNeeds();
   const runs = useRuns({ status: 'starting,running', limit: 50 });
   const active = useTasks({ status: ACTIVE, limit: 500 });
   const done = useTasks({ status: 'done', limit: DONE_LIMIT });
@@ -70,7 +69,6 @@ export function Overview() {
   const [params] = useSearchParams();
   const { hash } = useLocation();
 
-  const needs = useMemo(() => buildNeeds(problems.data ?? [], approvals.data ?? []), [problems.data, approvals.data]);
   const tokens = useMemo(() => {
     const today = doneToday(done.data ?? [], now);
     return placeTasks([...(active.data ?? []), ...today], deployments.data ?? []);

@@ -408,8 +408,17 @@ function ThreadHead({
     <header className="thread-head">
       <ThreadCrumb title={title} extra={extra} />
       <div className="thread-who">
-        <h2 className="thread-title">{who}</h2>
-        <div className="thread-sub muted small">{sub}</div>
+        {/* A desktop names the conversation and says who it is with underneath; a phone has the
+            conversation's name in the back bar above, so this line starts with who. */}
+        <h2 className="thread-title">
+          <span className="thread-title-name">{title}</span>
+          <span className="thread-title-who">{who}</span>
+        </h2>
+        <div className="thread-sub muted small">
+          {who}
+          {sub ? ' · ' : ''}
+          {sub}
+        </div>
         {phoneSub ? <span className="thread-sub-phone">· {phoneSub}</span> : null}
         {phoneLink ? <span className="thread-sub-phone thread-sub-link">· {phoneLink}</span> : null}
       </div>
@@ -718,7 +727,7 @@ function OrchestratorThread({
       {runInfo ? ' · ' : ''}goal <Link to={`/goals/${conv.goal_id}`}>{title}</Link>
     </>
   ) : (
-    [run?.harness, run?.model, title].filter(Boolean).join(' · ')
+    runInfo
   );
   const phoneLink = conv.goal_id ? (
     <Link to={`/goals/${conv.goal_id}`}>
