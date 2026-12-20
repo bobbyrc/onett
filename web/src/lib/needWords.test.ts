@@ -32,6 +32,10 @@ describe('needWords: approvals', () => {
     });
   });
 
+  it('drops the title\'s own "Merge: ", which the kind already says', () => {
+    expect(needWords(approvalNeed({ title: 'Merge: Show elapsed time (#297)' }), task(), now).title).toBe('Show elapsed time (#297)');
+  });
+
   it('words a command approval', () => {
     expect(needWords(approvalNeed({ kind: 'command' }), undefined, now).kind).toBe('Approve a command');
   });

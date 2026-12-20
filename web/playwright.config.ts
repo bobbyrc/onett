@@ -22,7 +22,7 @@ export default defineConfig({
   },
   webServer: {
     // Run `npm run build` first (the test:mobile script does).
-    command: `npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `npx vite preview --outDir e2e-results/mobile-dist --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !process.env.CI,
   },

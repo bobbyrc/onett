@@ -106,7 +106,7 @@ export function ApprovalCard({
       ) : detail.isError ? (
         <p className="ev-none">not available</p>
       ) : detail.isSuccess ? (
-        <p className="ev-none">No review yet</p>
+        <p className="ev-none">No reviewer notes for the approved commit{approval.head_sha ? ` ${shortSha(approval.head_sha)}` : ''}.</p>
       ) : null}
     </section>
   );
@@ -126,7 +126,8 @@ export function ApprovalCard({
               ))}
             </ul>
           ) : null}
-          {approval.reason ? <ClampedMarkdown text={approval.reason} lines={3} /> : null}
+          {/* A merge reason is built from the risk and reasons the rules above already show, then a bare PR link. */}
+          {approval.reason && !(merge && task?.risk) ? <ClampedMarkdown text={approval.reason} lines={3} /> : null}
         </section>
       ) : null}
       {merge && (task?.summary || pending) ? (

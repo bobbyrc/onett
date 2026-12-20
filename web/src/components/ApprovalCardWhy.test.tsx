@@ -44,7 +44,8 @@ describe('ApprovalCard: why onett asks', () => {
     expect(document.body.textContent).toContain('PR #297');
     // Each reason carries the risk level as a pill with its words.
     expect(Array.from(document.querySelectorAll('.dec-rules li')).map((li) => li.textContent)).toEqual(['Medium riskTouches auth', 'Medium riskLarge diff']);
-    expect(screen.getByText('Needs a look')).toBeTruthy();
+    // A merge approval's reason repeats the risk and reasons above, so it is hidden once they show.
+    expect(screen.queryByText('Needs a look')).toBeNull();
   });
 
   it('falls back to the approval reason alone when the task is not loaded', () => {

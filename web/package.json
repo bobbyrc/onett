@@ -9,9 +9,9 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p e2e",
-    "test:mobile": "npm run build && playwright test",
-    "shots": "npm run build && playwright test -c playwright.page-shots.config.ts",
-    "shots:chat": "npm run build && playwright test -c playwright.shots.config.ts",
+    "test:mobile": "tsc -b && vite build --outDir e2e-results/mobile-dist && playwright test",
+    "shots": "tsc -b && vite build --outDir e2e-results/page-shots-dist && playwright test -c playwright.page-shots.config.ts",
+    "shots:chat": "tsc -b && vite build --outDir e2e-results/chat-shots-dist && playwright test -c playwright.shots.config.ts",
     "test:daemon": "npm run build && playwright test -c playwright.daemon.config.ts"
   },
   "dependencies": {
