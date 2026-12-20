@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
+import { cx } from '../lib/format';
 import { useNow } from '../lib/clock';
 import { STOP_WORD, stopSentence } from '../lib/stopNote';
 import type { Entry } from '../lib/transcript';
+import { useArrivedLate } from '../lib/useEnter';
 
 export type TurnNoteEntry = Extract<Entry, { kind: 'turn_error' }>;
 
@@ -11,6 +13,7 @@ export type TurnNoteEntry = Extract<Entry, { kind: 'turn_error' }>;
  */
 export function TurnNote({ entry, actions }: { entry: TurnNoteEntry; actions?: ReactNode }) {
   const now = useNow();
+  const late = useArrivedLate();
   const sentence = stopSentence(entry.cause, {
     agent: entry.agent,
     harness: entry.harness,
@@ -18,7 +21,10 @@ export function TurnNote({ entry, actions }: { entry: TurnNoteEntry; actions?: R
     now,
   });
   return (
-    <div className="tr-note tr-turn-error" role="note">
+    <div
+      className={cx('tr-note tr-turn-error', entry.cause === 'rate_limited' ? 'tone-warn tr-turn-limited' : 'tone-danger', late && 'fx-attention')}
+      role="note"
+    >
       <div className="tr-turn-main">
         <p className="tr-turn-line">
           <span className={`tr-turn-lamp tr-turn-lamp-${entry.cause === 'rate_limited' ? 'limited' : 'danger'}`} aria-hidden="true" />

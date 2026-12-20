@@ -1,4 +1,4 @@
-/* Chat empty, error and loading states (docs/design/chat-visual.md, "Empty state"). */
+/* Chat empty, error and loading states (docs/design/redesign.md, "Loading", "Failed to load"). */
 
 .chat-page .chat-state {
   display: flex;
@@ -10,28 +10,37 @@
   padding: 0 var(--chat-space-4);
   text-align: center;
   color: var(--chat-fg-faint);
+  animation: enter var(--d-enter) var(--e-out);
 }
 
+/* The icon sits on a small tile, in the blue of the app; a failure's is red. */
 .chat-page .chat-state-icon {
   flex: none;
+  box-sizing: content-box;
   margin-bottom: var(--chat-space-3);
+  padding: var(--chat-space-3);
+  border: 1px solid var(--chat-border);
+  border-radius: var(--r-md);
+  background: var(--chat-surface);
+  color: var(--chat-accent);
+}
+
+.chat-page .chat-state[role='alert'] .chat-state-icon {
+  color: var(--chat-danger);
 }
 
 .chat-page .chat-state-title {
   margin: 0;
-  font-family: var(--chat-font);
-  font-size: var(--chat-text-md);
+  font-size: var(--text-lg);
   font-weight: 600;
-  line-height: var(--chat-leading);
-  letter-spacing: 0;
-  text-transform: none;
+  line-height: 1.25;
   color: var(--chat-fg-strong);
 }
 
 .chat-page .chat-state-copy {
-  max-width: 24rem;
-  margin: var(--chat-space-1) 0 0;
-  font-size: var(--chat-text-sm);
+  max-width: 28rem;
+  margin: var(--chat-space-2) 0 0;
+  font-size: var(--text-md);
   line-height: var(--chat-leading);
   color: var(--chat-fg-faint);
   overflow-wrap: anywhere;
@@ -59,11 +68,11 @@
   height: 14px;
   background: var(--chat-surface);
   border: 1px solid var(--chat-border);
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
   background-image: linear-gradient(90deg, transparent, var(--chat-border), transparent);
   background-size: 200% 100%;
   background-repeat: no-repeat;
-  animation: chat-skel-shimmer 1.4s linear infinite;
+  animation: chat-skel-shimmer calc(var(--d-move) * 2) linear infinite;
 }
 
 .chat-page .chat-skel-user {
@@ -104,6 +113,10 @@
   .chat-page .chat-skel {
     animation: none;
     background-image: none;
+  }
+
+  .chat-page .chat-state {
+    animation: fade-in var(--d-exit) linear;
   }
 }
 
