@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { usePutSecret, useSecrets } from '../../queries';
 import { SECRET_NAME_RE, isShadowed, secretStatus, sortSecrets, valueProblem } from '../../lib/secrets';
+import { cx } from '../../lib/format';
 import { Button } from '../Button';
 import { ErrorLine } from '../ErrorLine';
 
@@ -127,7 +128,10 @@ export function SecretPicker({ id, fieldKey, help, type, value, invalid, onChang
       {usable ? (
         <p className="muted config-env">
           <span className="mono">{name}</span>:{' '}
-          <span data-testid="secret-status">{secrets.isPending ? 'checking…' : current?.set ? 'set' : 'not set'}</span>
+          <span className={cx('st', secrets.isPending ? 'tone-muted' : current?.set ? 'tone-ok' : 'tone-warn')}>
+            <span className="st-mark" aria-hidden="true" />
+            <span data-testid="secret-status">{secrets.isPending ? 'checking…' : current?.set ? 'set' : 'not set'}</span>
+          </span>
           {current && isShadowed(current) ? ' (shadowed by the daemon’s environment)' : null}{' '}
           <button
             type="button"
@@ -144,7 +148,7 @@ export function SecretPicker({ id, fieldKey, help, type, value, invalid, onChang
       ) : null}
 
       {usable && open ? (
-        <div className="inline-form">
+        <div className="secret-form">
           <label className="field">
             <span className="field-label">{`Value for ${name}`}</span>
             <input
@@ -160,22 +164,24 @@ export function SecretPicker({ id, fieldKey, help, type, value, invalid, onChang
               }}
               autoFocus
             />
-            {valueIssue ? <span className="field-hint">{valueIssue}</span> : null}
+            {valueIssue ? <span className="field-hint field-error">{valueIssue}</span> : null}
           </label>
           <p className="muted config-env">
             Stored in secrets.env and never shown again. This does not change the config: save the config afterwards.
           </p>
-          <div>
+          <div className="form-footer">
+            <Button variant="ghost" onClick={close}>
+              Cancel
+            </Button>
             <Button variant="primary" disabled={put.isPending || secret === '' || valueIssue !== null} onClick={save}>
               Save
-            </Button>{' '}
-            <Button onClick={close}>Cancel</Button>
+            </Button>
           </div>
         </div>
       ) : null}
 
       {notice ? (
-        <p className="muted config-env" role="status">
+        <p className="config-env" role="status">
           {notice}
         </p>
       ) : null}

@@ -1,119 +1,20 @@
 /* Triggers: the list (a card per trigger beside the log of recent firings), the dialog that
-   creates or edits one, and a trigger's own page. One file serves all three. */
+   creates or edits one, and a trigger's own page. One file serves all three. The shared pieces
+   (verdict, skeleton, cell parts) are in components/ops/ops.css. */
 
-/* A lamp and its word, as on the Loops page. */
-.trg-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-
-.trg-lamp {
-  display: inline-block;
-  flex: none;
-  width: 10px;
-  height: 10px;
-  background: var(--lamp-off-light);
-}
-
-.trg-lamp-ok {
-  background: var(--lamp-run);
-}
-
-.trg-lamp-warn {
-  background: var(--lamp-call);
-}
-
-.trg-lamp-danger {
-  background: var(--lamp-stop);
-}
-
-/* A second line in a cell or a row. */
-.trg-sub {
-  display: block;
-  font-size: 13.5px;
-}
-
-.trg-rel {
-  font-size: 13.5px;
-}
-
-.trg-note {
-  margin: 0 0 12px;
-}
-
-.trg-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-}
-
-.trg-row .field {
-  flex: 1 1 180px;
-}
-
-.trg-row .field.trg-narrow {
-  flex: 0 1 96px;
-}
-
-/* One control height in a row, so the labels above line up. */
-.trg-row input,
-.trg-row select {
-  height: 36px;
-}
-
-/* What cannot be edited, said in words in place of a control. */
-.trg-fixed {
-  margin: 0;
-}
-
-.trg-kind {
-  align-self: flex-start;
-}
-
-.trg-days {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.trg-days .chip {
-  min-width: 38px;
-  padding: 4px 6px;
-  text-align: center;
-}
-
-.trg-preview {
-  margin: 0;
-}
-
-.trg-cron {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-/* The owner's prompt is shown as plain text, never as HTML. */
-.trg-prompt {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+/* ---- the list page ---- */
 
 /* On a phone the two columns become two tabs. */
 /* Two classes, to outrank .segmented's own display. */
 .segmented.trg-tabs {
   display: none;
-  margin-bottom: 14px;
+  margin-bottom: var(--s4);
 }
 
 .trg-cols {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 32px;
+  gap: var(--s6);
   align-items: start;
 }
 
@@ -121,25 +22,21 @@
   margin-top: 0;
 }
 
-.trg-rule {
-  --rule-lamp: var(--lamp-off-light);
-  margin-bottom: 12px;
-  padding: 12px 16px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-left: 8px solid var(--rule-lamp);
+/* One trigger. article.trg-rule, to outrank the colour its .tone-* class sets: the words stay
+   ink, and only the edge of a trigger that failed or skipped takes the tone. */
+article.trg-rule {
+  margin-bottom: var(--s3);
+  padding: var(--s3) var(--s4) var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left-width: var(--s1);
+  border-radius: var(--r-md);
+  color: var(--text);
 }
 
-.trg-rule[data-lamp='run'] {
-  --rule-lamp: var(--lamp-run);
-}
-
-.trg-rule[data-lamp='call'] {
-  --rule-lamp: var(--lamp-call);
-}
-
-.trg-rule[data-lamp='stop'] {
-  --rule-lamp: var(--lamp-stop);
+article.trg-rule.tone-warn,
+article.trg-rule.tone-danger {
+  border-left-color: var(--tone);
 }
 
 .trg-rule-head {
@@ -147,11 +44,11 @@
   align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: var(--s2) var(--s3);
 }
 
 .trg-rule-id {
-  flex: 1 1 220px;
+  flex: 1 1 14rem;
   min-width: 0;
 }
 
@@ -159,7 +56,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: var(--s1) var(--s2);
+  font-size: var(--text-md);
 }
 
 .trg-rule-name .tag {
@@ -167,45 +65,37 @@
   font-weight: 400;
 }
 
-/* The lamp's meaning in words, in the lamp's text colour. */
+/* The card's name opens the trigger's own page. A long name wraps inside the card. */
+.trg-rule-name a {
+  min-width: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+/* The trigger's state as a pill, then the quieter facts after it. */
 .trg-rule-state {
-  margin: 2px 0 0;
-  font-size: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
   color: var(--muted);
-}
-
-.trg-rule-state strong {
-  font-weight: 600;
-}
-
-.trg-rule[data-lamp='run'] .trg-rule-state strong {
-  color: var(--run);
-}
-
-.trg-rule[data-lamp='call'] .trg-rule-state strong {
-  color: var(--call);
-}
-
-.trg-rule[data-lamp='stop'] .trg-rule-state strong {
-  color: var(--danger);
 }
 
 .trg-rule-body {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 6px 12px;
-  margin: 10px 0 0;
-  padding-top: 10px;
-  border-top: 1px solid var(--rule);
+  grid-template-columns: var(--s7) minmax(0, 1fr);
+  gap: var(--s2) var(--s3);
+  margin: var(--s3) 0 0;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
 }
 
 .trg-rule-body dt {
-  padding-top: 3px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  padding-top: 2px;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -219,19 +109,18 @@
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
 }
 
+/* The log of firings: a day heading, then one line per firing. */
 .trg-day {
-  margin: 14px 0 0;
-  padding-bottom: 6px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  margin: var(--s4) 0 0;
+  padding-bottom: var(--s2);
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--muted);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .trg-day-first {
@@ -246,17 +135,21 @@
 
 .trg-fire {
   display: grid;
-  grid-template-columns: 44px 88px minmax(0, 1fr);
-  gap: 0 12px;
+  grid-template-columns: var(--s7) 6.5rem minmax(0, 1fr);
+  gap: 0 var(--s3);
   align-items: baseline;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-  font-size: 14px;
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+/* The outcome pill hugs its word; only its column is a fixed width. */
+.trg-fire > .pill {
+  justify-self: start;
 }
 
 .trg-fire-time {
   color: var(--muted);
-  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -265,18 +158,33 @@
   overflow-wrap: anywhere;
 }
 
+/* A second line in a cell or a row. */
+.trg-sub {
+  display: block;
+  font-size: var(--text-sm);
+}
+
+.trg-rel {
+  font-size: var(--text-sm);
+}
+
+.trg-note {
+  margin: 0 0 var(--s3);
+}
+
 .trg-starters-label {
-  margin: 16px 0 8px;
+  margin: var(--s4) 0 var(--s2);
 }
 
 .trg-starter {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-  padding: 10px 14px;
-  border: 1px dashed var(--border);
+  gap: var(--s3);
+  margin-bottom: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 1px dashed var(--field);
+  border-radius: var(--r-md);
 }
 
 .trg-starter .trg-rule-body {
@@ -286,26 +194,93 @@
   border: 0;
 }
 
-/* The card's name opens the trigger's own page. A long name wraps inside the card. */
-.trg-rule-name a {
-  min-width: 0;
-  color: inherit;
-  overflow-wrap: anywhere;
+/* ---- the dialog ---- */
+
+.trg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+
+.trg-row .field {
+  flex: 1 1 11rem;
+}
+
+.trg-row .field.trg-narrow {
+  flex: 0 1 6rem;
+}
+
+/* One control height in a row, so the labels above line up. */
+.trg-row input,
+.trg-row select {
+  height: calc(var(--s6) + var(--s1));
+}
+
+/* What cannot be edited, said in words in place of a control. */
+.trg-fixed {
+  margin: 0;
+}
+
+.trg-kind {
+  align-self: flex-start;
+}
+
+.trg-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.trg-days .chip {
+  min-width: calc(var(--s6) + var(--s2));
+  padding: var(--s1) var(--s2);
+  text-align: center;
+}
+
+.trg-preview {
+  margin: 0;
+}
+
+.trg-cron {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 /* A custom cron expression is typed in the monospace face it is shown in. */
 .trg-cron-input {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
+}
+
+/* ---- a trigger's own page ---- */
+
+/* When it fires next: the one thing this page is opened for. */
+.trg-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin: 0 0 var(--s4);
 }
 
 .trg-meta-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  margin: 8px 0 0;
-  font-size: 14px;
+  gap: var(--s1) var(--s3);
+  margin: 0 0 var(--s4);
+  font-size: var(--text-sm);
+}
+
+/* The owner's prompt is shown as plain text, never as HTML. */
+.trg-prompt {
+  margin: 0;
+  max-width: 70ch;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .trg-when-abs {
@@ -316,7 +291,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 10px;
+  gap: 2px var(--s3);
 }
 
 @media (max-width: 759px) {
@@ -335,8 +310,18 @@
     display: none;
   }
 
-  .trg-rule {
-    padding: 10px 12px 12px;
+  article.trg-rule {
+    padding: var(--s3);
+  }
+
+  .trg-fire {
+    grid-template-columns: var(--s7) minmax(0, 1fr);
+  }
+
+  /* The firing's words go under its time and outcome, across the row. */
+  .trg-fire-body {
+    grid-column: 1 / -1;
+    margin-top: var(--s1);
   }
 
   .trg-starter {

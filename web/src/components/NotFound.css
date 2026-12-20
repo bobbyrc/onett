@@ -1,3 +1,38 @@
+/* The page for an ID the server does not know: what happened, the ID the link carried, and the
+   way back. */
+.not-found {
+  max-width: 60ch;
+  padding: var(--s6) 0;
+}
+
+.not-found .page-header {
+  margin-bottom: var(--s2);
+}
+
+.not-found-id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s2);
+  margin: var(--s4) 0 0;
+}
+
+.not-found-id code {
+  padding: 1px var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+
+.not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: var(--s5) 0 0;
+}
+
 /* The way back is a link drawn as a button, so it must not be underlined like a text link. */
 .not-found-back {
   text-decoration: none;

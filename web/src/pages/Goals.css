@@ -1,0 +1,77 @@
+/* Goals: how far a goal is, as one bar split by what its tasks are doing. The words beside the
+   bar say the same, so colour is never the only sign. */
+
+.goal-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  min-width: 0;
+}
+.goal-bar {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  transform-origin: left;
+  animation: goal-grow var(--d-enter) var(--e-out);
+}
+.goal-seg {
+  flex: 1 0 0;
+  min-width: var(--s1);
+  background: var(--tone);
+}
+.goal-progress-text {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.goal-progress--lg .goal-bar {
+  height: var(--s3);
+}
+.goal-progress--lg .goal-progress-text {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--strong);
+}
+@keyframes goal-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.goals-clear {
+  align-self: flex-end;
+  margin-bottom: var(--s2);
+}
+
+@media (max-width: 759px) {
+  .goal-progress {
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-bar {
+    animation: none;
+  }
+}
+
+/* A goal's controls wrap instead of widening the row; the note form they open takes a full line. */
+.goal-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-width: 0;
+}
+.goal-controls > form {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+@media (max-width: 759px) {
+  .goal-controls {
+    justify-content: flex-end;
+  }
+}

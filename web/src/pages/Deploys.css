@@ -1,7 +1,71 @@
+/* Deploys: the releases in flight, each drawn as a track of its stages, above the table of every
+   release. The shared pieces (track, verdict, filters) are in components/ops/ops.css. */
+
+/* ---- in flight: one row per release that is still on its way ---- */
+
+.deploy-flight {
+  margin: 0 0 var(--s5);
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+.deploy-flight-row {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) minmax(0, 20rem);
+  gap: var(--s3) var(--s5);
+  align-items: center;
+  padding: var(--s4);
+}
+
+.deploy-flight-row + .deploy-flight-row {
+  border-top: 1px solid var(--line);
+}
+
+.deploy-flight-id,
+.deploy-flight-now {
+  display: grid;
+  justify-items: start;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.deploy-flight-now p {
+  margin: 0;
+}
+
+/* ---- the table of releases ---- */
+
+.deploy-ref {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+/* The Outcome column asks for all the width; the release keeps enough to show a project name
+   whole, the same width it has in the rows in flight above. */
+@media (min-width: 760px) {
+  .table td:has(> .deploy-ref) {
+    min-width: 14rem;
+  }
+}
+
+/* A release's URL can be long: it wraps inside its cell and never widens the table. */
+.deploy-url {
+  display: block;
+  max-width: 28ch;
+  font-size: var(--text-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* What happened to a release that stopped: where on the track, why, and where to go next. */
 .deploy-outcome {
   display: grid;
   justify-items: start;
-  gap: 6px;
+  gap: var(--s2);
+  min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -10,27 +74,40 @@
   margin: 0;
 }
 
+.deploy-outcome .ops-track {
+  width: 100%;
+  margin-bottom: var(--s1);
+}
+
 .deploy-destinations {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--s2) var(--s3);
+}
+
+@media (max-width: 1039px) {
+  .deploy-flight-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .deploy-flight-row > .ops-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 
 @media (max-width: 759px) {
-  .table td:has(.deploy-outcome) {
-    display: grid;
-    grid-template-columns: 7.5rem minmax(0, 1fr);
-    align-items: start;
-    justify-content: initial;
+  .deploy-flight-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .table td:has(.deploy-outcome)::before {
-    content: attr(data-label);
+  .deploy-flight-row > .ops-track {
+    grid-row: auto;
   }
 
-  .deploy-outcome {
-    min-width: 0;
+  .deploy-url {
+    max-width: none;
   }
 
   .deploy-destinations {

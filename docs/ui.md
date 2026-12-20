@@ -163,19 +163,35 @@ page file therefore wins a tie against a shared rule.
 
 ## Auth
 
-Until someone signs in, the page shows one card on the page ground. If onett has no
-accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
-(at least 12 characters) and "Create account". That first account is the owner. The form shows
-only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
-prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
-Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
-replacement link into the open tab clears that error and says: “Setup link received. Select Create
-account to continue.” The setup code is removed from the address after it is read. The setup code
-and typed password stay only in the open form; neither is saved in browser storage.
-Once accounts
-exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
-password says so, and too many wrong attempts are refused for a few minutes.
+Until someone signs in, the page shows the brand mark (the loop logo) and the word "onett", the
+line "A software factory that runs by itself.", and one card under them.
+
+If onett has no accounts yet, the card is **Create the owner account**. A three-step track at its
+top shows where setup stands: create the owner account, add a project, give it a first task. The
+first step is marked as the current one. The card asks for a username, a password typed twice (at
+least 12 characters) and "Create account", and says that this account can change settings and add
+other people, so it should be created before onett is reachable from other machines. That first
+account is the owner. The form shows only when the page was opened from the link `onett open`
+gives, which carries a setup code after `#`: a code that shows the link came from the machine
+running onett. Opened any other way, the card shows two numbered steps instead of the form: “On
+the machine running onett, run `onett open`.” and “If it prints a link, open that link in this
+browser.” Below them: “Already have the link? Paste it into this tab’s address bar; this page
+picks it up.” A rejected link says: “This setup link didn’t work. Run `onett open` on the machine
+running onett, then open the link it gives you.” Pasting a replacement link into the open tab
+clears that error and says: “Setup link received. Select Create account to continue.” The setup
+code is removed from the address after it is read. The setup code and typed password stay only in
+the open form; neither is saved in browser storage.
+
+The password is checked when you leave its field. If it is shorter than 12 characters, the message
+under the field says how many it has; until then the field says “At least 12 characters.” The
+confirmation is checked when you leave its field too, and “The passwords do not match.” appears
+under it. Submitting with either problem shows one of those two messages above the button: “The
+passwords do not match.” or “The password must be at least 12 characters.” Typed values are kept
+when a request fails or a new link is pasted. They are cleared only when onett finds that an owner
+already exists and changes the card to sign-in.
+
+Once accounts exist, the card is **Sign in**: a username, a password and "Sign in". A wrong
+username or password says so, and too many wrong attempts are refused for a few minutes.
 
 While the browser checks its session, the page says it is connecting. After five seconds or a
 connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
@@ -184,12 +200,12 @@ drops during account creation, the form stays locked until the browser checks wh
 signed-in session now exists; if it finds an existing account without a session, it switches to
 sign-in. A dropped sign-in response asks the person to check the connection and try again.
 
-Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
-it. The browser sends it with every request and with the live event stream. Nothing is kept
-in localStorage; the UI only remembers who is signed in (`src/auth.ts`). When a request
-returns 401 during a session, the session has ended: the sheet comes back with "Your session
-ended. Sign in again." A wrong password at sign-in never shows that line. Sign-out, and an
-ended session, clear everything cached from the account so the next person does not see it.
+Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read it.
+The browser sends it with every request and with the live event stream. Nothing is kept in
+localStorage; the UI only remembers who is signed in (`src/auth.ts`). When a request returns 401
+during a session, the session has ended: the card comes back with "Your session ended. Sign in
+again." A wrong password at sign-in never shows that line. Sign-out, and an ended session, clear
+everything cached from the account so the next person does not see it.
 
 Roles decide what the page draws. The server checks every request as well.
 
@@ -417,26 +433,29 @@ time on a phone. The tab title is "Inbox · onett".
 - Not built yet: a compact lamp row on pages other than the Inbox, and fuller window details on
   focus. The nav badges carry "needs you" and "blocked" everywhere meanwhile.
 
-**Projects** (`/projects`) — one sheet per project, in a grid (one column on a phone). Each
-sheet is a window onto one project. A 10px lamp bar runs across its top in the colour of the
-project's state (`src/lib/lamp.ts`): green while work runs, yellow when something waits on the
-owner, red when work stopped itself, grey when idle or paused. Under the project name are the
-repo (a muted link to `https://github.com/<repo>`) and the lamp's label in words, such as
-"1 needs you". On the right is the pause toggle (secondary "Pause" / danger-fill
-"Paused — Resume"). When the project is paused in onett.yaml, the toggle is replaced by a muted
-"Paused in onett.yaml" label, because the file wins and the UI cannot unpause it. Below the name
-is a row of five counts: queued, running, review, needs you (awaiting approval) and blocked, with
-12px labels at every width. Each
-non-zero count links to `/tasks`, filtered by that project and status. Blocked is red and needs
-you is yellow. Zero counts are muted and are not links. One muted line follows with the default
-branch, the deployer type (or "no deployer") and the observers (or "no observers"). The last line
-is the loops: "Loops: 5 on, 2 off", where "Loops" links to `/loops`. If any loop's last run
-failed, its name follows in red ("pr_shepherd failing"), and the error shows as a tooltip.
-Owners also get an **Add project** button in the page header and, on each sheet, **Edit settings**
-(opens the Config page at that project's card) and **Remove**. Add opens the **Add project** dialog
-(below); the header button is `/projects?add=1`. Remove asks first, naming the project; when the
-project has queued or running tasks the question says so and the removal is forced. It only edits
-`onett.yaml`; no file on disk is deleted. Other roles see neither control. The Work section lists
+**Projects** (`/projects`) — one full-width row per project, with the same columns in every row, so
+projects compare by eye. Under 1200px a row folds to two columns, and on a phone to one. From left
+to right a row has the name; the repository as a muted link to `https://github.com/<repo>`; and a
+state pill with the words that lit it: "1 blocked" (red), "2 need you" (yellow), "3 running" (blue),
+"paused", "idle", or, when nothing more urgent holds, "N in review" or "N queued". Then five task
+counts (queued, running, review, needs you (awaiting approval) and blocked), each a link to `/tasks`
+filtered by that project and status. Blocked is red and needs you is yellow. Zero counts are muted
+and are not links. The count labels are 12px at every width. Then three facts. **Last deploy** is
+the state and age of the project's newest deploy, with a link to `/deploys` for that project; it
+reads "No deployer" when the project has none, "None recorded" when there is no deploy, "not
+available" when deploys cannot be loaded, or when the newest 200 deploys hold none for this project
+(an older one may exist), and "…" while they load. **Loops** reads "Loops: 5 on, 2 off", where
+"Loops" links to `/loops`, or "no loops"; when a loop's last run failed its name follows in red
+("pr_shepherd failing") and its error shows as a tooltip. **Setup** lists the default branch,
+"deploys with <type>" when there is a deployer, and the observers (or "no observers"). The last cell
+holds the controls. **Pause** or **Resume** is a secondary button; a project paused in onett.yaml
+shows a muted "Paused in onett.yaml" instead, because the file wins and the UI cannot unpause it. A
+viewer who cannot operate sees "Paused" or "Running" in words instead. Owners also get **Edit
+settings** (opens the Config page at that project's card) and **Remove**. Remove asks first, naming
+the project; when the project has queued or running tasks the question says so and the removal is
+forced. It only edits `onett.yaml`; no file on disk is deleted. Other roles see neither control.
+Owners also get an **Add project** button in the page header; it opens the **Add project** dialog
+(below) at `/projects?add=1`. The Work section lists
 **Projects** after Runs.
 
 **Add project dialog** (owners only; a dialog over the Projects page). Adding a project is one
@@ -691,106 +710,162 @@ read-only, and a muted line under it says "A trigger's turns always run with the
 default model and permissions, so they cannot be changed here." The server would store settings
 there but never apply them.
 
-**Goals** (`/goals`) — table: status, goal (links to the detail), project, turns, updated and the
-controls. Filters: project and status. Controls follow the API's rules: Pause on an active goal,
-Resume on a paused or blocked one, Block on an active or paused one, Mark done on any goal not
-done. Done and Block open a text box first, because the API requires a summary or a reason. The
-controls need the operate action.
-With no goals the page says how to start one: ask the orchestrator in Chat, or run
-`onett goal create --project P --title T`; with a filter set it says
-"No goals match these filters."
-**Goal detail** (`/goals/:id`): title and status, the controls,
-the project, the turn count, a link to the goal's conversation in Chat, the summary (a callout
-when blocked), the goal text and the tasks queued for it under a Tasks section heading. The goal
-text is rendered Markdown, 20px below the meta line; there, as in task bodies, a heading has 20px
-above it and 6px below, and paragraphs and lists 8px below. An ID the server does not know shows
-"Goal not found", one line saying why, and a Back to goals
-button. `goal.updated` events refresh both.
+**Goals** (`/goals`) — table: status, goal, Progress, project, turns, updated and, for operators,
+the controls. A goal's title links to its detail. Under the title sits one line that says why it
+needs a look: the first line of the reason when it is blocked ("Blocked. No reason was recorded."
+when there is none), or "No progress for N turns." when the orchestrator (the agent that plans the
+goal's work) has taken turns without progress. Progress is one bar split by what the goal's tasks
+are doing (green done, blue moving, yellow waiting for you, red stopped, grey queued), with the same
+in words, such as "3 of 7 tasks done · 1 stopped · 2 moving". Cancelled tasks are not counted. Each
+row reads its goal's tasks to draw this, so the bar shows "…" until they arrive and "not available"
+if they cannot be loaded. Filters: project and status. Controls follow the API's rules: Pause on an
+active goal, Resume on a paused or blocked one, Block on an active or paused one, Mark done on any
+goal not done. Done and Block open a text box first, because the API requires a summary or a reason.
+The controls need the operate action, and the column is left out when no row in view has one. With
+no goals the page says how to start one: ask the orchestrator in Chat, or run `onett goal create
+--project P --title T`. With a filter set it says "No goals match these filters." and offers Clear
+filters. While the list loads, grey bars stand in for the rows. When onett cannot be reached, the
+last list stays on screen with its age ("Showing the list from 3m ago"), and a "Try again" button
+retries.
 
-**Tasks** (`/tasks`) — filter bar: project select, status chips (multi-select; default
-"active" = queued, running, review, awaiting_approval, merged, deploying, blocked), kind
-select, an Order select (Pickup order, the default, or Newest created), text search (client-side
-over title). In pickup order the table is split into sections: Needs you (N), first, with blocked
-tasks and then tasks awaiting approval, each in the server's order; Running now (oldest start
-first); In review, CI or deploy (review, merged and deploying); Queued, in the order they will start, each with its place beside the
-status ("#1 next", "#2", plus "#N in project" when the project's own count differs); Waiting on
-other tasks (says what for); and Finished, collapsed. A blocked or awaiting-approval row, in any
-order, has a line under the kind and source saying why: the blocked cause, else the first line
-of the blocked reason ("No reason was recorded." when there is neither), or "Waiting for your
-merge approval." A queued task that waits on others says "Waits for {title} to merge." (title linked, cut to 60 characters; "and N more" for several; "task {id chip}" when that task is not in the loaded rows). A review task's source reads "review of parent task" (linked) and "at {7-character sha}". It is one line with an ellipsis on a desktop and two at most on a phone. When onett does not answer (no reply or a 5xx), the page says so instead of the browser's "Failed to fetch": with nothing loaded yet, "Cannot reach onett. Tasks will appear when it answers." (and no "Loading tasks…"); with the list already loaded, the sections stay and a muted line above them reads "Cannot reach onett. Showing the list from {time}." The Task page does the same ("Cannot reach onett. This task will load when it answers." / "Cannot reach onett. Showing this task as of {time}." under the header), and Retry and Cancel say "Cannot reach onett, so nothing changed." A refusal (4xx) still shows the server's text and a 404 still shows Not found; the notice goes away when the next request succeeds. Scenes `tasks_down` and `task_down` in `npm run shots` show the first-load lines. "New task" opens a modal: project, kind,
-title, body (textarea, Markdown), role (optional; lists agents), priority (number). Table
-columns: status, title (with kind tag and source muted under it), project, role, risk, PR
-(#123 link), attempts (`1/3`), updated.
-Each column but the title has a set width, so the columns line up from one section to the next;
-the title takes the rest.
+**Goal detail** (`/goals/:id`): title and status, the controls, the project, the turn count, and a
+link to the goal's conversation in Chat. Under the header is a card with how far the goal has come:
+a large progress bar with its sentence, a line when the orchestrator has taken turns without
+progress, and "What is holding it up": the blocked tasks first, then those waiting for approval,
+each with its reason and a link. Below the card comes the summary when the goal has one: a red
+callout titled "Blocked" when the goal is blocked, otherwise a blue one titled "Summary". The goal
+text is rendered Markdown, 24px below what comes before it; there, as in task bodies, a heading has
+20px above it and 6px below, and paragraphs and lists 8px below. Then the tasks queued for the goal,
+under a Tasks heading with their count, in a table with Status, Task, Stage (the nine small bars and
+the stage in words), Kind and Updated. "No tasks have been queued for this goal yet." shows when
+there are none. An ID the server does not know shows "Goal not found", one line saying why, and a
+Back to goals button. `goal.updated` events refresh both this page and the list.
 
-**Task detail** (`/tasks/:id`) — a header row with the title, StatusPill and the Cancel and Retry
-actions (role-gated as before). Under it, one muted line: kind · project · role · from source, then
-the IdChip and, once the task has run, an "Open conversation" link to `/chat/task/:id`. Below that is the task's line: seven lamps (Queued, Running, Review, Approval, Merged,
-Deploying, Done) joined by a rule. The station names are 12px at every width; under 520px they
-give up their letter-spacing so all seven fit. Passed stations show the done lamp; the current one lights in
-its tone (running blinks); a stop is red and its label reads Blocked, Failed or Cancelled; skipped
-stations are hollow; stations not yet reached are dim. From 960px the page has two columns: the
-main column, and a 300px spec sheet that stays in view. The sheet lists risk with its reasons,
-pull request and branch, attempts (a task still in flight on its final try reads "3 of 3 · last attempt"), project, kind, role, source, parent, created, updated and ID.
-Under 960px it is one column, with the sheet directly after "Needs you". The main column, top to
-bottom: Needs you (only when something waits: a callout titled "Blocked 8h ago" with the reason
-and, under it, the underlying error in monospace clamped to three lines with Show full error / Hide
-error, then Retry and Cancel; a note that the project is paused; and pending approvals with their
-decide controls. A viewer sees "Waiting on an operator" and a line saying only an operator can
-retry or cancel, with no buttons); Stopped (a cancelled or failed task: a muted "Cancelled" callout
-with the cancel reason, or a "Failed" callout with the newest run error; "No reason was recorded."
-when there is none); Summary; Attempt notes (N) (when onett appended any: lines that read exactly
-`## Attempt N: why` or `## Note from the owner` / `orchestrator` are split out of the body, one
-disclosure each, newest first with the newest open, such as "Attempt 2 · reviewer requested
-changes", and the content renders as Markdown); Body (the text before the first note, when present); Runs (# is the attempt number in start order, then status, harness ·
-model, started, duration, cost and link; a task that is not queued and has no runs says "No agent ran this task."); Subtasks (when there are any); Decided approvals (one
-compact row each: decision, title, time and note).
-An ID the server does not know (deleted, or a wrong link) shows "Task not found", one line saying
-why, and a Back to tasks button instead.
+**Tasks** (`/tasks`) — filter bar: project select, status chips (multi-select; default "active" =
+queued, running, review, awaiting_approval, merged, deploying, blocked), kind select, an Order
+select (Pickup order, the default, or Newest created), text search (client-side over title). In
+pickup order the table is split into sections: Needs you (N), first, with blocked tasks and then
+tasks awaiting approval, each in the server's order; Running now (oldest start first); In review, CI
+or deploy (review, merged and deploying); Queued, in the order they will start, each with its place
+beside the status ("#1 next", "#2", plus "#N in project" when the project's own count differs);
+Waiting on other tasks (says what for); and Finished, collapsed. Above the sections is a row of
+buttons, one per group with its count ("2 need you", "2 running", …), that jumps to that group; it
+appears when more than one group is shown. On a phone the status chips and the jump row each stay on
+one line and scroll sideways. Newest created shows one flat table with no sections and no jump row.
+Filters stay in the URL. A blocked or awaiting-approval row, in any order, has a line under the kind
+and source saying why: the blocked cause, else the first line of the blocked reason ("No reason was
+recorded." when there is neither), or "Waiting for your merge approval." A queued task that waits on
+others says "Waits for {title} to merge." (title linked, cut to 60 characters; "and N more" for
+several; "task {id chip}" when that task is not in the loaded rows). A review task's source reads
+"review of parent task" (linked) and "at {7-character sha}". It is one line with an ellipsis on a
+desktop and two at most on a phone. When onett does not answer (no reply or a 5xx), the page says so
+instead of the browser's "Failed to fetch": with nothing loaded yet, "Cannot reach onett. Tasks will
+appear when it answers." (and no "Loading tasks…"); with the list already loaded, the sections stay
+and a muted line above them reads "Cannot reach onett. Showing the list from {time}." The Task page
+does the same ("Cannot reach onett. This task will load when it answers." / "Cannot reach onett.
+Showing this task as of {time}." under the header), and Retry and Cancel say "Cannot reach onett, so
+nothing changed." A refusal (4xx) still shows the server's text and a 404 still shows Not found; the
+notice goes away when the next request succeeds. Scenes `tasks_down` and `task_down` in `npm run
+shots` show the first-load lines. While the list loads, grey bars stand in for the rows. A filtered
+list with no rows says "No tasks match these filters." and offers Clear filters. "New task" opens a
+modal: project, kind, title, body (textarea, Markdown), role (optional; lists agents), priority
+(number). Columns: Status, Task, Stage, Project, Risk, PR (#123 link) and Updated. The Task cell
+holds the title, then a line with the kind tag, the source and the agent's role, then, for a blocked
+or waiting task, why it waits. Stage is nine small bars, one per stage, with only the task's own
+stage coloured; a light runs along that bar while the task moves by itself. The stage's name follows
+in words and, from the second attempt on, "attempt 2 of 3". The role and the attempts count are
+shown in the Task and Stage cells. Each column but the title has a set width, so the columns line up
+from one section to the next; the title takes the rest.
 
-**Run detail** (`/runs/:id`) — header: "role · project" with the StatusPill, and Cancel run on
-the right while the run is active (operators only). Under it, muted: harness · model, then the
-task title as a link and "Open conversation" (`/chat/task/:taskId`). Then, when the run has ended, the ending note (below), and the time strip, the run's bar on its own axis: the same bar as the
-the Inbox's live runs ("Moving by itself"), drawn to the run's elapsed time, green up to the last output and yellow
-after 5 minutes without output. The axis ticks sit above it, and at the right of the ticks the
-elapsed time with "output 4s ago" or "quiet for 7m". A finished run is one solid bar and no
-yellow: grey when it succeeded, red when it stopped itself (failed, stalled, timed out, denied),
-light grey when cancelled, yellow when it was rate limited or interrupted. Under the strip, a row of facts (label above value): branch, cost,
-tokens, started, duration, and exit code once the run has ended. "More" expands workdir, session
-ID and run ID. The log takes the rest of the
-screen (at least 360px on a desktop; 60% of the screen height on a phone). Its toolbar has "Log",
-the line count, and a "Follow" toggle (default on) that keeps the view at the newest line. Follow
-comes from where you scroll: within 24px of the end it is on, and scrolling up from the end turns
-it off (the box unticks), so a new line never pulls you away from what you are reading. Opening
-"show more" on a row also turns it off, and scrolling back to the end (or pressing End in the log
-box, which takes keyboard focus) turns it on again. While you are away from the end, a "Jump to
-latest" pill floats 12px above the bottom of the log box, with "N new" when lines have arrived
-since Follow turned off (heartbeats not counted); it jumps to the end at once and turns Follow on.
-Ticking Follow does the same. The pill is at least 44px tall on a phone. Log
-lines: `text` plain; `tool_use` with a green drawn chevron before it; `tool_result` muted,
-collapsed to 3 lines with "show more"; `denial` on a red-tinted line with a "DENIED" tag before
-the text; `prompt` (what onett gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner) a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter is 64px (52px on a
-phone). Logs load from `/runs/:id/logs` and then append `run.log` events for this run,
-deduplicated by `seq`.
-The ending note sits directly under the header, above the time strip, and says why the run ended
-in a plain sentence: a 10px lamp, the word in the section-label face, then the sentence (no
-"Error." callout). Failed, stalled, timed out and denied are stop red; rate limited and
-interrupted call yellow; cancelled grey; succeeded done-green, where the sentence is the run's
-summary, clamped to 3 lines (a succeeded run with no summary has no note). A rate-limited run
-(the server stores it as `cancelled` with a `rate limited:` error; the pill and bar say "rate
-limited") names the harness and, while onett holds it, when a new run can start. Under the
-sentence the raw error shows in mono, clamped to 3 lines with "Show full error" / "Show less"
-(not for an interrupted or succeeded run). The wording comes from `src/lib/runEnding.ts`, which
-the Runs list shares for its pill. Actions sit on the right, and under the text on a phone, in
-this order: **Show in log** (when the log has an `error` or `denial` line) scrolls the log to
-the last one, turns Follow off, marks the line with a 2px stop-red left rule that stays until
-you jump to the latest line, and moves focus to it; **Retry**, the Task detail control with its
-optional note, when the run has a task whose status is blocked, failed or cancelled and you can
-operate; **Newest run**, in place of Retry, when the task already holds a run that started after
-this one; **Open task**; and **Open conversation** for a chat run.
-An ID the server does not know shows "Run not found", one line saying why, and a Back to runs
-button instead.
+**Task detail** (`/tasks/:id`) — a header row with the title and StatusPill, and the Cancel and
+Retry actions (role-gated as before) for a task that is not blocked; a blocked task's choices sit
+under Needs you instead. Under the header, one muted line: kind · project · role · from source, then
+the IdChip and, once the task has run, an "Open conversation" link to `/chat/task/:id`. Below that
+is the journey: the nine stages (Queued, Agent run, PR open, CI, Review, Merge, Deploy, Health
+check, Done), each with a mark: a tick when passed, a dot while moving, a triangle when it waits for
+you, a square when it stopped, and a ring when not yet reached. Passed stages are joined by a green
+line. CI is the automated checks on the pull request, and Review is a second agent reading the diff.
+onett cannot tell which of the two is running while a task is in review, so both stages are lit and
+the words say "CI and review". On a phone the labels give way to the marks and a caption, "Stage 4
+of 9 · CI and review". The spark is drawn for a move seen while the page is open, not when the page
+first learns the stage. Under the journey are two sentences: what is true now, and what happens
+next. When the task moves to another stage while the page is open, a spark travels from the old
+stage to the new one. Needs you (only when something waits): a blocked task shows a callout titled
+"Blocked 8h ago" with the reason and, under it, the underlying error in monospace clamped to three
+lines with Show full error / Hide error. Then each choice, with what it does before it is pressed.
+Retry puts the task back in the queue with its attempts reset, cancels the reviews of the old
+attempt that have not finished, and sends a note you add to the next agent. Cancel task stops its
+live runs, rejects its pending approvals and cancels its subtasks; it can be retried later. A viewer
+sees "Waiting on an operator" and "Only an operator can retry or cancel this task.", with no
+buttons. A queued task in a paused project says so, and pending approvals appear with their decide
+controls. A cancelled task shows a muted "Cancelled" callout with the cancel reason; a failed task
+shows a "Failed" callout with the newest run's error; "No reason was recorded." shows when there is
+neither. Then Summary. Story is a timed list, oldest first, each line with its time: queued from its
+source; each run and how it ended (succeeded, failed, stalled, timed out, denied, cancelled,
+interrupted or rate limited), with the run's summary or the first line of its error and an "Open
+run" link; the push ("onett pushed the branch · PR #12"); each approval asked, and each decision
+with its note; each deploy's start and its outcome (healthy; rolled back, with an "Open incident
+task" link; or failed). The last line is the state the task is in now when that is blocked, done,
+cancelled or failed, or "Queued again" for a task back in the queue after earlier runs; for other
+states the list ends with its newest entry. Each approval decision is a line in the Story. Then
+Attempt notes (N) (when onett appended any: lines that read exactly `## Attempt N: why` or `## Note
+from the owner` / `orchestrator` are split out of the body, one disclosure each, newest first with
+the newest open, such as "Attempt 2 · reviewer requested changes", and the content renders as
+Markdown); Body (the text before the first note, when present); Runs (# is the attempt number in
+start order, then status, harness · model, started, duration, cost and link; a task that is not
+queued and has no runs says "No agent ran this task.", and a queued one says "No runs yet. A run
+starts when the task is picked up."); and Subtasks (when there are any). The spec sheet sits beside
+the main column from 960px, in a 300px column that stays in view; under 960px it follows Needs you.
+It lists risk with its reasons, the pull request and branch, the merge commit once merged, attempts
+(a task still in flight on its final try reads "3 of 3 · last attempt"), project, kind, role,
+source, parent, created, updated and ID. An ID the server does not know (deleted, or a wrong link)
+shows "Task not found", one line saying why, and a Back to tasks button instead.
+
+**Run detail** (`/runs/:id`) — header: "role · project" with the StatusPill, and Cancel run on the
+right while the run is active (operators only). Under it, muted: harness · model, then the task
+title as a link and "Open conversation" (`/chat/task/:taskId`). Then, once the run has ended, the
+ending note (below), and the time strip: the run's bar on its own axis. While the run is live it is
+blue up to the last output, with a breathing head at its front, and amber after 5 minutes without
+output; the axis ticks sit above it, and at the right of the ticks the elapsed time with "output 4s
+ago" or "quiet for 7m". A finished run is one solid bar in its ending's colour: green when it
+succeeded, red when it stopped itself (failed, stalled, timed out, denied), amber when it was rate
+limited or interrupted, and grey when cancelled. The ending note sits directly under the header and
+says why the run ended in one plain sentence: a 10px state mark, the word in bold, then the
+sentence. A stop is tinted red and a wait (rate limited, interrupted) amber; a cancelled or
+succeeded run has no tint. A succeeded run shows its summary, clamped to 3 lines; a succeeded run
+with no summary has no note. A rate-limited run (the server stores it as `cancelled` with a `rate
+limited:` error; the pill and bar say "rate limited") names the harness and, while onett holds it,
+when a new run can start. Under the sentence the raw error shows in mono, clamped to 3 lines with
+"Show full error" / "Show less" (not for an interrupted or succeeded run). The wording comes from
+`src/lib/runEnding.ts`, which the Runs list shares for its pill. Actions sit on the right, and under
+the text on a phone, in this order: **Show in log** (when the log has an `error` or `denial` line)
+scrolls the log to the last one, turns Follow off, marks the line with a 2px stop-red left rule that
+stays until you jump to the latest line, and moves focus to it; **Retry**, the Task detail control
+with its optional note, when the run has a task whose status is blocked, failed or cancelled and you
+can operate; **Newest run**, in place of Retry, when the task already holds a run that started after
+this one; **Open task**; and **Open conversation** for a chat run. Under the time strip, a row of
+facts (label above value): branch, cost, tokens, cache hit when there is one, started, duration, and
+exit code once the run has ended. "More" expands workdir, session ID and run ID. The log is one
+panel below the facts. On a desktop it fills the rest of the window, at least 22rem (352px at the
+default text size), and scrolls inside, so new lines never move the page. On a phone it is a box
+between 60% and 80% of the screen height inside a page that scrolls. Its toolbar says "Log", the
+line count, a state word ("Live" while it follows the run, "Paused here" once you have scrolled
+away, "Ended" when the run is over) and a "Follow" toggle (default on). Follow comes from where you
+scroll: within 24px of the end it is on, and scrolling up from the end turns it off (the box
+unticks), so a new line never pulls you away from what you are reading. Opening "show more" on a row
+also turns it off, and scrolling back to the end (or pressing End in the log box, which takes
+keyboard focus) turns it on again. While you are away from the end, a "Jump to latest" pill floats
+12px above the bottom of the log box, with "N new" when lines have arrived since Follow turned off
+(heartbeats not counted); it jumps to the end at once and turns Follow on. Ticking Follow does the
+same. The pill is at least 44px tall on a phone. Lines that arrive while you watch fade in, and
+while the run is live the end of the log says "waiting for the next line". Log lines: `text` plain;
+`tool_use` with a green drawn chevron before it; `tool_result` muted, collapsed to 3 lines with
+"show more"; `denial` on a red-tinted line with a "Denied" tag before the text; `prompt` (what onett
+gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner)
+a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter shows
+absolute times, 4.5rem wide (3.5rem on a phone). Logs load from `/runs/:id/logs` and then append
+`run.log` events for this run, deduplicated by `seq`. An ID the server does not know shows "Run not
+found", one line saying why, and a Back to runs button instead.
 
 **Approvals** (`/approvals`, the second page of the Inbox section) — the same decision card as the
 Inbox, one under another. The scope is in the URL: pending by default, `?scope=all` for the
@@ -803,69 +878,108 @@ commit it covered. A pending merge card shows the change's files and checks live
 "not available" and "No checks reported" words as the Inbox. The list is at most 920px wide so the
 agent-written prose stays readable; full width under 760px.
 
-**Runs** (`/runs`) — table: status, task, role, harness · model, started, duration, cost.
-The task cell shows the task's title as a link to the run's page, with a smaller line under it
-giving the project and the task's short ID (a link to the task). Active runs (starting or
-running) come first; the rest keep the server's order, newest first. Filters: project, status.
-On a phone the status is the card's title row and the task comes second, because the stacked
-table always takes the first column as the title. With no runs at all the page says
-"No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.
+**Runs** (`/runs`) — two tables, "Running now" (live runs, first) and "Ended" (the rest, in the
+server's order, newest first). Both have the same columns. Status. Run: the task's title, which
+links to the run's page, or "Chat with {agent}" for a chat turn; a line under it names the project
+and the task's short ID (a link to the task), and for a run that did not succeed the first line of
+why it ended. Activity: for a live run, a bar on a time axis shared by all live runs and sized to
+the longest of them, blue up to the last output and amber for a quiet spell of more than five
+minutes, with the elapsed time and "output 12s ago" or "quiet for 6m"; for an ended run, its
+duration. Agent: the role, then harness · model. Started. Cost. Filters: project, status. On a phone
+the status is the card's title row and the run comes second, because the stacked table always takes
+the first column as the title. A section appears only when it has rows. With no runs at all the page
+says "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is
+set, with Clear filters. While the list loads, grey bars stand in for the rows. When onett cannot be
+reached, the last list stays on screen with its age, and a "Try again" button retries.
 
-**Deploys** (`/deploys`) — table: project, ref (short SHA mono), Outcome (status pill, recorded
-reason and release/task destinations together), URL, started and updated. Failure and rollback
-rows without notes explain that no failure details were recorded; rows without either destination
-say that no linked task or release log was recorded. Release logs open in a wide dialog named
-`Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
-time details. Filter: project. The page announces first-load progress, keeps last-loaded rows
-visible when a refresh fails, and distinguishes network errors, other load errors and denied access.
-An empty list is shown only after a successful response; its message says whether a project filter
-is active. Project-choice failures have a separate retry beside the picker.
+**Deploys** (`/deploys`) — releases still on their way (pending, deploying or verifying) sit above
+the table, each with a three-stage track (Deploy, Health check, Live) that shows where it is, what
+it is doing in words, and its notes and destinations. Every other release is a row of the table:
+release (project, short ref, URL), Outcome (status pill, recorded reason, and the release log and
+task links together), started, and how long it took. A failed or rolled-back row shows a small
+track of where it stopped. One sentence above both says whether anything is in flight or stopped; a project whose last
+release failed or was rolled back comes first, even while another release is in flight.
+Chips filter by state (All, In flight, Failed or rolled back) and show counts; the project picker
+filters the list, and both filters live in the URL. Release logs open in a wide dialog named
+`Release {short ref} log`. On phones, each row stacks its outcome and actions above the time details.
+The page announces first-load progress, keeps last-loaded rows visible when a refresh fails, and
+distinguishes network errors, other load errors and denied access. An empty list is shown only after
+a successful response; its message says whether a project filter is active. Project-choice failures
+have a separate retry beside the picker.
 
-**Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
-seen, task link.
+**Signals** (`/signals`) — production errors that onett observed. Filters: project picker and a
+"Show" chip row (All, No task, Has a task), each chip with its count. A one-line verdict gives the
+total and how many have a task. Table: Title (links to the error; culprit and release sit under
+it), Level (error and fatal in red), Events, First seen, Last seen, Project (with its observer
+source), and What onett did (the task it opened, or "No task opened"). Rows that just arrived are
+marked for a moment. An empty project says so and offers to show all projects; a filter that hides
+everything offers to show all signals. A failed load keeps the last rows under a retry note.
 
-**Friction** (`/friction`) — table: project, title, count, issue (link), updated.
+**Friction** (`/friction`) — friction reports that agents filed about what slowed them down.
+Filters: project picker and an Issue segmented control (Open, All, Closed), each with its count;
+Open is the default. A one-line verdict gives the open count, how many were not filed as an issue,
+and how many are closed. Table: Report (title, with the body clamped to two lines and a show-more
+toggle), Project, Times reported, Where it went (issue link with an open or closed pill, or "Not
+filed"), From run (the run that reported it), First reported and Last reported. An empty project
+says so and offers to show all projects; an empty filter offers to show all reports.
 
-**Loops** (`/loops`) — a table with one row per loop and project, grouped by loop: Loop,
-Project, Status, Schedule, Last run, and a Run button for operators (viewers see no Run column).
-The loop cell shows the id as Title Case words ("Issue Intake", "PR Shepherd") with the id itself
-under it in small mono. Loops that run across all projects say "all projects" in the Project
-column. Status is a 10px lamp and a word: "OK" (green), "Failed" (red), "Off" or "Not run yet"
-(grey). Schedule reads "every 30s" (muted when off) and, for a loop that reports it (heartbeat),
-"next in 12m" under it. Last run reads "3m ago" (with " · 3 items" when reported) or "never", and a
-failed loop's error under it in red, cut to one line, with the full text on hover. Run is an
-outlined button that reads "Running…" and is disabled until the run returns; then a line above
-the table says "Ran Issue Intake for onett." Above the table, one muted line counts loops on, off
-and failing (failing in red when any). When the main column is under 880px (a phone, or a narrow
-window), the table becomes one sheet per loop, with a row for each project it runs
-in. With no loops configured the page says so and links to Config's Loops group
-(`/config?section=loops`).
+**Loops** (`/loops`) — a background job the daemon runs on an interval, once per project. One flat
+table, one row per loop and project, with the rows that need a look first (failing, late, never
+run, held, then OK, then off). A one-line verdict above it says how things stand: "1 loop is
+failing", "2 loops are late", "The line is paused", "All 5 loops ran on time", or grey "No loop has run yet"
+when none has, with the counts
+after it ("1 late · 1 of 3 on time", "2 held by the pause", "1 off"). Filter chips (All, Failing,
+Late, Off) each carry a count, and the choice lives in the URL (`?state=`). Columns: Loop (the
+readable name, with the id in small mono under it), Project ("all projects" for a loop that runs
+across them), State (a pill with a word: "Failed" in red, "Late" in amber, "Held", "Not run yet",
+"OK" or "Off" in grey or green), Last run (how long ago, with " · 3 items" when reported, or
+"never"; a failed loop's error follows, clamped to a few lines with **Show full error** and **Hide
+error**), and Next run ("in 4m 00s", "due now", "was due 12m ago" in amber for a late loop, or
+"when the pause ends" for a held one; a thin bar shows how far through its interval the loop is,
+drawn only for intervals of two minutes or more, under which the refresh is too coarse; "every
+30s" sits under it). A loop is late once it is past its next due time by a grace of its own
+interval, at least two minutes and at most thirty. While the line or its project is paused, every
+loop counts as held, not late, except the ones that keep running through a pause (deploy watch,
+prod watch, triggers). Operators get a **Run now** button per row ("Running…" while it runs), and
+the line above says "Ran Issue Intake for onett." when it returns. Viewers see no button and a line
+saying only an operator or an owner can run a loop by hand. With no loops configured the page says
+so and links to Config's Loops group (`/config?section=loops`). A filter with no match says "No
+failing loops.", "No late loops." or "No loops are off." with **Show all loops**.
 
 **Triggers** (`/triggers`) — rules the owner writes that start the orchestrator on their own: on a
-schedule, or when a new issue is opened in a project's repository. Two columns. On the left,
-**Rules**: one card per trigger, sorted by name with switched-off triggers last, and beside the
-heading "5 on · 1 off · 1 failing" (failing in red when any). A card has a lamp bar down its left
-edge and the same thing in words under its name: green "On" (with "next in 17h 00m", or "waits for
-the next issue"), yellow "Skipped its last firing", red "Last firing failed", grey "On · not fired
-yet" or "Off". The name opens the trigger's own page; the project is a tag beside it. Three rows
+schedule, or when a new issue is opened in a project's repository. One sentence tops the page: red
+"1 trigger’s last firing failed" (or "2 triggers’ last firing failed") when one did, with "1 on · 1 off"
+beside it; otherwise blue "Next: Morning issue sweep in 17h 00m" for the earliest scheduled firing
+still to come; otherwise green "1 trigger is on" ("waiting for the next issue" when only issue triggers are on) or grey "Every
+trigger is off". Two columns. On the left, **Rules**: one card per trigger, sorted by name with
+switched-off triggers last, and beside the heading "5 on · 1 off · 1 failing" (failing in red when
+any). A card's left edge is yellow or red when its last firing was skipped or failed. Under its name
+is a state pill with the words: green "On" (with "next in 17h 00m", or "waits for the next issue"),
+yellow "Skipped its last firing", red "Last firing failed", grey "On · not fired yet" or "Off". The
+name opens the trigger's own page; the project is a tag beside it. Three rows
 follow. **When**: the schedule in words and its time zone ("Every day at 05:00 · UTC", "daemon's
 time zone" when none is set), or "A new issue in owner/repo · label bug" ("any label" without one).
 **Ask**: the prompt, cut at two lines. **Last**: the last firing, as "6h ago · scheduled 05:00 ·
 Started", with "Open conversation" when it started, the reason in yellow or red when it was skipped
 or failed ("Skipped: the factory was paused"), and "All firings", which also opens the trigger's
-page; "never" before the first firing. On the right, **Recent firings**: the newest 50 firings of
+page; "never" before the first firing. A card whose last firing changed since the page last loaded is
+marked with a short attention ring. On the right, **Recent firings**: the newest 50 firings of
 every trigger from `GET /trigger-firings`, grouped under Today, Yesterday and dates, each with its
-clock time, a lamp and "Started", "Skipped" or "Failed", the trigger's name (taken from the list of
+clock time, a pill reading "Started", "Skipped" or "Failed", the trigger's name (taken from the list of
 triggers), what caused it ("scheduled 09:30", "run now by bcraig", or "issue #412" as a link to the
-issue), and under it "Open conversation" or the reason. Under 760px the two columns are shown one at
+issue), and under it "Open conversation" or the reason. A firing that has just appeared fades in.
+While the triggers first load, both columns show a skeleton in the shape of the rows. If they cannot
+load, the page says "Cannot reach onett." (or "Could not load triggers.") with **Try again**. If the
+firings fail, a line says so above the log. Under 760px the two columns are shown one at
 a time, chosen with two buttons, Triggers and Firings; the choice is in the URL (`?tab=firings`).
 With no triggers the left column says "No triggers. A trigger starts the orchestrator on its own, on
 a schedule or when a new issue is opened." and, for an owner, offers two examples ("Every day at
 05:00" and "A new issue is opened"), each with **Use this**; the right column says "Nothing has
 fired yet. Each firing is listed here with what started it and what came of it." Only an owner sees
 **New trigger** in the header and, on each card, **Run now** (schedule triggers only: an issue
-trigger cannot be fired by hand), **Edit** and **Turn off** or **Turn on**; everyone else sees "Only
-an owner can add or change triggers." and no controls. Run now reads "Running…" until the server
+trigger cannot be fired by hand), **Edit** and **Turn off** or **Turn on**. Everyone else sees "Only
+an owner can add or change triggers." with the reason beside it (a trigger starts the orchestrator by
+itself, so only a signed-in owner may change one), and no controls. Run now reads "Running…" until the server
 answers, then a line says "Fired <name>.", or "Skipped <name>: <reason>." when the firing was
 skipped. Turn off and Turn on save at once. Clock times are the browser's; the time in "scheduled
 05:00" is in the trigger's own zone. A trigger with no zone of its own runs in the daemon's zone,
@@ -892,123 +1006,245 @@ default is off). Editing sends only the fields that changed, because sending "on
 restart an issue trigger's watch from now. A problem the server finds (a bad cron or zone) shows
 under the form.
 
-**Trigger detail** (`/triggers/:id`) — the name with its status pill (OK, Skipped, Failed, Not
-fired yet or Off), and for an owner **Run now** (schedule triggers only), **Edit**, **Turn off**
-or **Turn on**, and **Delete**. Delete asks first: the button reads "Confirm?" for three seconds
+**Trigger detail** (`/triggers/:id`) — a link back, "All triggers", above the name; then the name with
+its status pill (OK, Skipped, Failed, Not fired yet or Off), and for an owner **Run now** (schedule
+triggers only), **Edit**, **Turn off** or **Turn on**, and **Delete**. A viewer who is not an owner
+sees the same "Only an owner can add or change triggers." paragraph as on the list and no buttons.
+Delete asks first: the button reads "Confirm?" for three seconds
 and a line says "Deletes the trigger and its firing history. Its conversation stays in Chat.";
 afterwards the page goes back to the list. Under the header: the kind and project, and "Open
-conversation" once the trigger has fired (every firing of a trigger goes to one conversation). A
-sheet of facts: for a schedule, When (in words, or "Custom schedule"), Time zone, Next firing
-(in the trigger's zone, with "in 17h 00m"; "none while it is off") and Cron; for an issue
+conversation" once the trigger has fired (every firing of a trigger goes to one conversation). One
+sentence says what happens next: blue "Next firing in 17h 00m" with the time and zone beside it ("Due now" once that time has passed), grey
+"Off" with "It does not fire until it is turned on." for a switched-off schedule, "No next firing
+reported" when the server reports none, or "Waiting for the next issue" with the repository and label
+for an issue trigger. A sheet of facts: for a schedule, When (in words, or "Custom schedule"), Time
+zone and Cron; for an issue
 trigger, When, Repository (a link), Label and "Issues since", the moment from which new issues
 count. Then the **Prompt**, as plain text, and **Firings**, newest first, the newest 200: When
 (date and time, with "6h ago"), Why ("Scheduled for 05:00", "Run now by bcraig", or "Issue #88"
 as a link) and Outcome (a pill, started, skipped or failed, with the reason beside it). Before
-the first firing: "This trigger has not fired yet." An unknown ID shows "Trigger not found" and a
+the first firing: "This trigger has not fired yet." While the firings load, a skeleton shows in their
+place. An unknown ID shows "Trigger not found" and a
 way back to the list.
 
-**Users** (`/users`, owners only; anyone else is sent to the Inbox) — a table of accounts:
-username (your own row says "(you)"), role, added (a relative time, or a calendar date once it is 30 days old; the full timestamp shows on hover) and actions. The role is a
-select that saves as soon as it changes; changing your own role reloads your session so the
-menus match it. "Set password" opens a field under that row with Save and Cancel; your own row has none, because "Change password" in the account panel asks for the current password. "Remove"
-asks for confirmation, and is not offered on the only owner's row, because the server always
-refuses that. "Add user" opens a sheet above the table with username, password and
-role (default operator) and "Create user" or "Cancel". The server's message is shown under the
-table when it refuses a change, such as demoting or removing the last owner.
+**Users** (`/users`, owners only; anyone else is sent to the Inbox) lists every account that can
+sign in to this onett; the role decides what each one may do, and a line under the heading says so.
+It is a table with a row per account:
+- Columns: username (your own row says "(you)"), role, added (a relative time, or a calendar date
+  once it is 30 days old; the full timestamp shows on hover) and actions.
+- **Role** is a select that saves as soon as it changes. It says "Saving…" while the change is in
+  flight, then "Saved" beside it for a few seconds. Changing your own role reloads your session, so
+  the menus match it.
+- **Set password** (not on your own row) opens a password field under that row, with Cancel and
+  "Set password" in a footer. A short password is named once its field is left. Your own password
+  is changed from the account menu's "Change password", which asks for the current one; your row
+  says so.
+- **Remove** opens a dialog titled "Remove <name>?". It says the account will no longer be able to
+  sign in, and that this cannot be undone: to give access back, the account must be added again
+  with a new password. Its buttons are "Keep <name>", which has focus first, and "Remove <name>".
+  The only owner's row has no Remove button, and says "The only owner cannot be removed."; the
+  server refuses that change too.
+- **Add user** opens a form above the table with username, password (at least 12 characters) and
+  role (default Operator; a line under the field says what that role may do). Its footer has Cancel
+  and "Create user", which reads "Creating user…" while it saves. A refused request shows its error
+  in the form.
+- A refused change, such as demoting or removing the last owner, shows the server's message in
+  that user's row.
+- If the list cannot load, the page says why and offers "Try again".
 
-**Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
-(`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
-("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
-command-based adapters, "No external command required" for the fake adapter, or "Command check
-unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
-the harness command on the daemon host; this lookup does not prove provider or model readiness.
-Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
-the error under "Show details". Role details are collapsed by default; they contain the
-description, **Context** files and **Tools** rules when set, effort and permission mode (each
-"harness default" when unset), **Used for**:
-one line per task kind or route that uses the agent, with the project when one is named. The prompt
-shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
-receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside
-the customised one (stacked on a phone). Enabled agents come first; removed ones sit under a
-"Removed" heading. When the config file's routing (global or a project's) names an agent, its card says
-before Remove which routes go with it and which agent each kind then uses; Remove drops those routes
-in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
-"New agent", which opens a sheet with name (refused when taken), description, harness (the
-configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
-`builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
-words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
-box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
-other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
-a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
-harness of another type clears the three, since the old harness's values mean nothing to the new
-one (Codex has no `opus`). "Start from" copies another agent's settings
-into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
-switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
-for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,
-then edit it. A refused change, such as removing an agent a route still uses, shows the server's
-reason on the page and changes nothing.
+Under the table, a short legend says what each role may do: a viewer reads everything and can
+change their own password; an operator also approves merges, retries and cancels tasks, and chats;
+an owner also changes settings, users and triggers.
 
-**Config** (`/config`) — everyone sees the file path and the redacted config as syntax-highlighted
-JSON (keys `--info`, strings `--ok`, numbers `--warn`), with the note "Only an owner can change
-settings. Secrets are hidden." Operators also get a Reload button. An owner gets the editor, which
-opens on the **Visual** tab. The settings of `onett.yaml` sit in groups in a list on the left, in
-the order Projects, Agents & routing, Policies, Limits & budget, Loops, Goals, Self-update,
-Channels & notifiers, Chat, Server, then Users (a link to the Users page; users are not in the file). A
-square `--lamp-call` after a group means unsaved edits, `--lamp-stop` problems. The table that says
-which settings each group shows is `web/src/lib/configGroups.ts`; its test fails when a setting is in no group
-or in two. The active group's settings are on the right. A setting
-with a built-in default shows it as the input's placeholder ("default: 15m") while unset, and once
-it is set a "Reset to default" link removes the key again. A number, text or duration setting is an input; a
-checkbox is "On", with a "Default: on" note while unset when leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text with
-a note that onett reads that environment variable. On phones, the group list becomes a **Settings
-group** select. In Projects, each project starts as a closed row with its repository, branch,
-deployer and check count. **Edit** opens Basics first; the other subsections can be opened
-independently. Validation problems open the subsection that contains them. The nine subsections are
-Basics, Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and
-routing for this project, Loop overrides, and Advanced. Loop overrides show only configured
-overrides; adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy
-field and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
-checkout and what Git settings, the origin remote and branch checkout may change. A map is one card per entry, with Rename and
-Remove (Remove asks first), and a form at the end to add one. The projects map is the exception:
-it has no add form. Its place holds a muted line that links to the Add project dialog on the
-Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
-with Remove, and an Add button. A setting with fixed choices, such as a notifier's `type`, is a
-dropdown. The `options` of a notifier, channel, deploy block or observer show the fields of the
-selected `type`. A harness shows only the provider section of its own type: `claude` on a
-`claude-code` harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one,
-none on `exec` or before a type is picked. A section of another type that the file already holds
-stays visible, so the owner can clear it (the server refuses it). The table is
-`web/src/lib/harnessSections.ts`. A setting that names an environment variable for a secret is a picker: a box that
-suggests the known names (marked set or not set), accepts a new name written in capitals, and offers
-a suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace) stores
-the secret through the Secrets API, with the same write-only rules. That is separate from the config
-edit: the name still needs the Save bar. Changing `type` keeps the options the new type also has and asks before dropping the rest;
-with no `type`, or one this onett does not know, `options` is edited as JSON. Any other value with no
-simple form is edited as JSON. Each entry of `notify` and `channels` has a **Send test** button (see below). Edits stay on the
-page until saved: a bar at the bottom says how many there are, with Save and Discard. A save writes
-nothing when the file changed on disk since the page opened (a notice offers to load the latest,
-which discards your edits) or when the result would be invalid (the problems are listed above the
-editor, and each is also shown under its field). Settings that take effect only after a restart are
-named in a note until dismissed; the note has a **Restart now** button that asks first, restarts the daemon (`POST /restart`) and waits for it, at the new address when `server.addr` changed, then reloads the page there (it says so if the daemon is not back within a minute). A link can open one map entry: `/config?section=projects&entry=onett` (`section` is a group id; an older top-level key such as `routing` still opens its group)
-opens that group and scrolls to the `onett` card, which gets an `--info` outline (Projects'
-Edit settings uses it). **Send test** sends one clearly labelled test notification (a notifier) or message (a chat
-channel) through the saved entry and shows the result beside the button; a failure shows the reason
-without any secret. It is disabled with "Save first" while that entry has unsaved edits, because the
-daemon tests what is saved. In the **Channels & notifiers** group, an **Open Setup** link takes the
-owner to the guided flow for Telegram, Discord and ntfy. The **Setup** tab (`?mode=setup`) is a
-guided flow for Telegram, Discord and ntfy: it explains how to get the bot token and your user ID,
-takes the token in a password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
-`DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
-writes, and has a test button. The token is sent once, the field is emptied at once, and nothing
-shows it again. An existing entry of that type is edited instead of duplicated, and the server's
-validation problems are listed under the Save button. The **YAML** tab edits the raw text of the file, with the same bar
-and checks, and switching tabs with unsaved edits asks first. The **Secrets** tab manages
-`secrets.env` and is write-only: each name shows set or not set, where the value comes from
-(`secrets.env` or the daemon's own environment, which wins and is marked "shadowed") and which
-config paths use it. Set and Replace take the value in a password field that is cleared after
-saving; Delete asks to confirm; no value is ever shown. A saved secret applies at once, including
-to chat bots and notifiers. "Reload from file" makes the daemon read the file again.
+**Agents** (`/agents`) lists every configured agent, one row each. An agent is a named role that
+tasks are sent to: it has a harness (the program that runs it, such as Claude Code), an optional
+model, and a prompt (the instructions it is given). Enabled agents come first; removed ones sit
+under a "Removed" heading. A line above the list counts them, such as "3 agents · 1 customised ·
+2 commands missing · 1 removed", with only the parts that apply. Anyone can read the page. Viewers
+see "Only an owner can add or change agents." above the list, and no buttons.
+
+Each row shows:
+- its title (or the name when it has none, with the name beneath), its description, and a badge:
+  **built-in** (shipped with onett), **edited** (a built-in changed in `onett.yaml`), **custom**
+  (written by you) or **removed** (switched off);
+- **Runs on**: "Enabled" or "Role removed". For an enabled agent, its harness and type, its model
+  ("Harness default" when unset), and whether the harness's command was found: "Command found",
+  "Command missing", "No external command required" (the fake harness, used in tests) or "Command
+  check unavailable". A missing command asks the owner to check the harness command on the daemon
+  host; this check does not prove that the provider or model will answer. A removed row omits
+  these checks;
+- **Used for**: the kinds of task sent to this agent, or "Not used by any task.";
+- when its prompt file cannot be read, "Prompt could not be loaded", with the error under "Show
+  details".
+
+**Role details** is collapsed by default. It holds the **Context** files and **Tools** rules when
+they are set; the effort and permission mode (each "harness default" when unset); **Used for**, one
+line per route with the project when one is named (a route is a rule in `onett.yaml` that sends a
+kind of task to an agent); and the prompt, its first 8 lines with "Show full prompt" to expand it.
+An edited built-in whose prompt no longer gets onett's updates says "Customized: no longer receives
+onett's prompt updates." For it, "Compare with built-in" puts the built-in prompt beside the
+customised one (stacked on a phone). Lines that only one side has are marked on that side, and a
+count says how many differ ("3 lines differ", or "Same as the built-in").
+
+An owner also gets:
+- **New agent** (in the page heading) opens the editor at the top of the list. The editor is
+  grouped:
+  - *Who it is*: the name (required, and refused when another agent already has it; the message
+    sits under the field), **Start from** (copies another agent's settings and prompt into the
+    form, or "Blank"), a title and a description.
+  - *What it runs on*: the harness (only the configured ones), model, effort and permission mode.
+    The model is a text box that suggests that harness's models (Claude Code's `opus`, Codex's
+    `gpt-6.2-sol`) and takes any other. Effort and permission mode are dropdowns of the chosen
+    harness's own values, from `harness_choices` in `GET /config/document`, with "Harness default"
+    first; a permission mode that skips safety checks says so. A harness that lists none (exec)
+    gets text boxes. Picking a harness of another type clears those three, since their values
+    belong to the old harness.
+  - *What it reads and may use*: context and tools, one per line, and args, one per line.
+  - *Prompt*: written here, or a reference such as `builtin:triager` or a path to a Markdown file.
+
+  Its footer has Cancel and "Create agent" (or "Save agent" when editing), and stays in view while
+  the form scrolls. Cancel asks "Discard your changes to this agent?" when anything was typed. A
+  refused save keeps the editor open and shows the server's reason above the footer. When the
+  editor closes, focus returns to the row's Edit button, or to "New agent".
+- **Edit** on an enabled row opens the same editor in place of that row, with the name fixed.
+- **Remove** on a built-in or edited agent switches it off after a second click ("Confirm?").
+  Before the click, the row says which routes Remove will also drop, and which agent each kind of
+  task then uses. Remove drops those routes in the same save, because the server refuses routing
+  that names a missing or disabled agent. A removed row can be restored from the Removed list,
+  where it shows only **Restore**. The chief of staff, the agent that answers chat, has no Remove,
+  because chat needs it.
+- **Delete** (custom agents) and **Reset to built-in** (edited agents) open a dialog that names the
+  agent and says its settings and prompt are removed from `onett.yaml` and that this cannot be
+  undone. The button "Keep it as it is" has focus first. Reset puts the agent back on the built-in
+  one.
+- A saved change shows "Saved" on that row for a few seconds. A refused one shows the server's
+  reason under that row's buttons, and changes nothing.
+
+**Config** (`/config`) shows the path of the config file, `onett.yaml` (the file that holds all of
+onett's settings), and the redacted copy of it as highlighted JSON: keys in the info colour,
+strings in the ok colour and numbers in the warn colour. Redacted means secret values are taken
+out. Everyone sees the note "Only an owner can change settings. Secrets are hidden." Operators also
+get a Reload button. An owner gets the editor. Four tabs in the page heading choose the view,
+**Visual**, **Setup**, **YAML** and **Secrets**, and **Reload from file** makes the daemon read the
+file again.
+
+- **Visual** (the default). The settings of `onett.yaml` sit in groups in a list on the left, in
+  the order Projects, Agents & routing, Policies, Limits & budget, Loops, Goals, Self-update,
+  Channels & notifiers, Chat, Server, then Users (a link to the Users page; users are not in the
+  file). The table that says which settings each group shows is `web/src/lib/configGroups.ts`; its
+  test fails when a setting is in no group or in two. The active group's settings are on the
+  right. Each group shows the number of unsaved changes it holds, with a warning mark, and a
+  separate mark when a setting in it has a problem. On phones, the group list becomes a **Settings
+  group** select, whose options carry the same counts.
+  - **Find a setting** is the search box above the group list. It matches a setting's name, help
+    text and config path, never its value. While a search is on, each group shows how many of its
+    settings match, and groups with none are dimmed. Matching rows and headings are marked
+    **Match**, and a project's subsections that hold a match open. A line above the settings says
+    how many match in the open group; when the open group has none, it lists the groups that do as
+    buttons. When nothing matches, it says so and offers **Clear search**. Enter jumps to the first
+    match, and Escape clears the box. The query is kept in the address as `?find=`. The matching
+    logic is `web/src/lib/configFind.ts`.
+  - Each setting is a row. Its name, help text and config path (where the value is written in the
+    file, such as `server.addr`) are on the left, and its control is on the right. A setting you
+    have edited is marked **Unsaved** until it is saved or discarded.
+  - A setting with a built-in default shows it as the input's placeholder ("default: 15m") while
+    unset, and once it is set a "Reset to default" link removes the key again. A number, text or
+    duration setting is an input; a checkbox is "On", with a "Default: on" note while unset when
+    leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's
+    `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text
+    with a note that onett reads that environment variable.
+  - A setting with fixed choices, such as a notifier's `type`, is a dropdown. A list has a row or a
+    card per item, with Remove, and an Add button; a list entry (such as a channel or a notifier)
+    is removed at once with no question, and Discard in the bar brings it back. A map has one card
+    per entry, with Rename and Remove, and a form at the end to add one. Remove asks first, in the
+    entry's own row: "Remove <name>?" with Remove and Keep.
+  - In Projects, each project starts as a closed row with its repository, branch, deployer and
+    check count. **Edit** opens Basics first; the other subsections can be opened independently.
+    Validation problems open the subsection that contains them. The nine subsections are Basics,
+    Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and routing
+    for this project, Loop overrides, and Advanced. Loop overrides show only configured overrides;
+    adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy field
+    and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
+    checkout and what Git settings, the origin remote and branch checkout may change.
+  - The projects map is the exception to the add form: its place holds a muted line that links to
+    the Add project dialog on the Projects page (`/projects?add=1`), because onett checks a
+    repository before it saves a project. The Agents map also names the built-in agents the file
+    does not write (they are in effect without an entry), so a fresh install's empty list is not
+    read as no agents.
+  - The `options` of a notifier, channel, deploy block or observer show the fields of the selected
+    `type`. A harness shows only the provider section of its own type: `claude` on a `claude-code`
+    harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one, none on
+    `exec` or before a type is picked. A section of another type that the file already holds stays
+    visible, so the owner can clear it (the server refuses it). The table is
+    `web/src/lib/harnessSections.ts`.
+  - A setting that names an environment variable for a secret is a picker: a box that suggests the
+    known names (marked set or not set), accepts a new name written in capitals, and offers a
+    suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace)
+    stores the secret through the Secrets API, with the same write-only rules. That is separate
+    from the config edit: the name still needs the Save bar. Changing `type` keeps the options the
+    new type also has and asks before dropping the rest; with no `type`, or one this onett does not
+    know, `options` is edited as JSON. Any other value with no simple form is edited as JSON.
+  - Each entry of `notify` and `channels` has a **Send test** button. It sends one clearly labelled
+    test notification (a notifier) or message (a chat channel) through the saved entry and shows the
+    result beside the button; a failure shows the reason without any secret. It is disabled with
+    "Save first" while that entry has unsaved edits, because the daemon tests what is saved.
+  - In the **Channels & notifiers** group, an **Open Setup** link takes the owner to the guided flow
+    for Telegram, Discord and ntfy on the Setup tab.
+  - A **Save bar** sits at the bottom while there are unsaved edits. It says how many there are,
+    with **Review**, **Discard** and **Save**. Review lists each change as the old value → the new
+    value ("not set" when there was none, "removed" for a deleted entry). While the save is running
+    it says "Saving…", and afterwards "Saved and reloaded." for a few seconds. After a save or a
+    Discard, keyboard focus moves to the notes above the settings.
+  - A refused save turns the bar red: "Not saved. N unsaved changes", with **Show why**, which
+    scrolls to the notes above the editor. The notes list each problem with its config path, and
+    each problem is also shown under its field. **Show** opens the group that holds that setting,
+    scrolls to it and highlights it for a moment. A save writes nothing when the file changed on
+    disk since the page opened (a note offers **Load the latest**, which discards your edits) or
+    when the result would be invalid.
+  - Settings that take effect only after a restart are named in a note until dismissed. The note
+    has a **Restart now** button that asks first, restarts the daemon (`POST /restart`) and waits
+    for it, at the new address when `server.addr` changed, then reloads the page there (it says so
+    if the daemon is not back within a minute).
+  - A link can open one map entry: `/config?section=projects&entry=onett` (`section` is a group id;
+    an older top-level key such as `routing` still opens its group) opens that group and scrolls to
+    the `onett` card, which gets an info-coloured outline (Projects' Edit settings uses it).
+  - **Keeping unsaved edits.** Visual edits are kept in this browser tab, for the signed-in person
+    only, so leaving the Config page for another page, or reloading, does not lose them. Each draft
+    is tagged with the file version it was made against. It is restored only while the file on
+    disk is still that version; otherwise a note says the file changed, and the edits are not
+    restored. On coming back, a note says how many were restored and asks you to review them before
+    saving. A value typed into a setting that should hold the name of a secret's variable, and that
+    is not a valid name (most likely the secret itself, pasted by mistake), is never kept in the
+    draft and is hidden in the Review list. The browser asks for confirmation before the tab is
+    closed while there are unsaved edits. Discard and a successful save remove them, and so does
+    moving between the Visual, Setup, YAML and Secrets tabs, which asks first.
+- **Setup** is a guided flow for Telegram, Discord and ntfy. It has numbered steps, and a finished
+  step shows a tick. It explains how to get the bot token and your user ID, takes the token in a
+  password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
+  `DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same
+  config entry `onett init` writes, and has a test button. The token is sent once, the field is
+  emptied at once, and nothing shows it again. An existing entry of that type is edited instead of
+  duplicated, and the server's validation problems are listed under the Save button.
+- **YAML** edits the raw text of the file in a plain text box, read from the server each time the
+  tab opens. Tab inserts two spaces, as YAML wants. It has the same bar, notes and keeping of
+  unsaved edits, with one difference: a YAML draft is restored only if the file on disk is still
+  the version it was typed against. Otherwise a note says the file changed while you were away, so
+  your earlier YAML edits were not restored. Switching tabs with unsaved edits asks first.
+- **Secrets** manages `secrets.env`, the file of values such as bot tokens, kept apart from the
+  config. It is write-only. The table has a row per name:
+  - **Status**: "set" or "not set", with a mark. A name that a setting needs but that is not set
+    says so, with how many settings need it.
+  - **Source**: `secrets.env`, or the daemon's own environment, which wins and is marked "shadowed"
+    when it also holds the name.
+  - **Used by**: the config paths that use the name.
+  - **Actions**: **Set** (or **Replace** when set) opens a password field under the row, cleared
+    after saving. **Delete** (only for values in `secrets.env`) opens a dialog that names the secret
+    and lists the settings that use it, with "Keep <name>" first and "Delete <name>" second. A value
+    that comes from the daemon's own environment cannot be deleted here, and the row says so.
+
+  Values are never shown. **Add a secret** takes a name in capitals (such as `TELEGRAM_BOT_TOKEN`)
+  and a value. A saved secret applies at once, including to chat bots and notifiers. "Reload from
+  file" makes the daemon read the file again.
 
 ## Screenshots for UI PRs
 

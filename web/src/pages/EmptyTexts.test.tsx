@@ -10,9 +10,11 @@ const loaded = { data: [], isSuccess: true, isPending: false, isError: false, er
 
 vi.mock('../queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../queries')>()),
-  useGoals: () => loaded,
-  useRuns: () => loaded,
+  useGoals: () => ({ ...loaded, dataUpdatedAt: 0 }),
+  useRuns: () => ({ ...loaded, dataUpdatedAt: 0 }),
   useLoops: () => loaded,
+  useControl: () => ({ data: { paused: false, pause: null } }),
+  usePausedProjects: () => [],
   useProjects: () => loaded,
   useRunLoop: () => ({ mutate: () => {}, isPending: false, isSuccess: false, variables: undefined }),
 }));

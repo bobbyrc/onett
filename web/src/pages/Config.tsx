@@ -4,6 +4,7 @@
 import { useState } from 'react';
 import { ApiError } from '../api';
 import { useCan } from '../auth';
+import { clearDrafts } from '../lib/configDraft';
 import { useConfig, useConfigDocument, useReloadConfig } from '../queries';
 import { useParamState } from '../useParamState';
 import { Button } from '../components/Button';
@@ -11,10 +12,11 @@ import { ChannelSetup } from '../components/config/ChannelSetup';
 import { ConfigEditor } from '../components/config/ConfigEditor';
 import { SecretsPanel } from '../components/config/SecretsPanel';
 import { YamlEditor } from '../components/config/YamlEditor';
-import { Empty } from '../components/Empty';
+import { Callout } from '../components/Callout';
 import { ErrorLine } from '../components/ErrorLine';
 import { JsonView } from '../components/JsonView';
 import { PageHeader } from '../components/PageHeader';
+import './settings.css';
 import './Config.css';
 
 type Mode = 'visual' | 'yaml' | 'secrets' | 'setup';
@@ -41,12 +43,26 @@ function ViewerConfig() {
           ) : undefined
         }
       />
-      <p className="muted">Only an owner can change settings. Secrets are hidden.</p>
-      <p>
-        File: <span className="mono">{config.data?.path || '—'}</span>
-        {reload.isSuccess ? <span className="muted small"> · reloaded</span> : null}
+      <Callout tone="muted">Only an owner can change settings. Secrets are hidden.</Callout>
+      <p className="config-path">
+        <span className="muted small">File</span>
+        <span className="mono">{config.data?.path || '—'}</span>
+        {reload.isSuccess ? <span className="st tone-ok st-say" role="status"><span className="st-mark" aria-hidden="true" />Reloaded from file</span> : null}
       </p>
-      <ErrorLine error={config.error ?? reload.error} />
+      {config.error ? (
+        <div className="retry-row">
+          <ErrorLine error={config.error} />
+          <Button onClick={() => void config.refetch()}>Try again</Button>
+        </div>
+      ) : (
+        <ErrorLine error={reload.error} />
+      )}
+      {config.isPending ? (
+        <div className="config-skel" role="status">
+          <span className="sr-only">Loading config…</span>
+          <span className="skel" />
+        </div>
+      ) : null}
       {config.data ? <JsonView value={config.data} /> : null}
     </>
   );
@@ -61,11 +77,20 @@ function OwnerConfig() {
   // Whether the open editor has unsaved edits; it reports this up so a switch can ask first.
   const [dirty, setDirty] = useState(false);
 
+  const loading = (
+    <div className="config-skel" role="status">
+      <span className="sr-only">Loading config…</span>
+      <span className="skel" />
+      <span className="skel" />
+    </div>
+  );
+
   if (doc.error instanceof ApiError && doc.error.status === 403) return <ViewerConfig />;
 
   const switchMode = (next: Mode) => {
     if (next === mode) return;
     if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    clearDrafts();
     setDirty(false);
     setModeParam(next === 'visual' ? '' : next);
   };
@@ -111,28 +136,34 @@ function OwnerConfig() {
               </button>
             </div>
             <Button disabled={reload.isPending} onClick={() => reload.mutate()}>
-              Reload from file
+              {reload.isPending ? 'Reloading…' : 'Reload from file'}
             </Button>
           </>
         }
       />
-      <p className="muted mono config-path">
-        {doc.data?.path ?? ''}
-        {reload.isSuccess ? <span className="small"> · reloaded</span> : null}
+      <p className="config-path">
+        <span className="muted small">File</span>
+        <span className="mono">{doc.data?.path ?? ''}</span>
+        {reload.isSuccess ? <span className="st tone-ok st-say" role="status"><span className="st-mark" aria-hidden="true" />Reloaded from file</span> : null}
       </p>
-      <ErrorLine error={doc.error ?? reload.error} />
+      {doc.error ? (
+        <div className="retry-row">
+          <ErrorLine error={doc.error} />
+          <Button onClick={() => void doc.refetch()}>Try again</Button>
+        </div>
+      ) : (
+        <ErrorLine error={reload.error} />
+      )}
 
       {mode === 'secrets' ? (
         <SecretsPanel />
       ) : mode === 'setup' ? (
-        doc.data ? <ChannelSetup doc={doc.data} /> : doc.isPending ? <Empty>Loading config…</Empty> : null
+        doc.data ? <ChannelSetup doc={doc.data} /> : doc.isPending ? loading : null
       ) : mode === 'yaml' ? (
         <YamlEditor onDirtyChange={setDirty} />
       ) : doc.data ? (
         <ConfigEditor doc={doc.data} refetch={doc.refetch} onDirtyChange={setDirty} onOpenSetup={() => switchMode('setup')} />
-      ) : doc.isPending ? (
-        <Empty>Loading config…</Empty>
-      ) : null}
+      ) : doc.isPending ? loading : null}
     </>
   );
 }

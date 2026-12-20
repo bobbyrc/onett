@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({ run: {} as unknown, task: {} as unknown, runs:
 
 vi.mock('../queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../queries')>()),
-  useRun: () => ({ data: state.run }),
+  useRun: () => ({ data: state.run, dataUpdatedAt: 0 }),
   useTask: () => ({ data: { task: state.task, runs: state.runs, approvals: [], children: [] } }),
   useStats: () => ({ data: { holds: [] } }),
   useCancelRun: () => ({ mutate: () => {}, isPending: false, error: null }),

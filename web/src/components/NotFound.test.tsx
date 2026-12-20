@@ -22,6 +22,16 @@ describe('NotFound', () => {
     expect(screen.getByText(`No ${what} has this ID. It may have been deleted, or the link is wrong.`)).toBeTruthy();
     expect(screen.getByRole('link', { name: back }).getAttribute('href')).toBe(href);
   });
+
+  it('shows the ID from the address and a way to the Inbox', () => {
+    render(
+      <MemoryRouter initialEntries={['/tasks/01ABCXYZ']}>
+        <NotFound what="task" />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('01ABCXYZ')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Go to Inbox' }).getAttribute('href')).toBe('/');
+  });
 });
 
 describe('isNotFound', () => {

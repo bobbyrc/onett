@@ -1,0 +1,199 @@
+/* A task's place among the nine stages. Mini: nine bars in a table row, colour only on the stage
+   the task is at. Full: the journey at the top of a task's page. Tokens from styles.css. */
+
+.stage-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--s3);
+  vertical-align: middle;
+}
+.stage-mini > i {
+  position: relative;
+  overflow: hidden;
+  width: var(--s3);
+  height: var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--line);
+}
+.stage-mini > .is-passed {
+  background: var(--idle);
+}
+.stage-mini > .is-skipped {
+  background: var(--idle);
+  opacity: 0.35;
+}
+.stage-mini > .is-current,
+.stage-mini > .is-stopped {
+  height: var(--s2);
+  background: var(--tone);
+}
+.stage-mini > .is-stopped {
+  border-radius: 2px;
+}
+.stage-mini.is-done > .is-passed {
+  background: var(--good);
+}
+/* Moving by itself: a light runs along the stage the task is at. */
+.stage-mini.is-moving > .is-current::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  opacity: 0.7;
+  transform: translateX(-100%);
+  animation: stage-run 1.6s var(--e-travel) infinite;
+}
+@keyframes stage-run {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.journey {
+  position: relative;
+  container-type: inline-size;
+  padding: var(--s5) var(--s3) var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.journey-rail {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.journey-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--s2);
+  min-width: 0;
+  padding: 0 var(--s1);
+  text-align: center;
+}
+/* The line to the next stage, through the marks' centres (a mark is 18px high). */
+.journey-step::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 100%;
+  height: 2px;
+  background: var(--line);
+}
+.journey-step:last-child::before {
+  display: none;
+}
+.journey-step.is-passed::before {
+  background: var(--good);
+}
+.journey-step.is-skipped::before {
+  background: none;
+  border-top: 2px dashed var(--line);
+}
+.journey-mark {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  /* Keeps the line from touching the mark. */
+  outline: var(--s1) solid var(--surface);
+}
+.journey-mark.tone-muted {
+  background: var(--surface);
+}
+.journey-step.is-skipped .journey-mark {
+  width: 10px;
+  height: 10px;
+  margin: var(--s1);
+  border-style: dashed;
+}
+.journey-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.journey-step.is-passed .journey-label {
+  color: var(--text);
+}
+.journey-step.is-current .journey-label,
+.journey-step.is-stopped .journey-label {
+  color: var(--strong);
+  font-weight: 600;
+}
+/* A move: a spark travels from the stage the task left to the one it reached. */
+.journey-spark {
+  position: absolute;
+  top: calc(var(--s5) + 3px);
+  left: var(--s3);
+  width: var(--s3);
+  height: var(--s3);
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 var(--s3) var(--tone);
+  pointer-events: none;
+  opacity: 0;
+  animation: journey-travel var(--d-move) var(--e-travel);
+}
+@keyframes journey-travel {
+  from {
+    opacity: 1;
+    transform: translateX(calc((var(--from) + 0.5) * 100cqw / 9 - var(--s3) / 2));
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(calc((var(--at) + 0.5) * 100cqw / 9 - var(--s3) / 2));
+  }
+}
+/* On a wide screen the labels say where the task is; the caption is for the phone. */
+.journey-where {
+  display: none;
+  margin: var(--s3) 0 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--strong);
+}
+
+@media (max-width: 759px) {
+  .journey {
+    padding: var(--s4) var(--s2) var(--s3);
+  }
+  .journey-step {
+    padding: 0;
+  }
+  .journey-label {
+    display: none;
+  }
+  .journey-where {
+    display: block;
+  }
+  .journey-spark {
+    top: calc(var(--s4) + 3px);
+    left: var(--s2);
+  }
+  @keyframes journey-travel {
+    from {
+      opacity: 1;
+      transform: translateX(calc((var(--from) + 0.5) * 100cqw / 9 - var(--s3) / 2));
+    }
+    to {
+      opacity: 0;
+      transform: translateX(calc((var(--at) + 0.5) * 100cqw / 9 - var(--s3) / 2));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-mini.is-moving > .is-current::after,
+  .journey-spark {
+    display: none;
+  }
+}

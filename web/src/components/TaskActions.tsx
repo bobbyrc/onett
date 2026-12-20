@@ -23,7 +23,7 @@ export function CancelTaskButton({ taskId }: { taskId: string }) {
 }
 
 /** Retry opens an optional note for the next attempt, then re-queues the task. */
-export function RetryTaskControl({ taskId }: { taskId: string }) {
+export function RetryTaskControl({ taskId, primary = false }: { taskId: string; primary?: boolean }) {
   const retry = useRetryTask(taskId);
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -32,7 +32,7 @@ export function RetryTaskControl({ taskId }: { taskId: string }) {
   if (!canOperate) return null;
   if (!open) {
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button variant={primary ? 'primary' : 'secondary'} onClick={() => setOpen(true)}>
         Retry
       </Button>
     );

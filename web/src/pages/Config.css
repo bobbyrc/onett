@@ -1,26 +1,63 @@
-/* Config: rules moved from styles.css, unchanged. */
-
-/* ---- config editor ---- */
+/* Config: the editor of onett.yaml. A wrong file stops the factory, so the page is calm: the
+   groups on the left, one group's settings on the right with their help beside them, and one bar
+   at the bottom that says what is unsaved, what was refused and what was saved. */
 
 .config-path {
-  margin: -8px 0 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin: calc(-1 * var(--s2)) 0 var(--s5);
   overflow-wrap: anywhere;
 }
 
-/* Two columns: the section list on the left (sticky), the active section on the right. */
+.config-path .mono {
+  min-width: 0;
+  color: var(--text);
+}
+
+/* Two columns: the group list on the left (sticky), the active group on the right. */
 .config-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: var(--s6);
   align-items: start;
 }
 
-.config-nav {
+/* The left column: the search box, then the groups. It stays in view while the settings scroll. */
+.config-side {
   position: sticky;
-  top: calc(var(--shell-top) + 16px);
+  top: calc(var(--shell-top) + var(--s4));
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--rule);
+  gap: var(--s3);
+  min-width: 0;
+}
+
+.config-find {
+  display: grid;
+  gap: var(--s1);
+}
+
+.config-find-label {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.config-find-count {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.config-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
 }
 
 .config-nav-select-label {
@@ -30,23 +67,32 @@
 .config-nav-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--s2);
+  min-height: 36px;
+  padding: var(--s1) var(--s3);
   border: 0;
-  border-bottom: 1px solid var(--rule);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
   font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
+  transition: background-color var(--d-press) var(--e-out);
 }
 
 .config-nav-item:hover {
-  background: var(--panel-2);
+  background: var(--surface-2);
+  color: var(--strong);
 }
 
+/* The open group: an inset ground and a blue bar at its left edge. */
 .config-nav-item.active {
-  background: var(--panel);
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--go);
+  color: var(--strong);
   font-weight: 600;
 }
 
@@ -55,34 +101,70 @@
   min-width: 0;
 }
 
-/* The 8px square after a section name: unsaved changes (call) or problems (stop). */
-.config-lamp {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
+/* After a group's name: a triangle and a count for unsaved edits, a square for problems. */
+.config-nav-mark {
   flex: none;
+  gap: var(--s1);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-.config-lamp.lamp-call {
-  background: var(--lamp-call);
+/* While a search is on: how many settings in the group match, and groups with none step back. */
+.config-nav-found {
+  flex: none;
+  min-width: var(--s5);
+  padding: 0 var(--s2);
+  border-radius: var(--r-pill);
+  background: var(--go);
+  color: var(--on-go);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.config-lamp.lamp-stop {
-  background: var(--lamp-stop);
+.config-nav-item--dim {
+  color: var(--muted);
+}
+
+/* What the search found in the open group, above its settings. */
+.config-find-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s2) var(--s3);
+  margin-bottom: var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+
+.config-nav-away {
+  color: var(--muted);
 }
 
 .config-body {
   min-width: 0;
 }
 
+/* ---- sections ---- */
+
+.config-section {
+  margin-bottom: var(--s5);
+}
+
 .config-section-title {
-  font-family: var(--font-cond);
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text);
-  margin: 28px 0 6px;
+  margin: var(--s5) 0 var(--s1);
+  color: var(--strong);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.config-section-title--top {
+  margin-top: var(--s6);
+  font-size: var(--text-lg);
 }
 
 .config-section:first-child > .config-section-title {
@@ -90,45 +172,109 @@
 }
 
 .config-field-help {
+  max-width: 68ch;
+  margin: var(--s1) 0 var(--s2);
   color: var(--muted);
-  font-size: 13.5px;
-  max-width: 72ch;
-  margin: 2px 0 8px;
+  font-size: var(--text-sm);
 }
 
 .config-field-help code {
-  font-size: 12.5px;
   font-variant-ligatures: none;
 }
 
+/* ---- one setting: what it is on the left, the control on the right ----
+   The two halves wrap under each other by themselves when the row is narrower than two of them
+   (a phone, or a setting nested in an entry), so there is no breakpoint to keep in step. */
 .config-field {
-  padding: 12px 0;
-  border-bottom: 1px solid var(--rule);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--s2) var(--s5);
+  align-items: start;
+  padding: var(--s4) 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: calc(var(--shell-top) + var(--s5));
+}
+
+.config-field:last-child {
+  border-bottom: 0;
+}
+
+.config-field-text,
+.config-field-control {
+  min-width: 0;
 }
 
 .config-field-head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 12px;
+  gap: var(--s1) var(--s3);
 }
 
 .config-field-label {
-  font-size: 14px;
+  color: var(--strong);
+  font-size: var(--text-md);
   font-weight: 600;
-  color: var(--text);
+}
+
+.config-field-text .config-field-help {
+  margin: var(--s1) 0;
 }
 
 .config-field-path {
-  font-size: 12px;
-  color: var(--muted);
-  /* Long dotted paths have no spaces; let them wrap on a phone. */
+  display: block;
   min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  /* Long dotted paths have no spaces; let them wrap on a phone. */
   overflow-wrap: anywhere;
 }
 
+/* An edit that is not saved yet: an amber bar at the row's left edge and the word. */
+.config-field--found::before,
+.config-field--unsaved::before,
+.config-field--invalid::before {
+  content: '';
+  position: absolute;
+  top: var(--s4);
+  bottom: var(--s4);
+  left: calc(-1 * var(--s3));
+  width: 3px;
+  border-radius: var(--r-pill);
+  background: var(--warn);
+}
+
+.config-field--found:not(.config-field--unsaved, .config-field--invalid)::before {
+  background: var(--go);
+}
+
+.config-field--invalid::before {
+  background: var(--bad);
+}
+
+.config-found-flag {
+  padding: 0 var(--s2);
+  border: 1px solid var(--go);
+  border-radius: var(--r-pill);
+  color: var(--strong);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.config-field-flag {
+  font-size: var(--text-xs);
+}
+
+/* The row a "Show" link jumped to. */
+.config-field--flash {
+  --tone: var(--bad);
+  border-radius: var(--r-sm);
+  animation: attention var(--d-move) var(--e-out) 2;
+}
+
 .config-field-input {
-  max-width: 420px;
+  max-width: 440px;
 }
 
 .config-input {
@@ -138,24 +284,64 @@
 .config-check {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 28px;
+  gap: var(--s2);
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.config-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.config-reset {
+  display: inline-block;
+  margin-top: var(--s2);
+  font-size: var(--text-sm);
 }
 
 .config-env {
-  font-size: 13.5px;
-  margin: 6px 0 0;
+  max-width: 440px;
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
 }
 
-/* A nested section, map entry or list element: one 1px rule and 16px in from the left. */
+/* A problem the server found in one setting: a square and words, under the control. */
+.config-body .error-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.config-body .error-line::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* A nested section, map entry or list element: one hairline and a step in from the left. */
 .config-indent {
-  margin-top: 10px;
-  padding-left: 16px;
-  border-left: 1px solid var(--rule);
+  margin-top: var(--s3);
+  padding-left: var(--s4);
+  border-left: 1px solid var(--line);
+}
+
+/* ---- entries of a map or a list ---- */
+
+.config-entry {
+  padding: var(--s4) var(--s5);
 }
 
 .config-entry-focus {
-  border-color: var(--info);
+  border-color: var(--go);
+  box-shadow: 0 0 0 1px var(--go);
 }
 
 .config-entry-head {
@@ -163,7 +349,22 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: var(--s2) var(--s3);
+}
+
+.config-entry-name {
+  color: var(--strong);
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.config-entry-head .row-actions {
+  gap: var(--s2) var(--s4);
+}
+
+.config-remove {
+  color: var(--bad);
 }
 
 .project-entry-head {
@@ -176,17 +377,22 @@
 }
 
 .project-entry-summary {
-  margin: 4px 0 0;
+  margin: var(--s1) 0 0;
   overflow-wrap: anywhere;
 }
 
 .project-sections {
-  margin-top: 12px;
-  border-top: 1px solid var(--rule);
+  margin-top: var(--s3);
+  border-top: 1px solid var(--line);
+  animation: enter var(--d-enter) var(--e-out);
 }
 
 .project-subsection {
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
+}
+
+.project-subsection:last-child {
+  border-bottom: 0;
 }
 
 .project-subsection-heading {
@@ -197,35 +403,47 @@
 .project-subsection-toggle {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: var(--s3);
   width: 100%;
   min-height: 44px;
-  padding: 8px 2px;
+  padding: var(--s2) 2px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
 
-.project-subsection-toggle > span:first-child {
+/* A chevron that turns down when the subsection is open. */
+.project-subsection-toggle::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-right: 2px solid var(--muted);
+  border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform var(--d-press) var(--e-out);
+}
+
+.project-subsection-toggle[aria-expanded='true']::before {
+  transform: rotate(45deg);
+}
+
+.project-subsection-toggle > span:first-of-type {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .project-subsection-toggle:hover {
-  color: var(--accent);
+  color: var(--strong);
 }
 
 .project-subsection-content {
-  padding: 2px 2px 14px;
-}
-
-.project-subsection-content > .config-field:first-child,
-.project-subsection-content > .config-section:first-child {
-  margin-top: 0;
+  padding: 0 2px var(--s3) var(--s5);
 }
 
 .config-textarea {
@@ -238,14 +456,15 @@
   display: flex;
   align-items: end;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--s2);
+  margin-top: var(--s3);
 }
 
 .project-loop-add label {
   flex: 1 1 100%;
-  font-size: 13px;
   color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .project-loop-add select {
@@ -253,22 +472,17 @@
   max-width: 320px;
 }
 
-.config-entry-name {
-  font-size: 16px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 .config-rename,
 .config-add {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 10px 0 0;
+  gap: var(--s2);
+  margin: var(--s3) 0 0;
 }
 
-.config-add .config-input {
+.config-add .config-input,
+.config-rename .config-input {
   flex: 1 1 180px;
   max-width: 320px;
 }
@@ -281,19 +495,22 @@
 .config-list-row {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
+  gap: var(--s3);
+  padding: var(--s2) 0;
+}
+
+.config-list-row .link-button {
+  margin-top: var(--s2);
 }
 
 .config-list-input {
   flex: 1;
   min-width: 0;
-  max-width: 420px;
+  max-width: 440px;
 }
 
 .config-list-add {
-  margin-top: 10px;
+  margin-top: var(--s3);
 }
 
 .config-map-table td .config-input {
@@ -304,126 +521,348 @@
   width: 100%;
   max-width: 640px;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
+/* ---- notes above the editor ---- */
+
 .config-notes .callout {
-  margin: 0 0 12px;
+  margin: 0 0 var(--s3);
+}
+
+.config-problems button {
+  margin-left: var(--s2);
 }
 
 .config-channel-setup {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  border: 1px solid var(--rule);
-  background: var(--panel-2);
+  gap: var(--s1) var(--s2);
+  margin-bottom: var(--s5);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
 }
 
 .config-channel-setup p {
   margin: 0;
 }
 
-.config-saved {
-  margin: 0 0 8px;
+.config-skel {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: var(--s6);
 }
 
-/* The YAML tab: the file as plain monospace, no wrapping, scrolling sideways when long. */
+.config-skel .skel:first-of-type {
+  height: 420px;
+}
+
+.config-skel .skel:last-of-type {
+  height: 560px;
+}
+
+/* ---- the YAML tab: the file as plain monospace, no wrapping, scrolling sideways when long ---- */
 .config-yaml-text {
   display: block;
   width: 100%;
   min-height: 60vh;
   min-height: 60dvh;
-  padding: 10px 12px;
-  font-family: var(--mono);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--input);
+  padding: var(--s3) var(--s4);
   border: 1px solid var(--field);
-  border-radius: var(--radius-control);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
   white-space: pre;
   overflow: auto;
   tab-size: 2;
   resize: vertical;
 }
 
-/* The bar on the board: sticks to the bottom while there are unsaved edits. */
+/* ---- the bar: sticks to the bottom while there is something to say about saving ----
+   Amber triangle: unsaved edits. Red square: the save was refused. Green tick: saved. */
 .config-savebar {
   position: sticky;
-  bottom: var(--shell-bottom);
-  z-index: 5;
+  bottom: calc(var(--shell-bottom, 0px) + var(--s3));
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 20px;
-  padding: 12px 16px;
-  background: var(--board);
-  color: var(--board-text);
-  --focus: var(--lamp-call);
+  gap: var(--s2) var(--s4);
+  margin-top: var(--s5);
+  padding: var(--s3) var(--s3) var(--s3) var(--s5);
+  border: 1px solid var(--tone, var(--line));
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
 }
 
 .config-savebar-status {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  min-width: 0;
+  color: var(--strong);
   font-weight: 600;
 }
 
-.config-savebar-lamp {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  background: var(--lamp-call);
+.config-savebar-status .st {
+  font-size: var(--text-md);
 }
 
 .config-savebar-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-left: auto;
 }
 
-.config-savebar button {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 7px 14px;
-  border-radius: var(--radius-control);
+.config-savebar--saved {
+  justify-content: flex-start;
+  padding: var(--s3) var(--s5);
+  animation:
+    enter var(--d-enter) var(--e-out),
+    fade-out var(--d-exit) linear calc(var(--d-say) + var(--d-enter)) forwards;
+}
+
+/* The list of pending edits, opened from the bar: it rises above it. */
+.config-review > summary {
+  color: var(--go);
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.config-savebar button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+.config-review-list {
+  position: absolute;
+  left: calc(-1 * var(--s5));
+  bottom: calc(100% + var(--s4));
+  z-index: var(--z-menu);
+  width: min(640px, calc(100vw - 2 * var(--s4)));
+  max-height: 50vh;
+  max-height: 50dvh;
+  margin: 0;
+  padding: var(--s2) var(--s4);
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-overlay);
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  animation: enter var(--d-enter) var(--e-out);
 }
 
-.config-savebar-discard {
-  background: transparent;
-  border: 1px solid var(--board-muted);
-  color: var(--board-text);
+.config-review-list li {
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
 }
 
-.config-savebar-save {
-  background: var(--board-text);
-  border: 1px solid var(--board-text);
-  color: var(--board);
+.config-review-list li:last-child {
+  border-bottom: 0;
 }
 
-/* Under 760px, use a compact group picker instead of wrapping the full navigation. */
+.config-review-list del {
+  color: var(--muted);
+}
+
+.config-review-list ins {
+  color: var(--strong);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* ---- the Secrets tab ---- */
+
+.secrets-panel > p {
+  max-width: 70ch;
+}
+
+.secrets-panel .table td {
+  vertical-align: middle;
+}
+
+.secrets-panel .table td .small {
+  white-space: nowrap;
+}
+
+.secrets-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+
+.secret-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 440px;
+  margin-top: var(--s3);
+  white-space: normal;
+}
+
+.secret-form .form-footer {
+  padding-top: var(--s2);
+  border-top: 0;
+}
+
+.secrets-add {
+  margin-top: var(--s4);
+}
+
+.secrets-add .secret-form {
+  padding: var(--s4) var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.secrets-notice {
+  margin: 0 0 var(--s3);
+}
+
+.secrets-confirm p {
+  margin: 0 0 var(--s4);
+}
+
+.secrets-confirm ul {
+  margin: 0 0 var(--s4);
+  padding-left: var(--s5);
+  overflow-wrap: anywhere;
+}
+
+/* The secret_env field: the name input, with its status and the inline value form beneath. */
+.secret-picker .secret-form {
+  max-width: 440px;
+}
+
+/* ---- guided setup: numbered steps down a line; a finished step shows a tick ---- */
+
+.channel-setup > p {
+  max-width: 70ch;
+}
+
+.channel-setup .segmented {
+  margin: var(--s3) 0 var(--s4);
+}
+
+.channel-steps {
+  list-style: none;
+  counter-reset: step;
+  max-width: 720px;
+  margin: var(--s4) 0 0;
+  padding: 0;
+}
+
+.channel-step {
+  position: relative;
+  counter-increment: step;
+  padding: 0 0 var(--s5) calc(28px + var(--s4));
+}
+
+/* The step's number in a ring, and the line down to the next one. */
+.channel-step::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--field);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.channel-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  left: 13px;
+  border-left: 2px dashed var(--line);
+}
+
+.channel-step.is-done::before {
+  content: '✓';
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.channel-step.is-done:not(:last-child)::after {
+  border-left: 2px solid var(--good);
+}
+
+.channel-step > strong:first-of-type {
+  color: var(--strong);
+}
+
+.channel-step .field {
+  max-width: 440px;
+  margin-top: var(--s3);
+}
+
+.channel-step .btn {
+  margin-top: var(--s3);
+}
+
+.send-test {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* In a setup step the button follows the step's sentence on the same line. */
+.channel-step .send-test {
+  margin-left: var(--s2);
+}
+
+.send-test-result:empty {
+  display: none;
+}
+
+/* Under 760px, a compact group picker instead of the list. */
 @media (max-width: 760px) {
-  .config-layout {
+  .config-layout,
+  .config-skel {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: var(--s4);
+  }
+
+  .config-skel .skel:first-of-type {
+    height: 44px;
   }
 
   .config-nav-select-label {
     display: grid;
-    gap: 6px;
+    gap: var(--s1);
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+
+  .config-side {
+    position: static;
   }
 
   .config-nav {
@@ -431,15 +870,21 @@
   }
 
   .config-indent {
-    padding-left: 12px;
+    padding-left: var(--s3);
+  }
+
+  .config-entry {
+    padding: var(--s3) var(--s4);
+  }
+
+  .config-field--found::before,
+  .config-field--unsaved::before,
+  .config-field--invalid::before {
+    left: calc(-1 * var(--s2));
   }
 
   .project-entry-head {
-    gap: 6px 12px;
-  }
-
-  .project-entry-focus {
-    scroll-margin-top: calc(var(--topbar-h) + 12px);
+    gap: var(--s2) var(--s3);
   }
 
   .project-entry-title {
@@ -453,13 +898,72 @@
   .project-subsection-toggle {
     align-items: flex-start;
   }
+
+  .project-subsection-toggle::before {
+    margin-top: var(--s2);
+  }
+
+  .project-subsection-content {
+    padding-left: 2px;
+  }
+
+  .config-savebar {
+    padding: var(--s3);
+  }
+
+  .config-savebar-actions {
+    width: 100%;
+  }
+
+  .config-savebar-actions .btn {
+    flex: 1;
+  }
+
+  .config-review-list {
+    left: 0;
+  }
+
+  .secrets-actions {
+    justify-content: flex-end;
+  }
+
+  /* A card is as wide as the screen, so a long setting path wraps instead of pushing it wider. */
+  .secrets-panel .table td,
+  .secrets-panel .table td .small {
+    white-space: normal;
+    min-width: 0;
+  }
+
+  /* The value form drops under the row's buttons instead of squeezing beside the label. */
+  .secrets-panel .table td[data-label='Actions'] {
+    flex-wrap: wrap;
+  }
+
+  .secret-form {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
 }
 
-/* The secret_env field: the name input, with its status and the inline value form beneath. */
-.secret-picker .inline-form {
-  max-width: 420px;
-}
+@media (prefers-reduced-motion: reduce) {
+  .config-nav-item,
+  .project-subsection-toggle::before {
+    transition: none;
+  }
 
-/* Guided channel setup and the per-entry "Send test" button on the Config page. */
-.channel-setup .segmented { margin: 0.75rem 0; }
-.send-test { display: inline-flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .project-sections,
+  .config-review-list {
+    animation: fade-in var(--d-exit) linear;
+  }
+
+  .config-savebar--saved {
+    animation:
+      fade-in var(--d-exit) linear,
+      fade-out var(--d-exit) linear calc(var(--d-say) + var(--d-enter)) forwards;
+  }
+
+  .config-field--flash {
+    animation: attention-still var(--d-say) step-end 1;
+  }
+}

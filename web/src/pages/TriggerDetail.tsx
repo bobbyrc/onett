@@ -5,17 +5,22 @@ import type { TriggerFiring } from '../types';
 import { useCan } from '../auth';
 import { Button } from '../components/Button';
 import { ErrorLine } from '../components/ErrorLine';
+import { ListState } from '../components/ops/ListState';
+import { LoadProblem } from '../components/ops/LoadProblem';
+import { Skeleton } from '../components/ops/Skeleton';
+import { StatePill } from '../components/ops/StatePill';
+import { Verdict } from '../components/ops/Verdict';
 import { NotFound, isNotFound } from '../components/NotFound';
 import { PageHeader } from '../components/PageHeader';
 import { RelTime } from '../components/RelTime';
 import { Table, type Column } from '../components/Table';
 import { TriggerDialog } from '../components/TriggerDialog';
 import { useNow } from '../lib/clock';
-import { cx, safeHref } from '../lib/format';
+import { safeHref } from '../lib/format';
 import { repoUrl } from '../lib/projects';
 import { formatRelative, parseTime } from '../lib/time';
 import { describeCron } from '../lib/triggerSchedule';
-import { firingWhy, formatDayTime, outcomeTone, runNote, triggerStatus } from '../lib/triggers';
+import { firingWhy, formatDayTime, outcomeTone, runNote, triggerStatus, zoneWords } from '../lib/triggers';
 import { useProjects } from '../queries';
 import { useDeleteTrigger, usePatchTrigger, useRunTrigger, useTrigger, useTriggerFirings } from '../triggerQueries';
 
@@ -48,8 +53,11 @@ export function TriggerDetail() {
     return () => window.clearTimeout(timer);
   }, [asking]);
 
-  if (detail.isError) return isNotFound(detail.error) ? <NotFound what="trigger" /> : <ErrorLine error={detail.error} />;
-  if (!detail.data) return <p className="muted">Loading trigger…</p>;
+  // A failed refresh keeps the trigger that already loaded; only a first load, or a trigger that
+  // is gone, replaces the page.
+  if (detail.isError && (!detail.data || isNotFound(detail.error)))
+    return isNotFound(detail.error) ? <NotFound what="trigger" /> : <ErrorLine error={detail.error} />;
+  if (!detail.data) return <Skeleton what="trigger" rows={3} />;
 
   const t = detail.data;
   const status = triggerStatus(t);
@@ -104,10 +112,7 @@ export function TriggerDetail() {
       wide: true,
       cell: (f) => (
         <div className="trg-outcome">
-          <span className={cx('pill', `tone-${outcomeTone(f.outcome)}`)}>
-            <span className="dot" aria-hidden="true" />
-            {f.outcome}
-          </span>
+          <StatePill tone={outcomeTone(f.outcome)}>{f.outcome}</StatePill>
           {f.reason ? <span className="trg-rel">{f.reason}</span> : null}
         </div>
       ),
@@ -116,13 +121,36 @@ export function TriggerDetail() {
 
   const next = parseTime(t.next_run_at);
   const since = parseTime(t.issues_after);
+  // The page's one sentence: what fires next, or why nothing will.
+  const verdict = !t.enabled ? (
+    <Verdict tone="muted" main="Off" rest="It does not fire until it is turned on." />
+  ) : schedule ? (
+    next ? (
+      <Verdict
+        tone="info"
+        main={next.getTime() <= now ? 'Due now' : `Next firing ${formatRelative(next, now)}`}
+        rest={`${formatDayTime(next, t.time_zone)} · ${zoneWords(t.time_zone)}`}
+      />
+    ) : (
+      <Verdict tone="muted" main="No next firing reported" />
+    )
+  ) : (
+    <Verdict
+      tone="info"
+      main="Waiting for the next issue"
+      rest={`in ${repo || t.project}${t.label ? `, labelled ${t.label}` : ''}`}
+    />
+  );
 
   return (
     <>
+      <Link className="ops-back" to="/triggers">
+        <span aria-hidden="true">←</span> All triggers
+      </Link>
       <PageHeader
         title={
           <>
-            {t.name} <span className={cx('pill', `tone-${status.tone}`)}><span className="dot" aria-hidden="true" />{status.word}</span>
+            {t.name} <StatePill tone={status.tone}>{status.word}</StatePill>
           </>
         }
         actions={
@@ -150,17 +178,27 @@ export function TriggerDetail() {
         </span>
         {t.conversation_id ? <Link to={`/chat/${t.conversation_id}`}>Open conversation</Link> : null}
       </p>
+      {canAdminister ? null : (
+        <p className="callout callout-muted ops-why">
+          Only an owner can add or change triggers.
+          <span> A trigger starts the orchestrator by itself, so only a signed-in owner may create, edit, fire, turn on or off, or delete one.</span>
+        </p>
+      )}
       {asking ? (
-        <p className="muted small trg-note" role="status">
+        <p className="ops-said" role="status">
           Deletes the trigger and its firing history. Its conversation stays in Chat.
         </p>
       ) : null}
       {note ? (
-        <p className="muted small trg-note" role="status">
+        <p className="ops-said" role="status">
           {note}
         </p>
       ) : null}
       <ErrorLine error={run.error ?? patch.error ?? remove.error} />
+      {detail.isError ? (
+        <LoadProblem what="trigger" error={detail.error} unreachable={false} stale="Showing the last loaded results." onRetry={() => void detail.refetch()} />
+      ) : null}
+      {verdict}
       <dl className="meta">
         {schedule ? (
           <>
@@ -171,18 +209,6 @@ export function TriggerDetail() {
             <div className="meta-item">
               <dt>Time zone</dt>
               <dd>{t.time_zone || "Daemon's time zone"}</dd>
-            </div>
-            <div className="meta-item">
-              <dt>Next firing</dt>
-              <dd>
-                {next ? (
-                  <>
-                    {formatDayTime(next, t.time_zone)} <span className="muted trg-rel">{formatRelative(next, now)}</span>
-                  </>
-                ) : (
-                  <span className="muted">none while it is off</span>
-                )}
-              </dd>
             </div>
             <div className="meta-item">
               <dt>Cron</dt>
@@ -226,12 +252,14 @@ export function TriggerDetail() {
       </section>
       <section className="section">
         <h2>
-          Firings <span className="section-note">newest first</span>
+          Firings{' '}
+          <span className="section-note">
+            newest first{(firings.data?.length ?? 0) === 200 ? ' · the newest 200' : ''}
+          </span>
         </h2>
-        {firings.isSuccess ? (
-          <Table columns={columns} rows={firings.data} rowKey={(f) => f.id} empty="This trigger has not fired yet." />
-        ) : null}
-        <ErrorLine error={firings.error} />
+        <ListState query={firings} what="firings" rows={4}>
+          {(rows) => <Table columns={columns} rows={rows} rowKey={(f) => f.id} empty="This trigger has not fired yet." />}
+        </ListState>
       </section>
       {editing ? <TriggerDialog trigger={t} onClose={() => setEditing(false)} /> : null}
     </>

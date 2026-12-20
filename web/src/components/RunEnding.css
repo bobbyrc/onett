@@ -1,15 +1,26 @@
-/* The ending note on Run detail: lamp, word and sentence on the left, actions on the right. On a
-   phone the actions wrap under the text. Tokens come from styles.css. */
+/* Why a run ended: the state's mark and word, one plain sentence, the raw error under it, and
+   the next steps on the right (under the text on a phone). */
 .run-ending {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 8px 16px;
-  margin: 0 0 16px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  background: var(--panel);
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.run-ending--stop {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+}
+
+.run-ending--call {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 8%, var(--surface));
 }
 
 .run-ending-main {
@@ -21,39 +32,17 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 8px;
+  gap: 0 var(--s2);
   margin: 0;
 }
 
-.run-ending-lamp {
-  width: 10px;
-  height: 10px;
-  flex: none;
+.run-ending-mark {
   align-self: center;
 }
 
-.run-ending-lamp--done {
-  background: var(--lamp-done);
-}
-
-.run-ending-lamp--stop {
-  background: var(--lamp-stop);
-}
-
-.run-ending-lamp--call {
-  background: var(--lamp-call);
-}
-
-.run-ending-lamp--off {
-  background: var(--lamp-off-light);
-}
-
 .run-ending-word {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--strong);
 }
 
 .run-ending-sentence {
@@ -62,20 +51,20 @@
 }
 
 .run-ending-summary {
-  margin-top: 4px;
+  margin-top: var(--s1);
 }
 
 .run-ending-error {
-  margin-top: 6px;
+  margin-top: var(--s2);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .run-ending-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: var(--s2) var(--s3);
 }
 
 @media (max-width: 759px), (pointer: coarse) {
@@ -84,6 +73,6 @@
   .run-ending-actions .link-button {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: calc(var(--s7) - var(--s1));
   }
 }
