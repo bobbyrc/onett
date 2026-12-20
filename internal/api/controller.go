@@ -44,6 +44,9 @@ type Controller interface {
 	TaskConversation(ctx context.Context, taskID string) (domain.TaskConversation, error)
 	// AgentConversations lists the task agents the owner can talk to, open ones first.
 	AgentConversations(ctx context.Context) ([]domain.AgentConversation, error)
+	// TaskChange returns what the task's pull request changes and what CI said about it, as far
+	// as onett already knows. It never calls the code host. A field onett does not know is nil.
+	TaskChange(ctx context.Context, taskID string) (domain.TaskChange, error)
 	// SendTaskMessage sends text to the agent that works on taskID. A live agent that takes input
 	// gets it at once; otherwise it is queued and the agent resumes its session with it. author is
 	// stored on the message: "" for the owner, domain.AuthorOrchestrator for the API token.

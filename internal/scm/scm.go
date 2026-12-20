@@ -26,6 +26,24 @@ const (
 	CIFailure CIState = "failure"
 )
 
+// CheckStatus is the result of one CI check.
+type CheckStatus string
+
+const (
+	CheckPassed  CheckStatus = "passed"
+	CheckFailed  CheckStatus = "failed"
+	CheckRunning CheckStatus = "running"
+	CheckSkipped CheckStatus = "skipped"
+)
+
+// Check is one CI check on a PR's head commit. Duration is zero when the code host does not say
+// how long it ran, or it has not finished.
+type Check struct {
+	Name     string
+	Status   CheckStatus
+	Duration time.Duration
+}
+
 type PR struct {
 	Number     int
 	URL        string
@@ -36,7 +54,10 @@ type PR struct {
 	Mergeable  string // "mergeable", "conflicting", "unknown"
 	CI         CIState
 	FailingCI  []string // names of failing checks
-	Labels     []string
+	// Checks are the checks on the head commit. Nil means the code host does not report them;
+	// empty and non-nil means it reports that there are none.
+	Checks []Check
+	Labels []string
 }
 
 type Issue struct {

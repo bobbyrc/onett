@@ -429,6 +429,26 @@ export interface TaskConversation {
   reason?: string;
 }
 
+export interface TaskChangeFile {
+  path: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface TaskCheck {
+  name: string;
+  status: 'passed' | 'failed' | 'running' | 'skipped';
+  duration_ms?: number;
+}
+
+// files and checks are each absent when onett does not know them; an empty array means none.
+export interface TaskChange {
+  head_sha?: string;
+  files?: TaskChangeFile[];
+  files_truncated: boolean;
+  checks?: TaskCheck[];
+}
+
 export interface AgentConversation {
   task_id: string;
   title: string;
