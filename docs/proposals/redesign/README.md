@@ -2,13 +2,184 @@
 
 A design proposal for the whole web UI. Design only: no product code is changed.
 
-**Status: round 1 was rejected; round 2 is waiting for the owner's choice.** The owner found the
-three round 1 directions (Ledger, Workbench, Console) too far from what they want: "truly stunning
-and spectacular", "incredibly intuitive", with effects that "help the user understand what's going
-on and how to use the app". Round 2 answers that with two live prototypes. Round 1 is kept below
-for the record.
+**Status: four candidates are waiting for the owner's choice.** Round 1 (three quiet directions)
+was rejected. Round 2 produced two live prototypes, **Line** and **Pulse**, which the owner kept
+and asked to see more beside: "Really think hard about the UX and what is helpful for a user, and
+the best way to display that." Round 3 therefore starts from what an owner does with onett, judges
+Line and Pulse against it, and adds two prototypes, **Inbox** and **Thread**, aimed at where they
+fall short.
 
-## Round 2: two live prototypes
+| Open this file in a browser | Direction | The home screen is |
+|---|---|---|
+| [`round2/line/index.html`](round2/line/index.html) | Line ([notes](round2/line/README.md)) | a lit track of nine stages; every task is a token travelling along it |
+| [`round2/pulse/index.html`](round2/pulse/index.html) | Pulse ([notes](round2/pulse/README.md)) | one huge sentence, a page whose light matches it, and a deck of cards |
+| [`round3/inbox/index.html`](round3/inbox/index.html) | Inbox ([notes](round3/inbox/README.md)) | a queue of decisions, each complete enough to decide in place |
+| [`round3/thread/index.html`](round3/thread/index.html) | Thread ([notes](round3/thread/README.md)) | the conversation with the orchestrator; work and decisions appear in it |
+
+**Recommendation: Inbox.** The table under [The four against the jobs](#the-four-against-the-jobs)
+is the reason.
+
+## The owner's jobs
+
+Taken from `README.md`, `docs/design.md`, `docs/ui.md` and the current pages. Onett is built to run
+without its owner, so the owner mostly arrives because onett called (a notification) or to hand
+over work. The order is by how often a job happens and what it costs when it is slow. The order is
+a judgement from how the product works; nothing here was measured on real use.
+
+| # | Job | How often; what slowness costs | What the owner needs to see | Fewest steps possible |
+|---|---|---|---|---|
+| 1 | **See that the factory is healthy**, or that it is stuck, paused, cut off or near its budget | many times a day; must take a second | one sentence, what waits, whether work moves, today's cost against the daily budget | 0: it is on the home screen |
+| 2 | **Decide what onett waits on**: approve or reject a merge, approve a command an agent asks to run | whenever a change is risky; the task stands still until decided, and a command request expires after 5 minutes | why onett asks (the rules that raised the risk), what changed, what the checks and the reviewer agent said, which commit the approval covers | 1: the evidence is already open, press the button |
+| 3 | **Find out why something stopped and what to do** (an agent denied, setup failed, a release rolled back, a loop failing) | less often, but it blocks work, sometimes many tasks at once | what was attempted, the reason in plain words, what each choice does, the next step | 1 |
+| 4 | **Hand onett new work**: a task, a goal (a bigger outcome the orchestrator splits into tasks), or a message to the orchestrator | daily; friction here means the factory sits idle | where to type, which project, what kind | 1: type, Enter |
+| 5 | **Follow one task's story** from start to shipped, with retries and rollbacks | when curious or after a failure | the stages, what happened when, the agent's output | 1 from wherever the task is shown |
+| 6 | **Do 2 or 3 on a phone, after a notification**: land on the one thing, decide, leave | a large share of 2 and 3 | that one decision with its evidence, buttons in reach of a thumb | 1 after the link opens |
+| 7 | **Stop everything now** (pause the line) | rare, urgent | a control that is always reachable | 1 or 2 |
+| 8 | **First run and setup**: add a project, agents, how to be reached, policy, secrets; later config and triggers | rare, high stakes, and a new user's first impression | what to do next, and what the product will then do by itself | guided, one step at a time |
+
+Two corrections to the list this round started from:
+
+- The current UI already shows part of the evidence for an approval (risk reasons, the commit, a
+  summary of the change and the reviewer's summary), but on the task page, one click from the
+  Overview, and it has no list of changed files or check results. The API does not provide those
+  two today.
+- A command approval is the most time-critical decision: it expires five minutes after it is
+  asked (`docs/design.md`, "One-time command approvals"). That makes job 6 matter more than it
+  looks.
+
+### How Line and Pulse do against the jobs
+
+Both are strong at job 1, which is what round 2 was asked for, and weak at most of the rest:
+
+- **Job 2.** The button is on the home screen, so approving is one click, but the only evidence
+  is one sentence ("Touches infra/secrets/**"). Nothing in either prototype shows what changed or
+  what the checks and the reviewer said. One click to approve blind is worse than two clicks to
+  approve informed. There is also no Reject.
+- **Job 3.** A denial shows its reason and a Retry button, which is good. Neither says what Retry
+  will do or what the other choice is, and a rollback card offers only "Open task": no next step,
+  and no way to clear it.
+- **Job 4.** Neither home screen has a way to start work. The path is Chat, then type: two steps,
+  and only as a message.
+- **Job 5.** One click, but the task page shows the stages and the output, with no times and no
+  record of retries.
+- **Job 6.** Line puts "Needs you" first on a phone. In Pulse only the top card of the deck can
+  be acted on, so the decision you were notified about may be behind another one.
+- **Job 7.** On a phone both hide the Pause button and offer no other.
+- **Job 8.** Neither has a first-run state. Pulse would say "All clear." to a new user with
+  nothing set up.
+- **A busy day.** Line stacks tokens under a stage and runs out of room at about four. Pulse
+  becomes a long scroll of cards.
+
+So round 3 aims at jobs 2, 3, 4, 6 and 8, and keeps job 1 as good as it was.
+
+### Why these two directions
+
+- **Inbox** takes the costliest jobs (2, 3 and 6) and makes them the home screen: a queue, and
+  the selected item shown in full, decided in place, by key or thumb. Job 4 gets one input that is
+  always there. Job 1 is a sentence and a strip of counts, which also fits a busy day.
+- **Thread** takes job 4 and makes it the home screen: you say what you want and ask what you
+  wonder about. Decisions come to you as cards in the same conversation. It builds on the Chat
+  page that already exists.
+
+Considered and not built: a map of projects against stages. It answers Line's crowding problem,
+but it is a better job 1, which is already the best-served job; its useful part (counts per stage,
+tasks listed by project) is inside Inbox's strip and lists. A per-task story view is in both new
+prototypes as the task page, since it serves job 5 only.
+
+## The four against the jobs
+
+Steps are clicks, taps or key presses after the home screen is open; typing the words is not
+counted. "Blind" means the evidence is not on screen when the button is pressed.
+
+| Job | Today's UI | Line | Pulse | Inbox | Thread |
+|---|---|---|---|---|---|
+| 1. Is it healthy? | 0 | 0; best view of where each task is | 0; fastest to read | 0; sentence, counts per stage, budget warning | 0 on desktop; on a phone the sentence is there, the stages are 1 tap away |
+| 2. Approve a risky merge | 2 (Review, Approve); files and checks on GitHub | 1, blind | 1, blind | **1** (`A` or the button); evidence already open; the next decision opens by itself | 1 if the card is in view, else 2 (tray chip, button) |
+| 2. Reject it | 2 | not possible | not possible | 1 (`X`) | 1 or 2 |
+| 3. An agent was stopped | 1 (Retry on the Overview row, with the error) | 1; reason only | 1; reason only | **1** (`R`); what was tried, why, what each choice does | 1 or 2; or ask "why" in words and press Retry in the answer |
+| 3. A release rolled back | read the incident task | no next step shown | no next step shown | 1 (Acknowledge); timed steps, what is live now, what to do next | same card, 1 or 2 |
+| 4. Start a task | 3 or more (Tasks, New task, fill, create) | 2, as a chat message only | 2, as a chat message only | **1** (Enter; `N` puts the cursor there) | **1** (Enter) |
+| 5. One task's story | 1; stages, runs, attempt notes | 1; stages and output | 1; stages and output | 1; stages, timed story with retries and rollback, output, and its decision | 1; the same page |
+| 6. Phone, from a notification | 1, on the task page | 1, blind | 1, blind; may be behind another card | **1**; the link opens that decision alone, buttons fixed in reach | 2; lands in the conversation, chip then button |
+| 7. Pause on a phone | in the navigation drawer's footer | not reachable | not reachable | 2 (account menu) | 2 (account menu) |
+| 8. First run | a five-step checklist | not designed | not designed | 3 lit steps; 2 clicks to a first running task | the orchestrator greets and asks; 2 clicks |
+| A busy day (30 tasks, 5 waiting) | lanes per project | runs out of room | long scroll; one card at a time | fits: counts, five rows, lists by project | fits, but five cards are spread through the thread |
+
+**Verdict.** Inbox is first or equal first on every job except the glance, where Line shows more
+and Pulse reads faster. Thread equals Inbox at starting work and is the only one where you can ask
+"why", but it is a step slower at every decision, depends on an agent turn (seconds, and budget)
+for answers, and needs the most new machinery.
+
+**Recommendation: Inbox**, for three reasons. It makes the costliest job, deciding, one informed
+step on desktop and phone. It is the only one that was designed for the busy day and the first
+run and holds up in both. And it needs the least that does not exist yet.
+
+The four are not exclusive, because round 3 separates two choices that rounds 1 and 2 mixed:
+
+- **How the product is organised**: Inbox or Thread (or the dashboards of Line and Pulse).
+- **How it looks and moves**: Inbox and Thread both wear Line's look here, on purpose, so that
+  only the organisation differs. Pulse's look (big condensed type, light behind the page) fits
+  either.
+- Sensible mixes: Inbox with Line's full track as the opened-up view of its strip; Inbox with
+  Thread's conversation as its Chat page, keeping the rule that typing never approves.
+
+**What every option needs decided, because this stream may not change the API:**
+
+1. The full evidence card needs two things the API does not give today: the changed files with
+   their sizes, and the CI checks with their results. Without them the card shows the risk
+   reasons, the change summary, the reviewer's summary and the commit.
+2. "Acknowledge" on a rollback is new behaviour. Today nothing waits on the owner after a
+   rollback; the card could be dismissed in the browser only.
+
+## Round 3: Inbox and Thread
+
+Same format as round 2: one HTML file per direction, shared scripts (`round3/proto.js` is the fake
+factory, `round3/kit.js` the shared pieces, `<direction>/app.js` the direction), one shared
+stylesheet (`round3/kit.css`) plus a layout file each. No inline script, no network request, no
+package. Open the files from a checkout, because the fonts load from `web/src/assets/fonts`.
+
+"Prototype controls" (bottom right; top right on Thread's phone layout) choose the fake data:
+
+- **A normal day**: round 2's 44-second script, unchanged: a run starts and streams, a task goes
+  through PR, CI and review, an agent is denied, a high-risk merge waits and is approved (by the
+  script at 17 s, or by you first), a release ships, another fails its health check and is rolled
+  back.
+- **A busy day**: 30 tasks on 4 projects drifting forward, 11 shipped, 5 things waiting (two
+  merges, a command, a denied agent, a failed setup), 87% of the daily budget spent.
+- **First run**: no project and no task. Nothing happens until you add a project and give a task.
+
+Things to try in both: decide each kind of card; start work from the home screen; open a task for
+its story; Pause the line; Drop the connection; the theme switch in the account menu; a 390 px
+wide window. In Inbox: the keys `J` `K` `A` `X` `R` `N`, a stage of the strip, and
+`index.html#/need/c` as the link a notification would carry. In Thread: ask "Why is ... blocked?",
+ask it to "approve the merge", scroll up while it writes.
+
+`round3/shots/` holds 31 stills named `<direction>-<moment>-<desktop|phone>-<light|dark>.png`.
+
+### Checks run on round 3
+
+Headless Chromium, both directions, 1440 px and 390 px, light and dark, 116 renders over 29
+moments (normal day, busy day, first run, paused, offline, each kind of decision, new work, the
+task page):
+
+- **Passed:** text contrast at least 4.5:1 (3:1 for large text, control borders and status
+  marks); no horizontal overflow; no clipped label; targets at least 24 px; no text under 12 px;
+  no script error; no network request; page height stable once things settle.
+- **The jobs, walked by script:** in Inbox, `R` then `A` cleared both decisions and showed
+  "Nothing needs you"; `N`, typing and Enter queued a task; first run took two clicks to a queued
+  task. In Thread, the card's button approved and left a receipt; typing queued a task; typing
+  "approve the merge" approved nothing. Same results with reduced motion.
+- **Keyboard:** every control is reachable with Tab and shows a focus ring; opening a queue row
+  moves focus to its decision.
+- **Reduced motion:** no moving animation runs; states keep their colour, shape and words.
+- **Smoothness:** 18 s of live play at 2.5x speed, normal and busy day, both widths: every frame
+  within 16.8 ms, none dropped.
+- **Layout shift** (the browser's score for boxes that move): at most 0.05 on desktop for both;
+  on a phone 0 to 0.01 for Thread and 0.5 to 0.7 for Inbox, where rows joining and leaving the
+  queue push the lists under them (the rows slide, they do not jump).
+- **Not checked:** Safari and Firefox, a real phone, a screen reader, real notification links.
+
+## Round 2: Line and Pulse
 
 | Open this file in a browser | Direction | The idea |
 |---|---|---|
@@ -82,7 +253,7 @@ In headless Chromium, both directions, 1440 px and 390 px, light and dark, at 11
 - **Not checked:** Safari and Firefox, a real phone, a screen reader, and battery cost of Pulse's
   backdrop.
 
-### Recommendation for round 2: Line
+### Recommendation within round 2: Line
 
 The brief asks for the task flow as the central live visual and for effects that explain what is
 happening. Line is that literally: position on the track is the state, so the motion carries
