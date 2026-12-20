@@ -758,6 +758,33 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /tasks/{id}/change:
+    get:
+      operationId: getTaskChange
+      tags: [tasks]
+      summary: Read what a task's pull request changes and what CI said.
+      description: |
+        Answers from what the PR shepherd last read: it never calls the code host. `files` and
+        `checks` are left out when onett does not know them (no pull request, the code host could
+        not be read, or no checks reported); an empty array means there are none. `files_truncated`
+        is true when the pull request changes more files than `files` lists (at most 200).
+        `checks` is also left out when the last reading is older than three shepherd passes.
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: What the pull request changes and what CI said.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskChange'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /tasks/{id}/messages:
     post:
       operationId: sendTaskMessage
@@ -4584,6 +4611,52 @@ components:
         reason:
           type: string
           description: Why `can_send` is false.
+
+    TaskChange:
+      type: object
+      description: What a task's pull request changes and what CI said about its head commit.
+      required: [files_truncated]
+      properties:
+        head_sha:
+          type: string
+          description: The pull request's head commit that files and checks describe.
+        files:
+          type: array
+          description: Left out when unknown; empty when the pull request changes no files. At most 200.
+          items:
+            $ref: '#/components/schemas/TaskChangeFile'
+        files_truncated:
+          type: boolean
+          description: True when the pull request changes more files than `files` lists.
+        checks:
+          type: array
+          description: Left out when unknown; empty when the head commit has no checks.
+          items:
+            $ref: '#/components/schemas/TaskCheck'
+
+    TaskChangeFile:
+      type: object
+      required: [path, additions, deletions]
+      properties:
+        path:
+          type: string
+        additions:
+          type: integer
+        deletions:
+          type: integer
+
+    TaskCheck:
+      type: object
+      required: [name, status]
+      properties:
+        name:
+          type: string
+        status:
+          type: string
+          enum: [passed, failed, running, skipped]
+        duration_ms:
+          type: integer
+          description: Left out when unknown.
 
     AgentConversation:
       type: object

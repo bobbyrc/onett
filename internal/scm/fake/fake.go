@@ -35,7 +35,9 @@ type Fake struct {
 	HeadSHA func(branch string) string
 	// MergeErr, when set, is returned by MergePR and nothing merges.
 	MergeErr error
-	next     int
+	// GetErr, when set, is returned by GetPR.
+	GetErr error
+	next   int
 }
 
 var _ scm.SCM = (*Fake)(nil)
@@ -63,6 +65,18 @@ func (f *Fake) SetCI(number int, state scm.CIState, failing ...string) {
 	}
 	pr.CI = state
 	pr.FailingCI = append([]string(nil), failing...)
+}
+
+// SetChecks sets the individual checks GetPR reports for PR number. Until it is called they are
+// nil, as for a code host that does not report checks. It panics if the PR does not exist.
+func (f *Fake) SetChecks(number int, checks ...scm.Check) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr, ok := f.PRs[number]
+	if !ok {
+		panic(fmt.Sprintf("fake: SetChecks: no PR #%d", number))
+	}
+	pr.Checks = append([]scm.Check{}, checks...)
 }
 
 // AddIssue creates an open issue with the given title, body and labels, and returns it.
@@ -126,6 +140,9 @@ func (f *Fake) refreshHeadLocked(pr *scm.PR) {
 func (f *Fake) GetPR(_ context.Context, number int) (scm.PR, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.GetErr != nil {
+		return scm.PR{}, fmt.Errorf("fake: PR #%d: %w", number, f.GetErr)
+	}
 	pr, ok := f.PRs[number]
 	if !ok {
 		return scm.PR{}, fmt.Errorf("fake: PR #%d: %w", number, ErrNotFound)
@@ -345,6 +362,9 @@ func contains(list []string, s string) bool {
 func clonePR(pr scm.PR) scm.PR {
 	pr.FailingCI = append([]string(nil), pr.FailingCI...)
 	pr.Labels = append([]string(nil), pr.Labels...)
+	if pr.Checks != nil {
+		pr.Checks = append([]scm.Check{}, pr.Checks...)
+	}
 	return pr
 }
 

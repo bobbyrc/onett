@@ -527,6 +527,33 @@ type TaskConversation struct {
 	Reason       string        `json:"reason,omitempty"` // why CanSend is false
 }
 
+// TaskChange is what a task's pull request changes and what CI said about its head commit, for
+// the owner deciding on a merge. Files and Checks are each nil when onett does not know them,
+// and empty but not nil when it knows there are none: the JSON omits the first and sends [] for
+// the second (omitzero drops only a nil slice).
+type TaskChange struct {
+	HeadSHA string           `json:"head_sha,omitempty"`
+	Files   []TaskChangeFile `json:"files,omitzero"`
+	// FilesTruncated is true when the change has more files than Files lists.
+	FilesTruncated bool        `json:"files_truncated"`
+	Checks         []TaskCheck `json:"checks,omitzero"`
+}
+
+// TaskChangeFile is one changed file with its line counts.
+type TaskChangeFile struct {
+	Path      string `json:"path"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
+// TaskCheck is one CI check. Status is "passed", "failed", "running" or "skipped". DurationMS
+// is left out when the code host does not say how long the check ran.
+type TaskCheck struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+}
+
 // AgentConversation is one row in the list of task agent conversations.
 type AgentConversation struct {
 	TaskID     string     `json:"task_id"`

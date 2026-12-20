@@ -277,6 +277,17 @@ func (s *server) taskConversation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tc)
 }
 
+// taskChange shows what the engine already knows about the task's pull request. It reads no
+// request body and takes no decision.
+func (s *server) taskChange(w http.ResponseWriter, r *http.Request) {
+	tc, err := s.opts.Controller.TaskChange(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tc)
+}
+
 // sendTaskMessage lets a person, the owner's CLI or the orchestrator message a task agent. The
 // agent token's messages are stored with author "orchestrator", so they never pass for the
 // owner's. Editing and cancelling queued messages stay for a person only.

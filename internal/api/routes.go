@@ -31,6 +31,7 @@ func (s *server) apiRoutes(r chi.Router) {
 	s.operate(r, http.MethodPost, "/tasks", s.createTask)
 	s.readWorker(r, "/tasks/{id}", s.getTask)
 	s.read(r, "/tasks/{id}/conversation", s.taskConversation)
+	s.read(r, "/tasks/{id}/change", s.taskChange)
 	s.read(r, "/agent-conversations", s.agentConversations)
 	s.operate(r, http.MethodPost, "/tasks/{id}/messages", s.sendTaskMessage)
 	s.operate(r, http.MethodPost, "/tasks/{id}/conversation/flush", s.flushTaskMessages)
