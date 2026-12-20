@@ -575,6 +575,10 @@ function SendNow({ onClick, pending }: { onClick: () => void; pending: boolean }
 
 const uniq = (ids: (string | undefined)[]): string[] => [...new Set(ids.filter((x): x is string => !!x))];
 
+/** Whether every run's log is in: a finished run's read has answered, and the live run has its first lines. Until then the transcript's rows do not animate in. A failed read leaves it false; the thread then simply stays still. */
+const logsIn = (runIds: string[], logs: Record<string, unknown[]>, liveRunId?: string) =>
+  runIds.every((id) => (id === liveRunId ? (logs[id]?.length ?? 0) > 0 : logs[id] !== undefined));
+
 // ---- the orchestrator's thread ----
 
 function OrchestratorThread({
@@ -769,6 +773,7 @@ function OrchestratorThread({
           view={view}
           agentLabel="Orchestrator"
           afterRun={createdBy}
+          settled={logsIn(runIds, logs, liveRunId)}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
           turnErrorActions={
             canOperate
@@ -981,6 +986,7 @@ function TaskThread({
           }
           liveRunId={liveRunId}
           runTokens={tokensByRun(conv?.runs ?? [])}
+          settled={logsIn((conv?.runs ?? []).map((r) => r.id), logs, liveRunId)}
         />
         <TurnActivity
           runId={liveRunId ?? conv?.runs?.[conv.runs.length - 1]?.id}

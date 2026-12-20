@@ -1,18 +1,21 @@
 import { createContext, useContext, useEffect, useRef, useState, type RefObject } from 'react';
 
 /**
- * Whether a list has painted once. Rows read it when they mount: a row that mounts with the list
+ * Whether a list has painted once with its history in. Rows read it when they mount: a row that mounts with the list
  * stays still, a row that arrives later animates in (so opening a thread does not animate its
  * whole history, but a new message does).
  */
 export const ArmedContext = createContext<RefObject<boolean> | null>(null);
 
-/** The ref a list gives to ArmedContext: false during its first render, true afterwards. */
-export function useArmed(): RefObject<boolean> {
+/**
+ * The ref a list gives to ArmedContext: false until the list has painted once with `ready` true,
+ * true from then on. A list that fills in from a second request passes `ready` false until it has.
+ */
+export function useArmed(ready = true): RefObject<boolean> {
   const armed = useRef(false);
   useEffect(() => {
-    armed.current = true;
-  }, []);
+    if (ready) armed.current = true;
+  });
   return armed;
 }
 

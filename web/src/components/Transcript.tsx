@@ -64,6 +64,8 @@ export interface TranscriptProps {
   liveRunId?: string;
   /** Tokens each run used (input + output). The log has no per-call counts, so the total shows on the run's last tool row. */
   runTokens?: Record<string, number>;
+  /** False while the thread's history is still loading, so rows that fill in then do not animate. Default true. */
+  settled?: boolean;
 }
 
 /** A run of agent entries, or an owner's turn, laid out as a conversation or as terminal lines. */
@@ -91,7 +93,7 @@ function runEnd(entries: Entry[], i: number, afterRun: TranscriptProps['afterRun
   return afterRun(runId);
 }
 
-function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnErrorActions, liveRunId, runTokens }: TranscriptProps) {
+function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnErrorActions, liveRunId, runTokens, settled = true }: TranscriptProps) {
   const blocks = groupToolRuns(entries);
   const turns = turnWork(entries, liveRunId);
   // Each run's last tool entry: only there does the run's token total show, once.
@@ -100,7 +102,7 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
   const tokensEndingAt = (e: ToolEntry) => (e.runId && lastToolOf.get(e.runId) === e.id ? runTokens?.[e.runId] : undefined);
   // Turns the reader has flipped. A finished turn starts collapsed; its toggle is keyed by its first work entry.
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
-  const armed = useArmed();
+  const armed = useArmed(settled);
   // Index in `entries` of each block's last entry, so afterRun and the agent label see the same neighbours.
   let end = -1;
   return (
@@ -133,15 +135,25 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
         return (
           <Fragment key={b.type === 'run' ? b.id : b.entry.id}>
             {toggle}
-            {b.type === 'run' ? (
+            {b.type === 'run' || b.entry.kind === 'tool' ? (
+              // One Row for one call or several, so a second call joining a lone one does not remount it.
               <Row className="tr-ai tr-ai-tool">
                 {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
-                <ToolRun
-                  calls={b.calls}
-                  until={until}
-                  tokens={tokensEndingAt(b.calls[b.calls.length - 1])}
-                  active={bi === blocks.length - 1 && (liveRunId === undefined || b.calls[b.calls.length - 1].runId === liveRunId)}
-                />
+                {b.type === 'run' ? (
+                  <ToolRun
+                    calls={b.calls}
+                    until={until}
+                    tokens={tokensEndingAt(b.calls[b.calls.length - 1])}
+                    active={bi === blocks.length - 1 && (liveRunId === undefined || b.calls[b.calls.length - 1].runId === liveRunId)}
+                  />
+                ) : b.entry.kind === 'tool' ? (
+                  <ToolLine
+                    entry={b.entry}
+                    live={bi === blocks.length - 1 && (liveRunId === undefined || b.entry.runId === liveRunId)}
+                    until={until}
+                    tokens={tokensEndingAt(b.entry)}
+                  />
+                ) : null}
               </Row>
             ) : (
               <ConversationEntry
@@ -150,10 +162,7 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
                 queuedActions={queuedActions}
                 turnErrorActions={turnErrorActions}
                 labelled={isAgentKind(b.entry) && labelled}
-                live={bi === blocks.length - 1 && (liveRunId === undefined || b.entry.runId === liveRunId)}
                 streaming={bi === blocks.length - 1 && liveRunId !== undefined && b.entry.runId === liveRunId}
-                until={until}
-                tokens={b.entry.kind === 'tool' ? tokensEndingAt(b.entry) : undefined}
               />
             )}
             {runEnd(entries, end, afterRun)}
@@ -171,16 +180,10 @@ function ConversationEntry({
   agentLabel,
   queuedActions,
   turnErrorActions,
-  live = false,
   streaming = false,
-  until,
-  tokens,
 }: {
   entry: Entry;
-  live?: boolean;
   streaming?: boolean;
-  until?: string;
-  tokens?: number;
   labelled: boolean;
   agentLabel: string;
   queuedActions: TranscriptProps['queuedActions'];
@@ -217,12 +220,7 @@ function ConversationEntry({
         </Row>
       );
     case 'tool':
-      return (
-        <Row className="tr-ai tr-ai-tool">
-          {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
-          <ToolLine entry={e} live={live} until={until} tokens={tokens} />
-        </Row>
-      );
+      return null; // ConversationView renders tool rows itself.
     case 'turn_error':
       return (
         <TurnNote entry={e} actions={turnErrorActions?.(e)} />

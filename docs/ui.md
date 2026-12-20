@@ -437,7 +437,7 @@ finished, and a green tick is a tool call that passed. What moves: a new message
 a running tool call's mark is a spinner and its row has a blue edge, and when it ends the tick or
 square lands with a small overshoot; text that is still arriving ends in a blue caret; three dots
 move at the end of the "Working" line while output arrives; a turn that stops, or a denied call,
-ripples a ring once in its colour. With `prefers-reduced-motion` nothing travels, spins or blinks:
+ripples a ring twice in its colour. With `prefers-reduced-motion` nothing travels, spins or blinks:
 the spinner is a still blue dot, the caret stays lit, the dots stand still, arrivals fade in, and
 every state is still told by its shape, colour and word.
 
