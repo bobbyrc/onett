@@ -142,14 +142,14 @@
 @keyframes journey-travel {
   from {
     opacity: 1;
-    transform: translateX(calc((var(--from) + 0.5) * (100cqw - var(--s5)) / 9 - var(--s3) / 2));
+    transform: translateX(calc((var(--from) + 0.5) * 100cqw / 9 - var(--s3) / 2));
   }
   80% {
     opacity: 1;
   }
   to {
     opacity: 0;
-    transform: translateX(calc((var(--at) + 0.5) * (100cqw - var(--s5)) / 9 - var(--s3) / 2));
+    transform: translateX(calc((var(--at) + 0.5) * 100cqw / 9 - var(--s3) / 2));
   }
 }
 /* On a wide screen the labels say where the task is; the caption is for the phone. */
@@ -182,11 +182,11 @@
   @keyframes journey-travel {
     from {
       opacity: 1;
-      transform: translateX(calc((var(--from) + 0.5) * (100cqw - var(--s4)) / 9 - var(--s3) / 2));
+      transform: translateX(calc((var(--from) + 0.5) * 100cqw / 9 - var(--s3) / 2));
     }
     to {
       opacity: 0;
-      transform: translateX(calc((var(--at) + 0.5) * (100cqw - var(--s4)) / 9 - var(--s3) / 2));
+      transform: translateX(calc((var(--at) + 0.5) * 100cqw / 9 - var(--s3) / 2));
     }
   }
 }

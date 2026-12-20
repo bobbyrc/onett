@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useCan } from '../auth';
-import { useDeleteProject, useDeployments, useLoops, useProjects, useSetProjectPaused } from '../queries';
+import { DEPLOYMENT_LIMIT, useDeleteProject, useDeployments, useLoops, useProjects, useSetProjectPaused } from '../queries';
 import { useParamState } from '../useParamState';
 import { AddProjectDialog } from '../components/AddProjectDialog';
 import { Button } from '../components/Button';
@@ -92,7 +92,7 @@ export function Projects() {
                 ? deployments.isError
                   ? 'unknown'
                   : 'loading'
-                : (last.get(project.name) ?? null)
+                : (last.get(project.name) ?? (deployments.data.length >= DEPLOYMENT_LIMIT ? 'unknown' : null))
             }
           />
         ))}

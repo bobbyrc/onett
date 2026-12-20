@@ -67,11 +67,12 @@ const controlsColumn: Column<Goal> = {
   key: 'actions',
   header: 'Controls',
   width: 17,
-  cell: (g) => (
-    <div className="goal-controls">
-      <GoalActions goal={g} />
-    </div>
-  ),
+  cell: (g) =>
+    goalActions(g.status).length > 0 ? (
+      <div className="goal-controls">
+        <GoalActions goal={g} />
+      </div>
+    ) : null,
 };
 
 export function Goals() {

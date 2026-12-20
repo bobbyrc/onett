@@ -150,4 +150,14 @@ describe('taskStory', () => {
   ] as const)('ends a %s task with its own word', (status, text, tone) => {
     expect(story({ task: task({ status }) }).at(-1)).toMatchObject({ text, tone });
   });
+
+  it('ends a queued task that has run before on being queued again', () => {
+    const entries = story({ task: task({ status: 'queued' }), runs: [run({ status: 'failed', error: 'boom' })] });
+    expect(entries.at(-1)).toMatchObject({ text: 'Queued again' });
+  });
+
+  it('has no now entry for a queued task that has not run', () => {
+    const entries = story({ task: task({ status: 'queued' }) });
+    expect(entries.find((e) => e.key === 'now')).toBeUndefined();
+  });
 });

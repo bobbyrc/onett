@@ -21,7 +21,16 @@ function markTone(stage: Stage, tone: Tone): Tone {
 }
 
 /** A task's place among the nine stages: a bar strip for a table row, or the journey on a task's page. */
-export function StageTrack({ journey, variant }: { journey: Journey; variant: 'mini' | 'full' }) {
+export function StageTrack({
+  journey,
+  variant,
+  /** False while the data that decides the stage is still loading, so its arrival is not drawn as a move. */
+  settled = true,
+}: {
+  journey: Journey;
+  variant: 'mini' | 'full';
+  settled?: boolean;
+}) {
   if (variant === 'mini') {
     return (
       <span
@@ -35,17 +44,21 @@ export function StageTrack({ journey, variant }: { journey: Journey; variant: 'm
       </span>
     );
   }
-  return <FullTrack journey={journey} />;
+  return <FullTrack journey={journey} settled={settled} />;
 }
 
-function FullTrack({ journey }: { journey: Journey }) {
+function FullTrack({ journey, settled }: { journey: Journey; settled: boolean }) {
   // The stage the mark was at before this render, so a move can be drawn from there to here.
   const [seen, setSeen] = useState(journey.at);
   const [from, setFrom] = useState<number | null>(null);
+  // Whether the stage was settled at the last render: a change that comes with the data settling
+  // is the page learning where the task is, not the task moving.
+  const [wasSettled, setWasSettled] = useState(settled);
   if (seen !== journey.at) {
-    setFrom(seen);
+    setFrom(wasSettled ? seen : null);
     setSeen(journey.at);
   }
+  if (wasSettled !== settled) setWasSettled(settled);
 
   return (
     <div

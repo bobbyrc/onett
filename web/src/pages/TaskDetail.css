@@ -231,9 +231,8 @@
   flex-basis: 100%;
   margin: 2px 0 0;
   color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .story-item.is-now .story-text > span {
   color: var(--strong);
@@ -250,8 +249,5 @@
   }
   .story-item::before {
     left: calc(4.5rem + var(--s2) + 4px);
-  }
-  .story-detail {
-    white-space: normal;
   }
 }

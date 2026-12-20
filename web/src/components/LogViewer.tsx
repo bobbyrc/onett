@@ -142,10 +142,12 @@ export const LogViewer = forwardRef<LogViewerHandle, { runId: string; active: bo
       <div className="log-toolbar">
         <h2>Log</h2>
         <div className="log-toolbar-end">
-          <span className={cx('log-state', active ? (follow ? 'is-live' : 'is-held') : 'is-ended')}>
-            {active ? <StateMark tone={follow ? 'info' : 'muted'} live={follow} /> : null}
-            {active ? (follow ? 'Live' : 'Paused here') : 'Ended'}
-          </span>
+          {loaded ? (
+            <span className={cx('log-state', active ? (follow ? 'is-live' : 'is-held') : 'is-ended')}>
+              {active ? <StateMark tone={follow ? 'info' : 'muted'} live={follow} /> : null}
+              {active ? (follow ? 'Live' : 'Paused here') : 'Ended'}
+            </span>
+          ) : null}
           <span className="log-count muted">
             {lines.length} {lines.length === 1 ? 'line' : 'lines'}
           </span>

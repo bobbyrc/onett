@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { Deployment, Run, Task } from '../types';
-import { useDeployments, usePausedProjects, useTask } from '../queries';
+import { DEPLOYMENT_LIMIT, useDeployments, usePausedProjects, useTask } from '../queries';
 import { useCan } from '../auth';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { BlockedReason } from '../components/BlockedReason';
@@ -88,7 +88,10 @@ export function TaskDetail() {
   const newest: Deployment | undefined = [...mine].sort(
     (a, b) => (parseTime(b.started_at)?.getTime() ?? 0) - (parseTime(a.started_at)?.getTime() ?? 0),
   )[0];
-  const deploy = deployments.data === undefined ? undefined : (newest ?? null);
+  // The list holds the newest 200 deploys; when it is full and this task's is not in it, an older
+  // one may exist, so the deploy is unknown and not "none".
+  const capped = (deployments.data?.length ?? 0) >= DEPLOYMENT_LIMIT;
+  const deploy = deployments.data === undefined || (!newest && capped) ? undefined : (newest ?? null);
   const journey = journeyOf(task, deploy);
   const said = taskNow(task, { paused: queuedInPausedProject, canOperate, verifying: deploy?.state === 'verifying' });
   const story = taskStory({ task, runs, approvals, deployments: mine, sourceText: source.text });
@@ -128,7 +131,7 @@ export function TaskDetail() {
         {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
       </p>
       <section className="task-journey" aria-label="Where this task is">
-        <StageTrack journey={journey} variant="full" />
+        <StageTrack key={task.id} journey={journey} variant="full" settled={deployments.data !== undefined || deployments.isError} />
         <p className="task-now">
           <strong>{said.now}</strong>
           {said.next ? <span>{said.next}</span> : null}

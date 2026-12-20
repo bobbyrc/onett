@@ -48,4 +48,14 @@ describe('StageTrack full', () => {
     expect(() => rerender(<StageTrack journey={review} variant="full" />)).not.toThrow();
     expect(container.querySelectorAll('.journey-spark')).toHaveLength(1);
   });
+
+  it('draws no spark when the stage changes as the data settles, but does after that', () => {
+    const done: Journey = taskJourney({ status: 'done', hasPR: true, merged: true });
+    const { container, rerender } = render(<StageTrack journey={running} variant="full" settled={false} />);
+    rerender(<StageTrack journey={review} variant="full" settled />);
+    expect(container.querySelector('.journey-spark')).toBeNull();
+
+    rerender(<StageTrack journey={done} variant="full" settled />);
+    expect(container.querySelector('.journey-spark')).not.toBeNull();
+  });
 });

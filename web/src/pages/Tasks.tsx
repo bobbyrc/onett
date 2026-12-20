@@ -189,7 +189,7 @@ export function Tasks() {
 
   const groups = useMemo(() => (sort === 'created' ? [] : groupTasks(rows)), [rows, sort]);
   const loaded = tasks.data !== undefined;
-  const filtered = project !== '' || kind !== '' || search !== '' || sort !== '' || statusParam !== null;
+  const filtered = project !== '' || kind !== '' || search !== '' || sort !== '' || !isActiveSet;
   const clear = () => setParams({}, { replace: true });
   const emptyNode = filtered ? (
     <>

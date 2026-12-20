@@ -137,6 +137,10 @@ export function taskStory(input: { task: Task; runs: Run[]; approvals: Approval[
     case 'failed':
       entries.push({ key: 'now', at: task.updated_at, tone: 'danger', text: 'Failed' });
       break;
+    case 'queued':
+      // Back in the queue after earlier runs (a retry): say so, or the story ends on the old run.
+      if (runs.length > 0) entries.push({ key: 'now', at: task.updated_at, tone: 'muted', text: 'Queued again' });
+      break;
     default:
       break;
   }

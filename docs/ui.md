@@ -367,9 +367,10 @@ filtered by that project and status. Blocked is red and needs you is yellow. Zer
 and are not links. The count labels are 12px at every width. Then three facts. **Last deploy** is
 the state and age of the project's newest deploy, with a link to `/deploys` for that project; it
 reads "No deployer" when the project has none, "None recorded" when there is no deploy, "not
-available" when deploys cannot be loaded, and "…" while they load. **Loops** reads "Loops: 5 on, 2
-off", where "Loops" links to `/loops`, or "no loops"; when a loop's last run failed its name follows
-in red ("pr_shepherd failing") and its error shows as a tooltip. **Setup** lists the default branch,
+available" when deploys cannot be loaded, or when the newest 200 deploys hold none for this project
+(an older one may exist), and "…" while they load. **Loops** reads "Loops: 5 on, 2 off", where
+"Loops" links to `/loops`, or "no loops"; when a loop's last run failed its name follows in red
+("pr_shepherd failing") and its error shows as a tooltip. **Setup** lists the default branch,
 "deploys with <type>" when there is a deployer, and the observers (or "no observers"). The last cell
 holds the controls. **Pause** or **Resume** is a secondary button; a project paused in onett.yaml
 shows a muted "Paused in onett.yaml" instead, because the file wins and the UI cannot unpause it. A
@@ -686,28 +687,30 @@ you, a square when it stopped, and a ring when not yet reached. Passed stages ar
 line. CI is the automated checks on the pull request, and Review is a second agent reading the diff.
 onett cannot tell which of the two is running while a task is in review, so both stages are lit and
 the words say "CI and review". On a phone the labels give way to the marks and a caption, "Stage 4
-of 9 · CI and review". Under the journey are two sentences: what is true now, and what happens next.
-When the task moves to another stage while the page is open, a spark travels from the old stage to
-the new one. Needs you (only when something waits): a blocked task shows a callout titled "Blocked
-8h ago" with the reason and, under it, the underlying error in monospace clamped to three lines with
-Show full error / Hide error. Then each choice, with what it does before it is pressed. Retry puts
-the task back in the queue with its attempts reset, cancels the reviews of the old attempt that have
-not finished, and sends a note you add to the next agent. Cancel task stops its live runs, rejects
-its pending approvals and cancels its subtasks; it can be retried later. A viewer sees "Waiting on
-an operator" and "Only an operator can retry or cancel this task.", with no buttons. A queued task
-in a paused project says so, and pending approvals appear with their decide controls. A cancelled
-task shows a muted "Cancelled" callout with the cancel reason; a failed task shows a "Failed"
-callout with the newest run's error; "No reason was recorded." shows when there is neither. Then
-Summary. Story is a timed list, oldest first, each line with its time: queued from its source; each
-run and how it ended (succeeded, failed, stalled, timed out, denied, cancelled, interrupted or rate
-limited), with the run's summary or the first line of its error and an "Open run" link; the push
-("onett pushed the branch · PR #12"); each approval asked, and each decision with its note; each
-deploy's start and its outcome (healthy; rolled back, with an "Open incident task" link; or failed).
-The last line is the state the task is in now when that is blocked, done, cancelled or failed; for
-other states the list ends with its newest entry. Each approval decision is a line in the Story.
-Then Attempt notes (N) (when onett appended any: lines that read exactly `## Attempt N: why` or `##
-Note from the owner` / `orchestrator` are split out of the body, one disclosure each, newest first
-with the newest open, such as "Attempt 2 · reviewer requested changes", and the content renders as
+of 9 · CI and review". The spark is drawn for a move seen while the page is open, not when the page
+first learns the stage. Under the journey are two sentences: what is true now, and what happens
+next. When the task moves to another stage while the page is open, a spark travels from the old
+stage to the new one. Needs you (only when something waits): a blocked task shows a callout titled
+"Blocked 8h ago" with the reason and, under it, the underlying error in monospace clamped to three
+lines with Show full error / Hide error. Then each choice, with what it does before it is pressed.
+Retry puts the task back in the queue with its attempts reset, cancels the reviews of the old
+attempt that have not finished, and sends a note you add to the next agent. Cancel task stops its
+live runs, rejects its pending approvals and cancels its subtasks; it can be retried later. A viewer
+sees "Waiting on an operator" and "Only an operator can retry or cancel this task.", with no
+buttons. A queued task in a paused project says so, and pending approvals appear with their decide
+controls. A cancelled task shows a muted "Cancelled" callout with the cancel reason; a failed task
+shows a "Failed" callout with the newest run's error; "No reason was recorded." shows when there is
+neither. Then Summary. Story is a timed list, oldest first, each line with its time: queued from its
+source; each run and how it ended (succeeded, failed, stalled, timed out, denied, cancelled,
+interrupted or rate limited), with the run's summary or the first line of its error and an "Open
+run" link; the push ("onett pushed the branch · PR #12"); each approval asked, and each decision
+with its note; each deploy's start and its outcome (healthy; rolled back, with an "Open incident
+task" link; or failed). The last line is the state the task is in now when that is blocked, done,
+cancelled or failed, or "Queued again" for a task back in the queue after earlier runs; for other
+states the list ends with its newest entry. Each approval decision is a line in the Story. Then
+Attempt notes (N) (when onett appended any: lines that read exactly `## Attempt N: why` or `## Note
+from the owner` / `orchestrator` are split out of the body, one disclosure each, newest first with
+the newest open, such as "Attempt 2 · reviewer requested changes", and the content renders as
 Markdown); Body (the text before the first note, when present); Runs (# is the attempt number in
 start order, then status, harness · model, started, duration, cost and link; a task that is not
 queued and has no runs says "No agent ran this task.", and a queued one says "No runs yet. A run
@@ -757,7 +760,7 @@ keyboard focus) turns it on again. While you are away from the end, a "Jump to l
 same. The pill is at least 44px tall on a phone. Lines that arrive while you watch fade in, and
 while the run is live the end of the log says "waiting for the next line". Log lines: `text` plain;
 `tool_use` with a green drawn chevron before it; `tool_result` muted, collapsed to 3 lines with
-"show more"; `denial` on a red-tinted line with a "DENIED" tag before the text; `prompt` (what onett
+"show more"; `denial` on a red-tinted line with a "Denied" tag before the text; `prompt` (what onett
 gave the agent to start the run) a muted block labelled "Prompt"; `owner` (a message from the owner)
 a line labelled "You"; `stderr` muted italic; `error` red; `system` muted. The time gutter shows
 absolute times, 4.5rem wide (3.5rem on a phone). Logs load from `/runs/:id/logs` and then append
