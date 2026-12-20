@@ -44,9 +44,26 @@
   color: var(--warn);
 }
 
+/* A row of chips that stays on one line and scrolls sideways on a phone, so the list under it
+   starts higher. */
+@media (max-width: 759px) {
+  .work-scroll-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-right: calc(var(--s4) * -1);
+    padding-right: var(--s4);
+    scrollbar-width: none;
+  }
+  .work-scroll-row > * {
+    flex: none;
+  }
+}
+
 /* A section heading with how many rows it holds. */
-.work-head {
+.work-head,
+.section > h2.work-head {
   display: flex;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--s2);
 }

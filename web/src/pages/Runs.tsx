@@ -145,7 +145,7 @@ export function Runs() {
   };
 
   const columns: Column<Run>[] = [
-    { key: 'status', header: 'Status', cell: (r) => <StatusPill kind="run" status={runDisplayStatus(r)} /> },
+    { key: 'status', header: 'Status', width: 9, cell: (r) => <StatusPill kind="run" status={runDisplayStatus(r)} /> },
     {
       key: 'task',
       header: 'Run',
@@ -164,22 +164,20 @@ export function Runs() {
         );
       },
     },
-    { key: 'activity', header: 'Activity', cell: (r) => <RunActivity run={r} now={now} scale={scale} /> },
+    { key: 'activity', header: 'Activity', width: 13, cell: (r) => <RunActivity run={r} now={now} scale={scale} /> },
     {
       key: 'agent',
       header: 'Agent',
+      width: 13,
       cell: (r) => (
-        <div className="cell-stack">
+        <div className="run-agent">
           <span>{agentLabel(r.role)}</span>
-          <span className="muted small">
-            {r.harness}
-            {r.model ? ` · ${r.model}` : ''}
-          </span>
+          <span className="muted small">{r.harness}{r.model ? ` · ${r.model}` : ''}</span>
         </div>
       ),
     },
-    { key: 'started', header: 'Started', cell: (r) => <RelTime value={r.started_at} /> },
-    { key: 'cost', header: 'Cost', cell: (r) => <span className="work-num">{formatCost(r.cost_usd, r.cost_estimated)}</span> },
+    { key: 'started', header: 'Started', width: 6, cell: (r) => <RelTime value={r.started_at} /> },
+    { key: 'cost', header: 'Cost', width: 5, cell: (r) => <span className="work-num">{formatCost(r.cost_usd, r.cost_estimated)}</span> },
   ];
 
   const emptyNode = filtered ? (

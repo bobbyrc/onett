@@ -245,7 +245,7 @@ export function Tasks() {
           </button>
         ) : null}
       </div>
-      <div className="chip-row" role="group" aria-label="Status filter">
+      <div className="chip-row work-scroll-row" role="group" aria-label="Status filter">
         <button type="button" className={cx('chip', isActiveSet && 'chip-on')} aria-pressed={isActiveSet} onClick={() => setSelected(ACTIVE)}>
           active
         </button>
@@ -273,7 +273,7 @@ export function Tasks() {
       />
       {tasks.isPending ? <ListSkeleton label="Loading tasks…" rows={5} /> : null}
       {loaded && sort !== 'created' && groups.length > 1 ? (
-        <nav className="tasks-flow" aria-label="Jump to a group">
+        <nav className="tasks-flow work-scroll-row" aria-label="Jump to a group">
           {groups.map((g) => (
             <button key={g.key} type="button" className={cx('tasks-flow-item', `tone-${FLOW[g.key].tone}`)} onClick={() => jumpTo(g.key)}>
               <StateMark tone={FLOW[g.key].tone} />

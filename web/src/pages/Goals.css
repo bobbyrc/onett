@@ -3,8 +3,9 @@
 
 .goal-progress {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
-  min-width: 10rem;
+  min-width: 0;
 }
 .goal-bar {
   display: flex;
@@ -55,5 +56,22 @@
 @media (prefers-reduced-motion: reduce) {
   .goal-bar {
     animation: none;
+  }
+}
+
+/* A goal's controls wrap instead of widening the row; the note form they open takes a full line. */
+.goal-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-width: 0;
+}
+.goal-controls > form {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+@media (max-width: 759px) {
+  .goal-controls {
+    justify-content: flex-end;
   }
 }

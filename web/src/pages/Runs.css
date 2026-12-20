@@ -17,6 +17,17 @@
   color: var(--muted);
 }
 
+.run-agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+}
+
+.run-agent > span {
+  overflow-wrap: anywhere;
+}
+
 .runs-clear {
   align-self: flex-end;
   margin-bottom: var(--s2);
@@ -25,8 +36,9 @@
 /* A live run: how long it has run and whether output still flows, on one shared time axis. */
 .run-act {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
-  min-width: 9rem;
+  min-width: 0;
 }
 
 .run-act-track {
@@ -56,13 +68,18 @@
 .run-act-text {
   font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 @media (max-width: 759px) {
   .run-act {
     min-width: 0;
     justify-items: end;
+  }
+
+  .run-agent {
+    justify-items: end;
+    text-align: right;
   }
 
   .run-act-track {

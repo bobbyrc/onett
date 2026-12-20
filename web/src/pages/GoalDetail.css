@@ -10,6 +10,7 @@
 }
 .goal-state {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
   margin: var(--s4) 0 var(--s5);
 }
@@ -24,6 +25,7 @@
 }
 .goal-holding {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -39,11 +41,18 @@
 .goal-holding > li > .pill {
   justify-self: start;
 }
+.goal-holding > li > * {
+  min-width: 0;
+}
+.goal-holding a {
+  overflow-wrap: anywhere;
+}
 .goal-body {
   margin-top: var(--s5);
 }
 .goal-stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
   justify-items: start;
 }

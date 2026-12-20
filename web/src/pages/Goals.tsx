@@ -39,7 +39,7 @@ function GoalRowProgress({ id }: { id: string }) {
 }
 
 const baseColumns: Column<Goal>[] = [
-  { key: 'status', header: 'Status', cell: (g) => <StatusPill kind="goal" status={g.status} /> },
+  { key: 'status', header: 'Status', width: 8, cell: (g) => <StatusPill kind="goal" status={g.status} /> },
   {
     key: 'title',
     header: 'Goal',
@@ -58,12 +58,21 @@ const baseColumns: Column<Goal>[] = [
       );
     },
   },
-  { key: 'progress', header: 'Progress', cell: (g) => <GoalRowProgress id={g.id} /> },
-  { key: 'project', header: 'Project', cell: (g) => g.project },
-  { key: 'turns', header: 'Turns', cell: (g) => <span className="work-num">{g.turns}</span> },
-  { key: 'updated', header: 'Updated', cell: (g) => <RelTime value={g.updated_at} /> },
+  { key: 'progress', header: 'Progress', width: 16, cell: (g) => <GoalRowProgress id={g.id} /> },
+  { key: 'project', header: 'Project', width: 9, cell: (g) => g.project },
+  { key: 'turns', header: 'Turns', width: 4, cell: (g) => <span className="work-num">{g.turns}</span> },
+  { key: 'updated', header: 'Updated', width: 6, cell: (g) => <RelTime value={g.updated_at} /> },
 ];
-const controlsColumn: Column<Goal> = { key: 'actions', header: 'Controls', cell: (g) => <GoalActions goal={g} /> };
+const controlsColumn: Column<Goal> = {
+  key: 'actions',
+  header: 'Controls',
+  width: 17,
+  cell: (g) => (
+    <div className="goal-controls">
+      <GoalActions goal={g} />
+    </div>
+  ),
+};
 
 export function Goals() {
   const [project, setProject] = useParamState('project');

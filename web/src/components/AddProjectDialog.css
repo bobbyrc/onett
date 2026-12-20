@@ -3,15 +3,15 @@
 
 .ap-lede {
   color: var(--muted);
-  margin: 0 0 14px;
+  margin: 0 0 var(--s3);
   max-width: 72ch;
 }
 
 .ap-heading {
   font-weight: 700;
-  font-size: 14px;
+  font-size: var(--text-sm);
   color: var(--muted);
-  margin: 18px 0 8px;
+  margin: var(--s4) 0 var(--s2);
 }
 
 .ap-heading:first-child {
@@ -20,15 +20,15 @@
 
 .ap-mono {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 code.ap-code {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
   background: var(--surface);
   border: 1px solid var(--line);
-  padding: 1px 5px;
+  padding: 1px var(--s1);
 }
 
 /* ---- repository picker ---- */
@@ -37,7 +37,7 @@ code.ap-code {
 
 .ap-repos {
   list-style: none;
-  margin: 8px 0 0;
+  margin: var(--s2) 0 0;
   padding: 0;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -50,9 +50,9 @@ code.ap-code {
 .ap-repo {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
+  gap: 2px var(--s3);
   width: 100%;
-  padding: 9px 12px;
+  padding: var(--s2) var(--s3);
   text-align: left;
   background: none;
   border: 0;
@@ -73,7 +73,7 @@ code.ap-code {
 
 .ap-repo-when {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -81,11 +81,11 @@ code.ap-code {
 .ap-repo-desc {
   grid-column: 1 / -1;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .ap-repo-desc .tag {
-  margin-right: 6px;
+  margin-right: var(--s2);
 }
 
 .ap-repo mark {
@@ -96,13 +96,13 @@ code.ap-code {
 
 .ap-source {
   color: var(--muted);
-  font-size: 13px;
-  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  margin: var(--s2) 0 0;
 }
 
 .ap-input-row {
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
   align-items: stretch;
 }
 
@@ -119,14 +119,14 @@ code.ap-code {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px 10px;
-  padding-bottom: 12px;
-  margin-bottom: 4px;
+  gap: var(--s2) var(--s2);
+  padding-bottom: var(--s3);
+  margin-bottom: var(--s1);
   border-bottom: 1px solid var(--line);
 }
 
 .ap-picked strong {
-  font-size: 17px;
+  font-size: var(--text-lg);
   overflow-wrap: anywhere;
 }
 
@@ -142,9 +142,9 @@ code.ap-code {
 
 .ap-check {
   display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 2px 12px;
-  padding: 9px 0;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 2px var(--s3);
+  padding: var(--s2) 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -155,9 +155,9 @@ code.ap-code {
 .ap-state {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s2);
   font-weight: 600;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -180,12 +180,12 @@ code.ap-code {
 .ap-check-detail {
   grid-column: 2;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 
 .ap-check-detail .row-actions,
 .ap-check-body .row-actions {
-  margin-top: 8px;
+  margin-top: var(--s2);
 }
 
 .ap-check-body {
@@ -194,11 +194,11 @@ code.ap-code {
 
 .ap-said {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 6px 0;
-  padding: 6px 10px;
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s2);
   background: var(--surface);
   border: 1px solid var(--line);
   color: var(--text);
@@ -211,8 +211,8 @@ code.ap-code {
 .ap-cmds {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 4px;
+  gap: var(--s3);
+  margin-top: var(--s1);
 }
 
 .ap-cmd-group > .field-label {
@@ -222,20 +222,20 @@ code.ap-code {
 
 .ap-cmd-group > .field-hint {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: var(--s2);
 }
 
 .ap-cmd {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px 10px;
-  margin-bottom: 6px;
+  gap: var(--s1) var(--s2);
+  margin-bottom: var(--s2);
 }
 
 .ap-cmd input {
   font-family: var(--mono);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 
 .ap-cmd input::placeholder {
@@ -246,12 +246,12 @@ code.ap-code {
 .ap-cmd .ap-because {
   grid-column: 1;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
 }
 
 .ap-trial {
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -262,12 +262,12 @@ code.ap-code {
 .ap-choice {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--s2);
+  margin-top: var(--s2);
 }
 
 .ap-choice-card {
-  padding: 10px 12px;
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--field);
   background: var(--surface);
 }
@@ -275,7 +275,7 @@ code.ap-code {
 .ap-choice-card > label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: 2px var(--s2);
   align-items: start;
   cursor: pointer;
 }
@@ -288,19 +288,19 @@ code.ap-code {
 .ap-choice-card > label small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .ap-choice-card .ap-cmds {
-  margin: 10px 0 2px 23px;
+  margin: var(--s2) 0 2px var(--s5);
 }
 
 .ap-choice > label {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 10px;
+  gap: 2px var(--s2);
   align-items: start;
-  padding: 10px 12px;
+  padding: var(--s2) var(--s3);
   border: 1px solid var(--field);
   background: var(--surface);
   cursor: pointer;
@@ -314,7 +314,7 @@ code.ap-code {
 .ap-choice > label small {
   display: block;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* ---- who merges ---- */
@@ -322,7 +322,7 @@ code.ap-code {
 /* ---- who merges ---- */
 
 .ap-policy {
-  padding: 10px 14px;
+  padding: var(--s2) var(--s3);
   background: var(--surface-2);
   border: 1px solid var(--line);
   margin: 0;
@@ -333,9 +333,9 @@ code.ap-code {
 /* ---- advanced, folded ---- */
 
 .ap-adv {
-  margin-top: 14px;
+  margin-top: var(--s3);
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: var(--s2);
 }
 
 .ap-adv summary {
@@ -346,32 +346,31 @@ code.ap-code {
 .ap-adv summary span {
   color: var(--muted);
   font-weight: 400;
-  margin-left: 6px;
+  margin-left: var(--s2);
 }
 
 .ap-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  margin-top: 18px;
-  padding: 14px 0 0;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s4);
+  padding: var(--s3) 0 0;
   border-top: 1px solid var(--line);
 }
 
 /* In a dialog the actions stay in view while the body scrolls under them. */
-/* In a dialog the actions stay in view while the body scrolls under them. */
 .modal .ap-foot {
   position: sticky;
-  bottom: -18px;
-  margin-bottom: -18px;
-  padding-bottom: 18px;
+  bottom: calc(var(--s4) * -1);
+  margin-bottom: calc(var(--s4) * -1);
+  padding-bottom: var(--s4);
   background: var(--surface);
 }
 
 .ap-foot .ap-why {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   flex-basis: 100%;
 }
 
@@ -382,18 +381,18 @@ code.ap-code {
 .ap-first {
   border: 1px solid var(--line);
   background: var(--surface);
-  padding: 14px 16px;
-  margin-top: 14px;
+  padding: var(--s3) var(--s4);
+  margin-top: var(--s3);
 }
 
 .ap-first h3 {
-  margin: 0 0 4px;
-  font-size: 16px;
+  margin: 0 0 var(--s1);
+  font-size: var(--text-md);
 }
 
 .ap-first .ap-task {
-  margin: 10px 0;
-  padding: 10px 12px;
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
   background: var(--surface);
   border: 1px solid var(--field);
 }
@@ -404,12 +403,12 @@ code.ap-code {
 
 .ap-first .ap-task span {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .ap-summary-line {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   margin: 0;
 }
 

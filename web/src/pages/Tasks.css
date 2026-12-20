@@ -59,6 +59,7 @@
 
 .task-stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s1);
   justify-items: start;
   min-width: 0;
@@ -70,6 +71,11 @@
 }
 
 @media (max-width: 759px) {
+  /* One line that scrolls sideways (work.css), so the groups start higher on a phone. */
+  .tasks-flow {
+    flex-wrap: nowrap;
+  }
+
   .tasks-flow-item {
     min-height: calc(var(--s7) - var(--s1));
   }

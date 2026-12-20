@@ -138,6 +138,12 @@ describe('taskStory', () => {
     expect(entries.at(-1)).toMatchObject({ key: 'now', text: 'Blocked: CI failed', tone: 'danger', at: '2026-11-05T06:00:00Z' });
   });
 
+  it('keeps the blocked entry last when its time is earlier than the task was created', () => {
+    const entries = story({ task: task({ status: 'blocked', blocked_cause: 'CI failed', created_at: '2026-11-05T00:00:00Z', blocked_at: '2026-10-01T00:00:00Z' }) });
+    expect(entries.at(-1)).toMatchObject({ key: 'now', text: 'Blocked: CI failed' });
+    expect(entries[0]).toMatchObject({ key: 'created' });
+  });
+
   it.each([
     ['cancelled', 'Cancelled', 'muted'],
     ['failed', 'Failed', 'danger'],

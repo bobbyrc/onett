@@ -141,8 +141,12 @@ export function taskStory(input: { task: Task; runs: Run[]; approvals: Approval[
       break;
   }
 
-  // Entries whose time does not parse are dropped; the sort is stable, so ties keep the order above.
-  return entries
-    .filter((e) => parseTime(e.at) !== null)
+  // Entries whose time does not parse are dropped. The entry for the state the task is in now always
+  // comes last, whatever its time: recorded times can disagree (a blocked_at before created_at). The
+  // rest sort by time; the sort is stable, so ties keep the order above.
+  const now = entries.find((e) => e.key === 'now');
+  const earlier = entries
+    .filter((e) => e.key !== 'now' && parseTime(e.at) !== null)
     .sort((a, b) => (parseTime(a.at)?.getTime() ?? 0) - (parseTime(b.at)?.getTime() ?? 0));
+  return now ? [...earlier, now] : earlier;
 }

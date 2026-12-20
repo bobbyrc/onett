@@ -150,6 +150,7 @@
 
 .task-choices {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s3);
   margin: var(--s3) 0 0;
   padding: 0;
@@ -178,6 +179,7 @@
 
 .story {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
