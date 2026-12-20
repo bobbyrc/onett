@@ -57,11 +57,11 @@ describe('Composer card', () => {
     expect(chips.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('labels the icon-only Send button and dims it while disabled', () => {
+  it('labels the Send button with its word and dims it while disabled', () => {
     render(<Composer {...props} />);
     const send = screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
     expect(send.disabled).toBe(true);
-    expect(send.textContent).toBe('');
+    expect(send.textContent).toBe('Send');
   });
 });
 

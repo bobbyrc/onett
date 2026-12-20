@@ -9,48 +9,84 @@
   width: 100%;
   max-width: var(--chat-max-width);
   margin: 0 auto;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
   font-variant-numeric: tabular-nums;
 }
 
+/* The mark before the words, in the app's shapes. Working: a blue dot that breathes (.fx-live). */
 .chat-page .activity-lamp {
-  /* The 8px square is centred on the 12px text by the line's align-items. */
+  box-sizing: border-box;
   width: 8px;
   height: 8px;
   margin-right: var(--chat-space-2);
   flex: none;
+  border-radius: 50%;
   background: var(--chat-accent);
-  /* Two steps, on and off, like every onett lamp. */
-  animation: activity-blink 1.6s steps(1, end) infinite;
 }
 
-@keyframes activity-blink {
+/* Waiting for you, or held by a rate limit: the amber triangle. */
+.chat-page .activity-waiting .activity-lamp,
+.chat-page .activity-limited .activity-lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  background: var(--chat-warning);
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
+/* Blocked: the red square. */
+.chat-page .activity-blocked .activity-lamp {
+  border-radius: 2px;
+  background: var(--chat-danger);
+}
+
+/* Lost contact: the amber ring the top bar shows, and still, since nothing is known to be running. */
+.chat-page .activity-lost .activity-lamp {
+  width: 10px;
+  height: 10px;
+  background: none;
+  border: 2px solid var(--chat-warning);
+}
+
+.chat-page .activity-lost {
+  color: var(--chat-fg);
+}
+
+/* Three dots at the end of the working line: output is arriving. They leave when the run goes quiet. */
+.chat-page .activity-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-space-1);
+  margin-left: var(--chat-space-3);
+}
+
+.chat-page .activity-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--chat-accent);
+  animation: chat-bounce calc(var(--d-mood) * 1.25) ease-in-out infinite;
+}
+
+.chat-page .activity-dots i:nth-child(2) {
+  animation-delay: var(--d-exit);
+}
+
+.chat-page .activity-dots i:nth-child(3) {
+  animation-delay: calc(var(--d-exit) * 2);
+}
+
+@keyframes chat-bounce {
   0%,
-  60% {
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-4px);
     opacity: 1;
   }
-  60.01%,
-  100% {
-    opacity: 0.25;
-  }
-}
-
-.chat-page .activity-waiting .activity-lamp,
-.chat-page .activity-blocked .activity-lamp,
-.chat-page .activity-limited .activity-lamp,
-.chat-page .activity-lost .activity-lamp {
-  animation: none;
-}
-
-/* Lost contact: Idle Grey and still, since nothing is known to be running. */
-.chat-page .activity-lost .activity-lamp {
-  background: var(--chat-fg-faint);
-}
-
-/* A rate-limited run: Call Yellow, like the hold it waits on; the words keep the normal colour. */
-.chat-page .activity-limited .activity-lamp {
-  background: var(--chat-warning);
 }
 
 /* The blocked reason is one line: it clips, and the link after it stays visible. */
@@ -70,14 +106,6 @@
   flex: none;
   white-space: pre;
   color: var(--chat-fg-faint);
-}
-
-.chat-page .activity-waiting .activity-lamp {
-  background: var(--chat-warning);
-}
-
-.chat-page .activity-blocked .activity-lamp {
-  background: var(--chat-danger);
 }
 
 .chat-page .activity-waiting {
@@ -101,7 +129,11 @@
   color: var(--chat-warning);
 }
 
-.chat-page .activity-stopped,
+/* Stopped by a person is not a failure: quiet ink. A run that failed is red. */
+.chat-page .activity-stopped {
+  color: var(--chat-fg-faint);
+}
+
 .chat-page .activity-failed {
   color: var(--chat-danger);
 }
@@ -126,7 +158,7 @@
   align-items: center;
   gap: var(--chat-space-2);
   min-width: 0;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
   font-variant-numeric: tabular-nums;
 }
@@ -152,7 +184,7 @@
 .chat-page .activity-toggle:focus-visible {
   outline: 2px solid var(--chat-focus-ring);
   outline-offset: 2px;
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
 }
 
 /* The pointer is not precise on touch: a 44px target without growing the line. */
@@ -164,6 +196,7 @@
 }
 
 .chat-page .activity-chev {
+  transition: transform var(--d-press) var(--e-out);
   width: 6px;
   height: 6px;
   border-right: 1.5px solid currentColor;
@@ -194,8 +227,14 @@
   border: 0;
 }
 
+/* Still dots keep their meaning (more is coming) without the movement. */
 @media (prefers-reduced-motion: reduce) {
-  .chat-page .activity-lamp {
+  .chat-page .activity-dots i {
     animation: none;
+    opacity: 0.6;
+  }
+
+  .chat-page .activity-chev {
+    transition: none;
   }
 }

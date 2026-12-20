@@ -52,7 +52,6 @@ import { useStickToBottom } from '../lib/useStickToBottom';
 import { useDraft } from '../lib/useDraft';
 import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
-import './ChatLegacy.css';
 
 const EXAMPLES = ["What's running right now?", 'Fix the flaky test in …', 'Triage open issues in …'];
 
@@ -157,7 +156,7 @@ export function Chat() {
 }
 
 function Lamp({ state }: { state: ChatLampState }) {
-  return <span className={cx('lamp', 'chat-lamp', `chat-lamp-${state.lamp}`, state.lamp === 'run' && 'pulse')} aria-hidden="true" />;
+  return <span className={cx('chat-lamp', `chat-lamp-${state.lamp}`, state.lamp === 'run' && 'pulse')} aria-hidden="true" />;
 }
 
 function Sidebar({
@@ -185,6 +184,11 @@ function Sidebar({
   const activeTitle = activeTaskId
     ? agents.find((a) => a.task_id === activeTaskId)?.title
     : activeConversation && (activeConversation.title || 'Untitled');
+  // What the list holds at a glance, so a long list need not be scrolled to find what is live or waiting.
+  const needsYou = (lamp?: ChatLampState) => lamp?.lamp === 'call' || lamp?.lamp === 'stop';
+  const workingCount = orchestrator.filter((c) => c.busy).length + agents.filter((a) => a.live).length;
+  const needCount =
+    orchestrator.filter((c) => needsYou(conversationRowState(c).lamp)).length + agents.filter((a) => needsYou(agentLamp(a))).length;
   return (
     <aside className={cx('conv-list', compact && 'compact')} aria-label="Conversations">
       {compact ? <ThreadCrumb title={activeTitle} /> : null}
@@ -193,8 +197,15 @@ function Sidebar({
           + New conversation
         </Link>
       ) : null}
+      {workingCount + needCount > 0 ? (
+        <p className="conv-summary">
+          {workingCount > 0 ? <span className="conv-sum conv-sum-run">{workingCount} working</span> : null}
+          {needCount > 0 ? <span className="conv-sum conv-sum-call">{needCount === 1 ? '1 needs you' : `${needCount} need you`}</span> : null}
+        </p>
+      ) : null}
       <h2 className="conv-heading">Orchestrator</h2>
       {loading ? <ChatSkeleton variant="list" label="Loading conversations" /> : null}
+      {!loading && orchestrator.length === 0 ? <p className="conv-none">None yet.</p> : null}
       <ul className="conv-group">
         {orchestrator.map((conversation) => {
           const row = conversationRowState(conversation);
@@ -554,7 +565,7 @@ function TryAgain({ onClick, pending, until, error }: { onClick: () => void; pen
 function SendNow({ onClick, pending }: { onClick: () => void; pending: boolean }) {
   return (
     <div className="send-now">
-      <span className="muted small">No run is working, so queued messages are waiting for you.</span>
+      <span className="send-now-text">No run is working, so queued messages are waiting for you.</span>
       <Button variant="secondary" disabled={pending} onClick={onClick}>
         Send now
       </Button>
@@ -563,6 +574,10 @@ function SendNow({ onClick, pending }: { onClick: () => void; pending: boolean }
 }
 
 const uniq = (ids: (string | undefined)[]): string[] => [...new Set(ids.filter((x): x is string => !!x))];
+
+/** Whether every run's log is in: a finished run's read has answered, and the live run has its first lines. Until then the transcript's rows do not animate in. A failed read leaves it false; the thread then simply stays still. */
+const logsIn = (runIds: string[], logs: Record<string, unknown[]>, liveRunId?: string) =>
+  runIds.every((id) => (id === liveRunId ? (logs[id]?.length ?? 0) > 0 : logs[id] !== undefined));
 
 // ---- the orchestrator's thread ----
 
@@ -758,6 +773,7 @@ function OrchestratorThread({
           view={view}
           agentLabel="Orchestrator"
           afterRun={createdBy}
+          settled={logsIn(runIds, logs, liveRunId)}
           queuedActions={canOperate ? (mid) => <QueuedActions message={byId[mid]} /> : undefined}
           turnErrorActions={
             canOperate
@@ -807,6 +823,7 @@ function OrchestratorThread({
         stopping={!!liveRunId && stoppingRun === liveRunId}
         textareaRef={textareaRef}
         label="Message the orchestrator"
+        who="Orchestrator"
         modelLabel={canOperate && !fixedSettings ? undefined : run?.model || run?.harness}
         leftControls={canOperate && !fixedSettings ? <ComposerSettings conversationId={conversationId} side="permission" /> : undefined}
         rightControls={
@@ -819,7 +836,7 @@ function OrchestratorThread({
         }
       />
       {fixedSettings && canOperate ? (
-        <p className="muted small">
+        <p className="chat-hint">
           A trigger&apos;s turns always run with the orchestrator&apos;s default model and permissions, so they cannot be changed here.
         </p>
       ) : null}
@@ -969,6 +986,7 @@ function TaskThread({
           }
           liveRunId={liveRunId}
           runTokens={tokensByRun(conv?.runs ?? [])}
+          settled={logsIn((conv?.runs ?? []).map((r) => r.id), logs, liveRunId)}
         />
         <TurnActivity
           runId={liveRunId ?? conv?.runs?.[conv.runs.length - 1]?.id}
@@ -1014,6 +1032,7 @@ function TaskThread({
             stopping={!!liveRunId && stoppingRun === liveRunId}
             textareaRef={textareaRef}
             label={`Message the ${role}`}
+            who={capitalise(role)}
             modelLabel={
               settingsId
                 ? role
