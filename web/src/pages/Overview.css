@@ -3,7 +3,7 @@
 .inbox {
   --q-w: 400px;
   --pane-top: calc(var(--shell-top) + var(--s4));
-  --status-w: 620px;
+  --status-w: 760px; /* room for the typed text beside a long project name */
   --stale-dim: 0.8;
   --count-h: var(--s5);
   --shift: 2px;
@@ -18,7 +18,8 @@
 
 .inbox-status {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, var(--status-w));
+  grid-template-columns: minmax(0, auto) minmax(0, var(--status-w));
+  justify-content: space-between;
   gap: var(--s5);
   align-items: center;
 }
