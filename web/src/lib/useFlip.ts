@@ -20,7 +20,7 @@ export function useFlip<T extends HTMLElement>(deps: readonly unknown[]): RefObj
     const next = new Map<string, number>();
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const style = getComputedStyle(document.documentElement);
-    const duration = ms(style.getPropertyValue('--d-enter'), 320);
+    const duration = ms(style.getPropertyValue('--d-card'), 420);
     const easing = style.getPropertyValue('--e-out').trim() || 'cubic-bezier(0.2, 0.8, 0.2, 1)';
     for (const el of Array.from(root.children)) {
       if (!(el instanceof HTMLElement) || !el.dataset.flip) continue;

@@ -28,41 +28,14 @@
 }
 
 .hero-sub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s3);
-  align-items: center;
   margin: var(--s2) 0 0;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-.hero-fact::before {
-  content: '·';
-  margin-right: var(--s3);
-}
-
-.hero-line {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s2);
-  font-weight: 500;
-}
-
-.hero-line-words {
-  color: var(--strong);
-}
-
-.hero-line.tone-warn .hero-line-words {
-  color: var(--tone);
-}
-
 .hero-note {
   --note-w: 60ch;
   max-width: var(--note-w);
-  margin: var(--s2) 0 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
 }
 
 @keyframes hero-pop {
@@ -71,11 +44,8 @@
 
 @media (max-width: 759px) {
   .hero-h {
-    font-size: calc(var(--text-xl) * 1.2);
-  }
-
-  .hero-h .hero-mark {
-    --shape: 22px;
+    --hero-phone: 28px;
+    font-size: var(--hero-phone);
   }
 }
 

@@ -673,6 +673,9 @@ for (const vp of VIEWPORTS) {
       await page.goto(`/chat/${CONV_ID}`);
       await page.locator('.chat-state').waitFor();
       const retry = page.getByRole('button', { name: 'Retry' });
+      // The state rises in (a translate). Measured mid-flight the box sits on a fraction of a
+      // pixel and its height reads 43.99997, so measure the settled layout.
+      await page.locator('.chat-state').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
       const rb = (await retry.boundingBox())!;
       expect(rb.height).toBeGreaterThanOrEqual(44);
       expect(rb.x).toBeGreaterThanOrEqual(0);

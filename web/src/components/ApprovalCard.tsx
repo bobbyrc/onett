@@ -12,9 +12,7 @@ import { Button } from './Button';
 import { ChangeChecks, ChangeFiles } from './Evidence';
 import { ErrorLine } from './ErrorLine';
 import { Field } from './Field';
-import { IdChip } from './IdChip';
 import { RelTime } from './RelTime';
-import { RiskBadge } from './RiskBadge';
 import { Shape } from './Shape';
 import { StatusPill } from './StatusPill';
 import './ApprovalCard.css';
@@ -60,21 +58,15 @@ export function ApprovalCard({
   const key = (letter: string) => (hotkeys ? { 'data-key': letter, 'aria-keyshortcuts': letter.toUpperCase() } : {});
   const cap = (letter: string) => (hotkeys ? <kbd aria-hidden="true">{letter.toUpperCase()}</kbd> : null);
 
+  const riskWords = task?.risk ? `${capitalise(task.risk)} risk` : 'Unrated risk';
+  const riskTone: Tone = task?.risk === 'high' ? 'danger' : task?.risk === 'medium' ? 'accent' : 'muted';
   const kindWords = merge ? 'Approve this merge' : approval.kind === 'command' ? 'Approve a command' : `Approve: ${humanize(approval.kind)}`;
 
+  // Project, PR and risk, as on the queue row. When it was asked is the row's tooltip; a decided
+  // card (the Approvals history) keeps its times.
   const meta: ReactNode[] = [];
-  if (pending) meta.push(canOperate ? 'Waiting on you' : 'Waiting on an operator');
+  if (pending && !canOperate) meta.push('Waiting on an operator');
   if (approval.project) meta.push(approval.project);
-  if (showTask) {
-    meta.push(
-      <>
-        task{' '}
-        <Link to={`/tasks/${approval.task_id}`}>
-          <IdChip id={approval.task_id} />
-        </Link>
-      </>,
-    );
-  }
   if (task?.pr_number) {
     meta.push(
       prHref ? (
@@ -86,11 +78,14 @@ export function ApprovalCard({
       ),
     );
   }
-  meta.push(
-    <>
-      requested <RelTime value={approval.created_at} />
-    </>,
-  );
+  if (task) meta.push(riskWords.toLowerCase());
+  if (!pending) {
+    meta.push(
+      <>
+        requested <RelTime value={approval.created_at} />
+      </>,
+    );
+  }
   if (approval.decided_at) {
     meta.push(
       <>
@@ -122,18 +117,14 @@ export function ApprovalCard({
         <section className="ev">
           <h4>Why onett asks you</h4>
           {task ? (
-            <>
-              <p className="dec-risk">
-                <RiskBadge risk={task.risk} /> risk
-              </p>
-              {task.risk_reasons && task.risk_reasons.length > 0 ? (
-                <ul className="dec-rules">
-                  {task.risk_reasons.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              ) : null}
-            </>
+            <ul className="dec-rules">
+              {(task.risk_reasons?.length ? task.risk_reasons : ['']).map((reason) => (
+                <li key={reason}>
+                  <span className={`risk tone-${riskTone}`}>{riskWords}</span>
+                  {reason ? <span>{reason}</span> : null}
+                </li>
+              ))}
+            </ul>
           ) : null}
           {approval.reason ? <ClampedMarkdown text={approval.reason} lines={3} /> : null}
         </section>
@@ -235,7 +226,7 @@ export function ApprovalCard({
       {showTask ? (
         <p className="dec-more">
           <Link to={`/tasks/${approval.task_id}`} {...key('o')}>
-            Open the task
+            Open the task's whole story
           </Link>
         </p>
       ) : null}

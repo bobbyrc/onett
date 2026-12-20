@@ -3,6 +3,7 @@
 import type { Tone } from './status';
 import { toneFor } from './status';
 import type { DeployState, Task, TaskStatus } from '../types';
+import { releaseFailure } from './needWords';
 
 export type StageKey = 'queued' | 'run' | 'pr' | 'ci' | 'review' | 'merge' | 'deploy' | 'health' | 'done';
 /** passed: behind the task. current: where it is now. stopped: where it halted. skipped: never
@@ -26,6 +27,8 @@ export interface Journey {
   /** Index of the first current or stopped stage; 8 when done. */
   at: number;
   where: string;
+  /** What to say under the stage a stopped task halted at ("Rolled back"), when there is more to say than the stage. */
+  note?: string;
 }
 
 export interface JourneyInput {
@@ -34,6 +37,8 @@ export interface JourneyInput {
   merged: boolean;
   deployState?: DeployState;
   deployed?: boolean;
+  /** The release was rolled back: the task stops at Deploy, where the track keeps it too. */
+  rolledBack?: boolean;
 }
 
 export const STAGE_COUNT = 9;
@@ -83,7 +88,7 @@ function zoneOf(input: JourneyInput): { keys: StageKey[]; state: StageState } {
     case 'done':
       return { keys: [], state: 'passed' };
     default:
-      if (merged) return { keys: [deployState === 'rolled_back' ? 'health' : 'deploy'], state: 'stopped' };
+      if (merged) return { keys: ['deploy'], state: 'stopped' };
       if (hasPR) return { keys: ['ci', 'review'], state: 'stopped' };
       return { keys: ['run'], state: 'stopped' };
   }
@@ -110,7 +115,8 @@ export function taskJourney(input: JourneyInput): Journey {
     } else {
       state = 'ahead';
     }
-    return { ...s, state };
+    // The last stage is "Live" for a task that has a release, "Done" for one that only merges.
+    return { ...s, label: s.key === 'done' && deployed ? 'Live' : s.label, state };
   });
 
   const labels = zone.keys.map((key) => STAGES.find((s) => s.key === key)?.label ?? '');
@@ -127,20 +133,25 @@ export function taskJourney(input: JourneyInput): Journey {
     tone: toneFor('task', status),
     at: status === 'done' ? STAGE_COUNT - 1 : first,
     where,
+    ...(zone.state === 'stopped' && merged && (input.rolledBack || input.deployState === 'rolled_back') ? { note: 'Rolled back' } : {}),
   };
 }
 
 /** From a task as the API sends it. */
 export function journeyOf(
-  task: Pick<Task, 'status' | 'pr_number' | 'merge_sha'>,
+  task: Pick<Task, 'status' | 'pr_number' | 'merge_sha' | 'blocked_reason'>,
   deploy?: { state: DeployState } | null,
 ): Journey {
+  // A release only fails after a merge, so a task stopped by one is past Merge even if the merge
+  // commit or the deployment record did not load.
+  const failed = task.status === 'blocked' ? releaseFailure(task.blocked_reason) : null;
   return taskJourney({
     status: task.status,
     hasPR: Boolean(task.pr_number),
-    merged: Boolean(task.merge_sha),
+    merged: Boolean(task.merge_sha) || failed !== null,
     deployState: deploy?.state,
-    deployed: deploy === undefined ? undefined : deploy !== null,
+    deployed: failed !== null ? true : deploy === undefined ? undefined : deploy !== null,
+    rolledBack: Boolean(failed?.rolledBackTo),
   });
 }
 

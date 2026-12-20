@@ -56,7 +56,7 @@ describe('TaskDetail journey and story', () => {
   it('a blocked task shows its journey, why it stopped, both choices and a story ending on the block', () => {
     show({ status: 'blocked', blocked_cause: 'CI failed', blocked_at: '2026-11-05T06:00:00Z' });
     expect(within(screen.getByRole('list', { name: 'Progress' })).getAllByRole('listitem')).toHaveLength(9);
-    expect(screen.getByText('Stopped: CI failed')).toBeTruthy();
+    expect(screen.getByText('Blocked', { selector: '.task-pill' })).toBeTruthy();
     expect(screen.getByText(/Puts the task back in the queue with its attempts reset/)).toBeTruthy();
     expect(screen.getByText(/Stops the task: its live runs stop/)).toBeTruthy();
     const items = document.querySelectorAll('.story-item');

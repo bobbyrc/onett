@@ -14,7 +14,7 @@ export function pageTitle(name?: string): string {
 
 // First path segment → the name of the list page, and of one item where an item has a page.
 const SECTIONS: Record<string, [list: string, item?: string]> = {
-  '': ['Overview'],
+  '': ['Inbox'],
   projects: ['Projects'],
   chat: ['Chat'],
   goals: ['Goals', 'Goal'],

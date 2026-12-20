@@ -26,12 +26,20 @@ export function ProblemCard({
   now,
   hotkeys = false,
   heading: H = 'h3',
+  showTask = true,
+  happened,
+  children,
   onDecided,
 }: {
   problem: Problem;
   now: number;
   hotkeys?: boolean;
   heading?: 'h2' | 'h3';
+  /** False on the task's own page: no title, no link to the task, and the page's own retry and cancel follow as `children`. */
+  showTask?: boolean;
+  /** What to show under "What happened" for a failed release, in place of the one-line reason: the page's timeline. */
+  happened?: ReactNode;
+  children?: ReactNode;
   onDecided?: Decided;
 }) {
   const single = problem.kind === 'blocked_tasks' && problem.count < 2;
@@ -61,13 +69,14 @@ export function ProblemCard({
 
   let body: ReactNode;
   let actions: ReactNode;
+  let more: ReactNode = null;
 
   if (single) {
     const rf = releaseFailure(task?.blocked_reason);
     if (rf) {
       body = (
         <>
-          {section('What happened', <><p>{rf.text}</p>{error}</>)}
+          {section('What happened', happened ?? <><p>{rf.text}</p>{error}</>)}
           {section(
             'Now',
             rf.rolledBackTo ? (
@@ -88,11 +97,11 @@ export function ProblemCard({
           )}
         </>
       );
-      actions = (
+      actions = !showTask && !rf.incidentId ? null : (
         <>
           {rf.incidentId ? link(`/tasks/${rf.incidentId}`, 'Open the incident task', 'o', true) : null}
-          {id ? link(`/tasks/${id}`, 'Open task', rf.incidentId ? null : 'o', !rf.incidentId) : null}
-          {id ? <RetryTasksButton ids={[id]} label="Retry" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} /> : null}
+          {id && showTask ? link(`/tasks/${id}`, 'Open task', rf.incidentId ? null : 'o', !rf.incidentId) : null}
+          {id && showTask ? <RetryTasksButton ids={[id]} label="Retry" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} /> : null}
         </>
       );
     } else {
@@ -103,10 +112,7 @@ export function ProblemCard({
             'What you can do',
             <ul className="dec-opts">
               <li>
-                <b>Retry.</b> Onett queues the task for another attempt.
-              </li>
-              <li>
-                <b>Open task.</b> Read its runs and logs, or retry it with a note for the agent.
+                <b>Retry task.</b> Onett queues the task for another attempt. To retry it with a note for the agent, open the task.
               </li>
               <li>
                 <b>Cancel task.</b> Stops the task for good.
@@ -117,10 +123,16 @@ export function ProblemCard({
       );
       actions = id ? (
         <>
-          <RetryTasksButton ids={[id]} label="Retry" variant="primary" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} />
-          {link(`/tasks/${id}`, 'Open task', 'o', false)}
+          <RetryTasksButton ids={[id]} label="Retry task" variant="primary" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} />
           <CancelTask id={id} keyProps={key('x')} cap={cap('x')} onDecided={onDecided} />
         </>
+      ) : null;
+      more = id ? (
+        <p className="dec-more">
+          <Link to={`/tasks/${id}`} {...key('o')}>
+            Open the task's whole story
+          </Link>
+        </p>
       ) : null;
     }
   } else if (problem.kind === 'blocked_tasks') {
@@ -202,20 +214,30 @@ export function ProblemCard({
   return (
     <article className="dec tone-danger" data-decision={problem.key}>
       <header className="dec-head">
-        <p className="dec-kind">
-          <Shape tone="danger" /> {w.kind}
-        </p>
-        <H className="dec-title" tabIndex={-1}>
-          {w.title}
-        </H>
-        <p className="dec-meta">{w.meta.join(' · ')}</p>
+        {showTask ? (
+          <>
+            <p className="dec-kind">
+              <Shape tone="danger" /> {w.kind}
+            </p>
+            <H className="dec-title" tabIndex={-1}>
+              {w.title}
+            </H>
+            <p className="dec-meta" title={w.age || undefined}>{w.meta.join(' · ')}</p>
+          </>
+        ) : (
+          <H className="dec-kind">
+            <Shape tone="danger" /> {w.kind}
+          </H>
+        )}
       </header>
       {body}
       {actions ? (
         <footer className="dec-acts">
           <div className="dec-buttons">{actions}</div>
+          {more}
         </footer>
       ) : null}
+      {children}
     </article>
   );
 }

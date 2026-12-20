@@ -1,6 +1,7 @@
 /**
  * The onett mark: a loop with one lit segment, work going round the line. The loop takes the
- * surrounding text colour, so it reads on the charcoal rail and on a light card alike. The
+ * surrounding text colour; the segment takes the mood of the line (--mood: blue while work moves
+ * by itself, amber while something waits for you, red while something is stopped). The
  * geometry matches web/public/icon.svg, cropped to the loop.
  */
 export function BrandMark() {
@@ -14,9 +15,9 @@ export function BrandMark() {
         strokeLinecap="round"
       />
       <path
+        className="brand-seg"
         d="M329.4 151.1 A128 128 0 0 1 360.9 182.6"
         fill="none"
-        stroke="var(--lamp-call)"
         strokeWidth="44"
         strokeLinecap="round"
       />

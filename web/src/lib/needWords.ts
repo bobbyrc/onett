@@ -11,6 +11,8 @@ export interface NeedWords {
   kind: string;
   title: string;
   meta: string[];
+  /** When it was asked or went wrong: not on the row, but in its tooltip. */
+  age: string;
   tone: 'danger' | 'accent';
   rollback: boolean;
 }
@@ -54,6 +56,7 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     return date ? `told you ${shortTime(date, now)}` : '';
   };
   const keep = (parts: string[]): string[] => parts.filter((part) => part !== '');
+  const ages = (...parts: string[]): string => keep(parts).join(' · ');
 
   if (need.kind === 'approval') {
     const approval = need.approval;
@@ -64,7 +67,8 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     return {
       kind,
       title: approval.title,
-      meta: keep([approval.project, task?.pr_number ? `PR #${task.pr_number}` : '', risk, `asked ${rel(approval.created_at)}`]),
+      meta: keep([approval.project, task?.pr_number ? `PR #${task.pr_number}` : '', risk]),
+      age: `asked ${rel(approval.created_at)}`,
       tone: 'accent',
       rollback: false,
     };
@@ -75,7 +79,8 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     return {
       kind: `${problem.count} tasks blocked`,
       title: capitalise(problem.title),
-      meta: keep([problem.project, sinceWords(problem.since), told(problem)]),
+      meta: keep([problem.project]),
+      age: ages(sinceWords(problem.since), told(problem)),
       tone: 'danger',
       rollback: false,
     };
@@ -89,7 +94,8 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     return {
       kind,
       title: listed?.title ?? capitalise(problem.title),
-      meta: keep([problem.project, listed ? `attempt ${listed.attempts} of ${listed.max_attempts}` : '', rel(problem.since), told(problem)]),
+      meta: keep([problem.project, listed ? `attempt ${listed.attempts} of ${listed.max_attempts}` : '']),
+      age: ages(rel(problem.since), told(problem)),
       tone: 'danger',
       rollback,
     };
@@ -100,7 +106,8 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     return {
       kind: n === 1 ? '1 loop is failing' : `${n} loops are failing`,
       title: names.length > 0 ? names.join(', ') : 'Loops are failing',
-      meta: keep([problem.project, sinceWords(problem.since), told(problem) || 'not told yet']),
+      meta: keep([problem.project]),
+      age: ages(sinceWords(problem.since), told(problem) || 'not told yet'),
       tone: 'danger',
       rollback: false,
     };
@@ -108,7 +115,8 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
   return {
     kind: 'A goal is blocked',
     title: problem.title,
-    meta: keep([problem.project, rel(problem.since), told(problem)]),
+    meta: keep([problem.project]),
+    age: ages(rel(problem.since), told(problem)),
     tone: 'danger',
     rollback: false,
   };

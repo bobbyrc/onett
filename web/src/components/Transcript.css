@@ -31,9 +31,10 @@
   background: var(--sheet-bg);
   color: var(--on-go);
   border: 1px solid transparent;
-  border-radius: var(--r-lg) var(--r-lg) var(--chat-space-1) var(--r-lg);
+  border-radius: 18px 18px var(--chat-space-1) 18px;
   padding: var(--chat-space-2) var(--chat-space-4);
   font-size: var(--text-md);
+  font-weight: 500;
   line-height: var(--chat-leading);
   overflow-wrap: anywhere;
 }

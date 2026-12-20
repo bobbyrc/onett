@@ -89,7 +89,7 @@ test.describe('desktop', () => {
   test('reduced motion: the live dot and the menu do not move', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/tasks');
-    const dot = page.locator('.live-on .dot');
+    const dot = page.locator('.live-on .beat');
     await expect(dot).toBeVisible();
     expect(await dot.evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
     await page.locator('.account summary').click();

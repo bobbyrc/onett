@@ -116,7 +116,7 @@ describe('taskJourney', () => {
     ['failed with a PR stops at CI and review', { status: 'failed', hasPR: true }, 3, 'stopped'],
     ['cancelled with a PR stops at CI and review', { status: 'cancelled', hasPR: true }, 3, 'stopped'],
     ['blocked and merged stops at deploy', { status: 'blocked', hasPR: true, merged: true }, 6, 'stopped'],
-    ['blocked and rolled back stops at health check', { status: 'blocked', hasPR: true, merged: true, deployState: 'rolled_back' }, 7, 'stopped'],
+    ['blocked and rolled back stops at deploy', { status: 'blocked', hasPR: true, merged: true, deployState: 'rolled_back' }, 6, 'stopped'],
   ])('%s', (_name, input, at, state) => {
     const j = run(input as JourneyInput & { status: TaskStatus });
     expect(j.at).toBe(at);

@@ -47,7 +47,7 @@ describe('taskNow', () => {
       now: 'The pull request is in CI and agent review.',
       next: 'If both pass, the risk policy merges it or asks you.',
     });
-    expect(of({ status: 'awaiting_approval' })).toEqual({ now: 'Waiting for you.', next: 'Approve or reject the merge below.' });
+    expect(of({ status: 'awaiting_approval' })).toEqual({ now: 'Waiting for you.', next: 'Approve or reject the merge above.' });
     expect(of({ status: 'merged' })).toEqual({ now: 'Merged.', next: 'A project with a deployer releases it next.' });
     expect(of({ status: 'done' })).toEqual({ now: 'Done.', next: '' });
   });
@@ -60,7 +60,7 @@ describe('taskNow', () => {
   });
   it('a blocked task says why, and offers the choices to an operator only', () => {
     const why = { blocked_cause: 'CI failed' };
-    expect(of({ status: 'blocked', ...why })).toEqual({ now: 'Stopped: CI failed', next: 'Retry or cancel it below.' });
+    expect(of({ status: 'blocked', ...why })).toEqual({ now: 'Stopped: CI failed', next: 'Retry or cancel it above.' });
     expect(of({ status: 'blocked', ...why }, { ...off, canOperate: false })).toEqual({
       now: 'Stopped: CI failed',
       next: 'An operator can retry or cancel it.',

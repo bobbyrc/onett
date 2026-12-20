@@ -85,6 +85,7 @@ function FullTrack({ journey, settled }: { journey: Journey; settled: boolean })
               {s.label}
             </span>
             <span className="sr-only">{`${s.label}: ${WORD[s.state]}`}</span>
+            {s.state === 'stopped' && journey.note ? <span className="journey-note">{journey.note}</span> : null}
           </li>
         ))}
       </ol>

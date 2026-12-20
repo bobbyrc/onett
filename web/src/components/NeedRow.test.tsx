@@ -45,7 +45,9 @@ describe('NeedRow: blocked tasks', () => {
     renderRow(problemNeed(sevenBlocked));
     expect(text('.q-kind')).toBe('7 tasks blocked');
     expect(text('.q-title')).toBe('Stuck on the build');
-    expect(text('.q-meta')).toMatch(/^onett · since .+ · told you .+$/);
+    expect(text('.q-meta')).toBe('onett');
+    // The ages are the row's tooltip, not on its face.
+    expect(document.querySelector('.q-row')?.getAttribute('title')).toMatch(/^since .+ · told you .+$/);
     expect(document.querySelector('.q-row')?.classList.contains('tone-danger')).toBe(true);
   });
 
@@ -68,12 +70,12 @@ describe('NeedRow: failing loops', () => {
     renderRow(problemNeed({ ...failing, told_at: at(20) }));
     expect(text('.q-kind')).toBe('2 loops are failing');
     expect(text('.q-title')).toContain(', ');
-    expect(text('.q-meta')).toContain('told you');
+    expect(document.querySelector('.q-row')?.getAttribute('title')).toContain('told you');
   });
 
   it('says not told yet when the owner has not been told', () => {
     renderRow(problemNeed(failing));
-    expect(text('.q-meta')).toContain('not told yet');
+    expect(document.querySelector('.q-row')?.getAttribute('title')).toContain('not told yet');
   });
 });
 
@@ -102,13 +104,14 @@ describe('NeedRow: approval', () => {
     renderRow(need, { task: { id: 't9', title: 'x', risk: 'medium', pr_number: 297 } as Task });
     expect(text('.q-kind')).toBe('Approve this merge');
     expect(text('.q-title')).toBe('Merge the thing');
-    expect(text('.q-meta')).toBe('onett · PR #297 · medium risk · asked 15m ago');
+    expect(text('.q-meta')).toBe('onett · PR #297 · medium risk');
+    expect(document.querySelector('.q-row')?.getAttribute('title')).toBe('asked 15m ago');
     expect(document.querySelector('.q-row')?.classList.contains('tone-accent')).toBe(true);
   });
 
   it('leaves the pull request and the risk out when the task is not loaded', () => {
     renderRow(need);
-    expect(text('.q-meta')).toBe('onett · asked 15m ago');
+    expect(text('.q-meta')).toBe('onett');
   });
 });
 

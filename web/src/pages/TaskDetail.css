@@ -1,13 +1,116 @@
 /* Task detail: where the task is, the two-column body and the spec sheet. Colours, type, space
    and radius are tokens from styles.css; no shadows, no coloured side stripes. */
 
+/* The top of the page is the prototype's: back, the state as a pill, the title, the decision when
+   there is one, the nine steps, then the story beside the agent's output. */
+.task-page {
+  --task-w: 1120px;
+  --title: 32px;
+  --pill-h: 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  width: 100%;
+  max-width: var(--task-w);
+  margin: 0 auto;
+}
+
+.task-back {
+  justify-self: start;
+}
+
+.task-back::before {
+  content: '←';
+  margin-right: 6px;
+}
+
+.task-head {
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+
+.task-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--pill-h);
+  margin: 0;
+  padding: 0 var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--tone);
+  border-radius: var(--r-pill);
+  color: var(--tone);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.task-pill.tone-muted {
+  color: var(--muted);
+}
+
+.task-head .page-header {
+  margin: 0;
+}
+
+.task-head h1 {
+  view-transition-name: task-hero;
+  font-size: var(--title);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+
 .task-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s1) var(--s2);
-  margin: var(--s2) 0 0;
+  gap: var(--s1) var(--s3);
+  margin: 0;
   font-size: var(--text-sm);
+}
+
+.task-needs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+}
+
+/* On its own page the task's title is already above the decision. */
+.task-needs .dec-title,
+.task-needs .dec-meta {
+  display: none;
+}
+
+.task-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+
+.task-cols .task-panel {
+  min-width: 0;
+  margin: 0;
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+}
+
+.task-panel h2 {
+  margin: 0 0 var(--s3);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.task-page > .muted {
+  margin: 0;
 }
 
 /* ---- the body: main column and the spec sheet ---- */
@@ -85,10 +188,6 @@
     display: contents;
   }
 
-  .task-needs {
-    order: 1;
-  }
-
   .spec-sheet {
     position: static;
     order: 2;
@@ -127,15 +226,10 @@
 
 /* ---- where the task is: the journey, then what is true now and what comes next ---- */
 
-.task-journey {
-  margin: var(--s4) 0 var(--s5);
-}
 .task-now {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s2);
-  margin: var(--s3) 0 0;
-  font-size: var(--text-md);
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 .task-now strong {
   color: var(--strong);
@@ -187,19 +281,19 @@
 .story-item {
   position: relative;
   display: grid;
-  grid-template-columns: 7rem 10px minmax(0, 1fr);
+  grid-template-columns: 62px 10px minmax(0, 1fr);
   gap: var(--s3);
-  align-items: baseline;
-  padding: var(--s2) 0;
+  align-items: center;
+  min-height: 30px;
   font-size: var(--text-sm);
 }
 .story-item::before {
   content: '';
   position: absolute;
-  left: calc(7rem + var(--s3) + 4px);
-  top: calc(var(--s3) * -1);
+  left: calc(62px + var(--s3) + 4px);
+  top: -50%;
   width: 2px;
-  height: var(--s5);
+  height: 100%;
   background: var(--line);
 }
 .story-item:first-child::before {
@@ -210,15 +304,15 @@
   font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 .story-mark {
   position: relative;
   align-self: center;
-  outline: 3px solid var(--bg);
+  z-index: 1;
+  outline: 3px solid var(--surface);
 }
 .story-mark.tone-muted {
-  background: var(--bg);
+  background: var(--surface);
 }
 .story-text {
   display: flex;
@@ -250,4 +344,55 @@
   .story-item::before {
     left: calc(4.5rem + var(--s2) + 4px);
   }
+}
+
+@media (max-width: 1099px) {
+  .task-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 759px) {
+  .task-page {
+    --title: 24px;
+  }
+
+  .task-cols .task-panel {
+    padding: var(--s4);
+  }
+}
+
+/* ---- a run that is going now: a compact row, then the shared bar from styles.css ---- */
+
+.task-live-runs {
+  margin: 0 0 var(--s3);
+  padding: 0;
+  list-style: none;
+}
+
+.task-live-runs .run-item {
+  padding: var(--s2) 0;
+}
+
+.task-live-runs .run-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  font-size: var(--text-sm);
+}
+
+.task-live-runs .run-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  justify-content: space-between;
+  margin-top: var(--s1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.task-live-runs .run-track {
+  height: var(--s2);
+  margin-top: var(--s2);
 }

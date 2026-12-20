@@ -3,8 +3,8 @@
 .inbox {
   --q-w: 400px;
   --pane-top: calc(var(--shell-top) + var(--s4));
-  --status-w: 760px; /* room for the typed text beside a long project name */
-  --stale-dim: 0.8;
+  --status-w: 620px;
+  --stale-dim: 0.6;
   --count-h: var(--s5);
   --shift: 2px;
   --shift-on: 6px;
@@ -18,8 +18,7 @@
 
 .inbox-status {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, var(--status-w));
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr) minmax(0, var(--status-w));
   gap: var(--s5);
   align-items: center;
 }
@@ -46,11 +45,19 @@
 .inbox-queue {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s5);
+  gap: var(--s2);
   padding: var(--s5);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+}
+
+/* "Moving by itself" under the decisions, in the same panel: a rule and a step of space apart. */
+.inbox-queue .sub-h {
+  margin: var(--s4) 0 0;
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
 }
 
 .q {
@@ -60,9 +67,16 @@
 }
 
 .q h2,
+.inbox-queue .sub-h,
 .inbox-foot h2 {
-  margin: 0;
+  margin-bottom: 0;
   font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.q h2 {
+  margin: 0;
 }
 
 .count {
@@ -70,12 +84,12 @@
   place-items: center;
   min-width: var(--count-h);
   height: var(--count-h);
-  padding: 0 var(--s1);
-  vertical-align: middle;
+  padding: 0 6px;
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
   font-size: var(--text-sm);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -92,8 +106,9 @@
   --q-gap: 2px;
   --q-edge: 4px;
   --q-row-h: 44px;
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 10px minmax(0, 1fr);
   gap: var(--q-gap) var(--s3);
   align-items: center;
   min-height: var(--q-row-h);
@@ -104,7 +119,15 @@
   border-radius: var(--r-md);
   color: var(--text);
   text-decoration: none;
-  transition: transform var(--d-press) var(--e-out);
+  transition:
+    transform var(--d-press) var(--e-out),
+    border-color var(--d-press),
+    background var(--d-press);
+}
+
+/* Every row arrives; one that leaves keeps its own way out. */
+.q-item:not(.fx-leave) {
+  animation: card-in var(--d-card) var(--e-spring);
 }
 
 .q-row:hover {
@@ -115,6 +138,7 @@
 .q-row[aria-current] {
   background: var(--surface);
   border-color: var(--tone);
+  box-shadow: var(--shadow);
   transform: translateX(var(--shift-on));
 }
 
@@ -150,14 +174,12 @@
   color: var(--muted);
 }
 
-.q-keys kbd {
-  margin-right: var(--s1);
-  padding: 0 var(--s1);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: var(--text-xs);
+.q-keys {
+  margin-top: var(--s1);
+}
+
+.inbox .q-keys kbd {
+  margin: 0 2px;
 }
 
 /* ---- the open decision ---- */
@@ -195,6 +217,8 @@
   /* A card taller than the window stays reachable; the padding keeps the focus ring unclipped. */
   .pane {
     max-height: calc(100dvh - var(--pane-top) - var(--s4));
+    /* The padding is taken back by the margin, so the card lines up with the strip above it. */
+    margin: calc(-1 * var(--s1));
     padding: var(--s1);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -213,15 +237,18 @@
 }
 
 .stamp b {
-  padding: var(--s2) var(--s5);
+  --stamp-r: 12px;
+  --stamp-size: 30px;
+  padding: 6px 22px;
   border: var(--stamp-ring) solid var(--tone);
-  border-radius: var(--r-md);
+  border-radius: var(--stamp-r);
   background: var(--surface);
   color: var(--tone);
-  font-size: calc(var(--text-xl) * 1.25);
+  font-size: var(--stamp-size);
   font-weight: 600;
+  letter-spacing: 0.01em;
   rotate: -6deg;
-  animation: inbox-stamp var(--d-enter) var(--e-spring);
+  animation: inbox-stamp 380ms var(--e-spring);
 }
 
 .calm {
@@ -234,6 +261,8 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  animation: card-in var(--d-card) var(--e-spring);
 }
 
 .calm svg {
@@ -252,7 +281,7 @@
 
 .calm svg path {
   stroke-dasharray: 60;
-  animation: inbox-draw var(--d-move) var(--e-out) backwards;
+  animation: inbox-draw 700ms var(--e-out) 200ms backwards;
 }
 
 .calm h2 {
@@ -279,10 +308,11 @@
 }
 
 .pane-first {
-  padding: var(--s5);
+  padding: var(--s6);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
 }
 
 /* The checklist's heading and its first step sit one step apart. */
@@ -293,6 +323,9 @@
 
 .pane-first h2 {
   margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--strong);
 }
 
 /* ---- first run: the setup steps, and the strip once a project exists ---- */
@@ -303,15 +336,46 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  counter-reset: step;
 }
 
+/* The numbered circle repeats the step's number for the eye; the words beside it say the state. */
 .ov-station {
   display: grid;
-  gap: var(--s1);
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: var(--s1) var(--s3);
   padding: var(--s4);
   border: 1px solid var(--line);
   border-radius: var(--r-md);
   color: var(--muted);
+  counter-increment: step;
+}
+
+.ov-station::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--field);
+  border-radius: 50%;
+  font-weight: 600;
+  grid-row: span 4;
+}
+
+.ov-station.is-done::before {
+  content: '✓';
+  border-color: var(--good);
+  color: var(--good);
+}
+
+.ov-station.is-next::before {
+  border-color: var(--go);
+  color: var(--go);
+}
+
+.ov-station > * {
+  grid-column: 2;
 }
 
 .ov-station.is-next {
@@ -364,6 +428,15 @@
 .ov-setup-left {
   flex: 1;
   min-width: var(--setup-min);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.inbox-track-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin: 0;
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -461,10 +534,16 @@
   margin-top: var(--s2);
 }
 
+.inbox-split,
+.inbox-foot {
+  transition: filter 400ms, opacity 400ms;
+}
+
+/* What onett last said, while it cannot be reached: grey, so it does not read as live. */
 .is-stale .inbox-split,
 .is-stale .inbox-foot {
+  filter: grayscale(1);
   opacity: var(--stale-dim);
-  transition: opacity var(--d-mood);
 }
 
 @keyframes inbox-fade {
@@ -520,6 +599,7 @@
   .inbox-split { order: 3; }
   .nw { order: 4; }
   .line { order: 5; }
+  .inbox > .inbox-track-toggle,
   .inbox > .ov-setup-strip,
   .inbox-foot { order: 6; }
 
@@ -573,6 +653,7 @@
   .is-detail .line,
   .is-detail .inbox-queue,
   .is-detail .inbox-foot,
+  .is-detail .inbox-track-toggle,
   .is-detail .ov-setup-strip {
     display: none;
   }
@@ -597,7 +678,9 @@
 
   .stamp,
   .stamp b,
-  .calm svg path {
+  .calm,
+  .calm svg path,
+  .q-item:not(.fx-leave) {
     animation: none;
   }
 
@@ -605,8 +688,8 @@
     animation: none;
   }
 
-  .is-stale .inbox-split,
-  .is-stale .inbox-foot {
+  .inbox-split,
+  .inbox-foot {
     transition: none;
   }
 }

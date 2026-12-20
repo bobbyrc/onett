@@ -45,7 +45,7 @@ describe('NewWork', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     show([project('alpha')]);
-    fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(screen.getByText('Type what you want first.')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -55,7 +55,7 @@ describe('NewWork', () => {
     vi.stubGlobal('fetch', fetchMock);
     show([]);
     type('Fix it');
-    fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(screen.getByText(/Add a project first/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Add a project' }).getAttribute('href')).toBe('/projects?add=1');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -67,7 +67,7 @@ describe('NewWork', () => {
     vi.stubGlobal('fetch', fetchMock);
     show([project('alpha'), project('beta')]);
     type('Fix the flaky cache test');
-    fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(await screen.findByText(/Queued on alpha\./)).toBeTruthy();
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain('/api/v1/tasks');
@@ -82,7 +82,7 @@ describe('NewWork', () => {
     show([project('alpha')]);
     fireEvent.click(screen.getByRole('button', { name: 'Goal' }));
     type('Get the test suite under five minutes');
-    fireEvent.click(screen.getByRole('button', { name: 'Start goal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(await screen.findByText(/Goal started on alpha/)).toBeTruthy();
     expect(String(fetchMock.mock.calls[0][0])).toContain('/api/v1/goals');
   });
@@ -98,7 +98,7 @@ describe('NewWork', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(500, { error: 'boom' })));
     show([project('alpha')]);
     type('Fix it');
-    fireEvent.click(screen.getByRole('button', { name: 'Start task' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
     expect(input().value).toBe('Fix it');
   });

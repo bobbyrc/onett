@@ -32,56 +32,42 @@ const token = (id: string, project: string, over: Partial<LineToken> = {}): Line
 });
 
 describe('movingGroups', () => {
-  it('sorts groups A to Z and folds an idle project into quiet', () => {
+  it('sorts groups A to Z and gives a project with nothing moving no group', () => {
     const projects = [proj('zeta'), proj('idle'), proj('alpha')];
     const result = movingGroups(projects, [token('t1', 'zeta')], [run('r1', 'alpha')]);
     expect(result.groups.map((g) => g.name)).toEqual(['alpha', 'zeta']);
-    expect(result.quiet.map((p) => p.name)).toEqual(['idle']);
   });
 
-  it('groups a project with only queued work, and counts its queued tokens', () => {
-    const result = movingGroups([proj('q')], [token('t1', 'q', { state: 'queued', stage: 'queued', words: 'Queued' }), token('t2', 'q', { state: 'queued', stage: 'queued' })], []);
-    expect(result.quiet).toEqual([]);
-    expect(result.groups[0]).toMatchObject({ name: 'q', tasks: [], queued: 2 });
+  it('lists moving tasks first, then queued ones, one row each', () => {
+    const queued = token('t1', 'q', { state: 'queued', stage: 'queued', words: 'Queued' });
+    const result = movingGroups([proj('q')], [queued, token('t2', 'q')], []);
+    expect(result.groups[0].tasks.map((t) => t.id)).toEqual(['t2', 't1']);
+    expect(result.count).toBe(2);
   });
 
-  it('leaves out a moving task at its run stage when a run shows it', () => {
+  it('shows a running task once: its run is not a second row', () => {
     const atRun = token('t1', 'p', { stage: 'run', state: 'moving', words: 'Agent running' });
     const result = movingGroups([proj('p')], [atRun], [run('r1', 'p', 't1')]);
-    expect(result.groups[0].tasks).toEqual([]);
-    expect(result.groups[0].runs.map((r) => r.id)).toEqual(['r1']);
-  });
-
-  it('keeps a moving task that has no run row', () => {
-    const inReview = token('t2', 'p');
-    const result = movingGroups([proj('p')], [inReview], []);
-    expect(result.groups[0].tasks.map((t) => t.id)).toEqual(['t2']);
+    expect(result.groups[0].tasks.map((t) => t.id)).toEqual(['t1']);
+    expect(result.groups[0].chats).toEqual([]);
+    expect(result.count).toBe(1);
   });
 
   it('does not list waiting or blocked tasks as moving', () => {
     const waiting = token('t3', 'p', { state: 'waiting', stage: 'merge', words: 'Waiting for your approval' });
     const blocked = token('t4', 'p', { state: 'blocked', stage: 'run', words: 'Blocked' });
-    const result = movingGroups([proj('p')], [waiting, blocked], []);
-    expect(result.quiet.map((p) => p.name)).toEqual(['p']);
-    expect(result.groups).toEqual([]);
+    expect(movingGroups([proj('p')], [waiting, blocked], []).groups).toEqual([]);
   });
 
-  it('keeps a run with no configured project as loose and counts it', () => {
+  it('keeps a chat turn of no configured project as loose and counts it', () => {
     const result = movingGroups([proj('p')], [], [run('chat', ''), run('mine', 'p')]);
     expect(result.loose.map((r) => r.id)).toEqual(['chat']);
+    expect(result.groups[0].chats.map((r) => r.id)).toEqual(['mine']);
     expect(result.count).toBe(2);
   });
 
-  it('counts runs, moving tasks, queued work and loose runs together', () => {
-    const tokens = [token('t1', 'a'), token('t2', 'a'), token('t3', 'b', { state: 'queued', stage: 'queued' })];
-    const runs = [run('r1', 'a'), run('r2', 'b'), run('chat', 'gone')];
-    const result = movingGroups([proj('a'), proj('b')], tokens, runs);
-    // a: 1 run + 2 tasks; b: 1 run + 1 queued; loose: 1.
-    expect(result.count).toBe(6);
-  });
-
   it('gives an empty result for no projects and no runs', () => {
-    expect(movingGroups([], [], [])).toEqual({ groups: [], quiet: [], loose: [], count: 0 });
+    expect(movingGroups([], [], [])).toEqual({ groups: [], loose: [], count: 0 });
   });
 
   it('does not change its arguments', () => {

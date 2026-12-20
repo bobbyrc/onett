@@ -306,9 +306,15 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--chat-space-2) var(--chat-space-3);
-  padding-bottom: var(--chat-space-3);
-  margin-bottom: var(--chat-space-4);
-  border-bottom: 1px solid var(--chat-border);
+  /* The header heads the thread's own column, with no rule under it. */
+  width: 100%;
+  max-width: var(--chat-max-width);
+  margin: 0 auto var(--chat-space-4);
+  box-sizing: border-box;
+}
+
+.chat-page .thread-title-who {
+  display: none;
 }
 
 .chat-page .thread-head .conv-crumb {
@@ -323,7 +329,7 @@
 
 .chat-page .thread-title {
   margin: 0 0 2px;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 600;
   line-height: 1.25;
   color: var(--chat-fg-strong);
@@ -687,6 +693,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .chat-page .thread-title-name {
+    display: none;
+  }
+
+  .chat-page .thread-title-who {
+    display: inline;
   }
 
   /* The name holds its width unless it is very long. */

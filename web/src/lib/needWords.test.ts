@@ -25,7 +25,8 @@ describe('needWords: approvals', () => {
     expect(needWords(approvalNeed(), task(), now)).toEqual({
       kind: 'Approve this merge',
       title: 'Merge the change',
-      meta: ['onett', 'PR #12', 'low risk', 'asked 5m ago'],
+      meta: ['onett', 'PR #12', 'low risk'],
+      age: 'asked 5m ago',
       tone: 'accent',
       rollback: false,
     });
@@ -41,11 +42,11 @@ describe('needWords: approvals', () => {
 
   it('says unrated risk for a known task with no risk, and drops the PR when there is none', () => {
     const words = needWords(approvalNeed(), task({ risk: '', pr_number: undefined }), now);
-    expect(words.meta).toEqual(['onett', 'unrated risk', 'asked 5m ago']);
+    expect(words.meta).toEqual(['onett', 'unrated risk']);
   });
 
   it('leaves the risk out when the task is not known', () => {
-    expect(needWords(approvalNeed(), undefined, now).meta).toEqual(['onett', 'asked 5m ago']);
+    expect(needWords(approvalNeed(), undefined, now).meta).toEqual(['onett']);
   });
 });
 
@@ -56,7 +57,8 @@ describe('needWords: problems', () => {
     expect(words).toEqual({
       kind: '2 tasks blocked',
       title: 'Stuck work',
-      meta: ['onett', `since ${shortTime(new Date('2026-11-05T09:30:00Z'), now)}`, `told you ${shortTime(new Date('2026-11-05T09:50:00Z'), now)}`],
+      meta: ['onett'],
+      age: `since ${shortTime(new Date('2026-11-05T09:30:00Z'), now)} · told you ${shortTime(new Date('2026-11-05T09:50:00Z'), now)}`,
       tone: 'danger',
       rollback: false,
     });
@@ -68,7 +70,8 @@ describe('needWords: problems', () => {
     expect(words).toEqual({
       kind: 'A task is blocked',
       title: 'Add the thing',
-      meta: ['onett', 'attempt 2 of 3', '5m ago'],
+      meta: ['onett', 'attempt 2 of 3'],
+      age: '5m ago',
       tone: 'danger',
       rollback: false,
     });
@@ -84,7 +87,8 @@ describe('needWords: problems', () => {
     const need = problemNeed();
     const words = needWords(need, task({ blocked_reason: 'release failed: build broke' }), now);
     expect(words).toMatchObject({ kind: 'A release failed', title: 'Stuck work', rollback: true });
-    expect(words.meta).toEqual(['onett', '5m ago']);
+    expect(words.meta).toEqual(['onett']);
+    expect(words.age).toBe('5m ago');
   });
 
   it('words failing loops by name, with the count', () => {
@@ -99,7 +103,7 @@ describe('needWords: problems', () => {
     const words = needWords(need, undefined, now);
     expect(words.kind).toBe('2 loops are failing');
     expect(words.title).toBe(`${loopLabel('issue_intake')}, ${loopLabel('pr_shepherd')}`);
-    expect(words.meta.at(-1)).toBe('not told yet');
+    expect(words.age.endsWith('not told yet')).toBe(true);
   });
 
   it('words one failing loop in the singular, and says so when no loops are listed', () => {
@@ -111,7 +115,7 @@ describe('needWords: problems', () => {
 
   it('words a blocked goal with its title as is', () => {
     const words = needWords(problemNeed({ kind: 'blocked_goal', title: 'ship the redesign' }), undefined, now);
-    expect(words).toEqual({ kind: 'A goal is blocked', title: 'ship the redesign', meta: ['onett', '5m ago'], tone: 'danger', rollback: false });
+    expect(words).toEqual({ kind: 'A goal is blocked', title: 'ship the redesign', meta: ['onett'], age: '5m ago', tone: 'danger', rollback: false });
   });
 });
 

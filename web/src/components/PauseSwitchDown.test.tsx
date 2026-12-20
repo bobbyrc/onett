@@ -2,6 +2,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LiveIndicator } from './LiveIndicator';
 import { PauseSwitch } from './PauseSwitch';
 
 afterEach(() => {
@@ -9,19 +10,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('PauseSwitch when onett does not answer', () => {
-  it('goes grey and says it cannot reach onett, not a raw fetch error', async () => {
+describe('The line state and the pause switch when onett does not answer', () => {
+  it('shows a grey ring and "Offline", not "Line running" and not a raw fetch error', async () => {
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { container } = render(
       <QueryClientProvider client={client}>
+        <LiveIndicator />
         <PauseSwitch />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
+    expect(await screen.findByText(/^Offline/)).toBeTruthy();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
-    const lamp = container.querySelector('.lamp');
-    expect(lamp?.classList.contains('lamp-off')).toBe(true);
-    expect(lamp?.classList.contains('lamp-run')).toBe(false);
+    expect(screen.queryByText('Line running')).toBeNull();
+    expect(container.querySelector('.line-state')?.getAttribute('data-state')).toBe('off');
   });
 });

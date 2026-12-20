@@ -27,8 +27,8 @@
   margin-top: var(--chat-space-3);
   padding: 0;
   background: var(--chat-surface);
-  border: 1px solid var(--chat-composer-border);
-  border-radius: var(--r-lg);
+  border: 1px solid var(--field);
+  border-radius: 22px;
   box-shadow: var(--shadow);
   transition: border-color var(--d-enter) var(--e-out);
 }
@@ -97,7 +97,7 @@
   color: var(--chat-fg-strong);
   font: inherit;
   font-size: var(--text-md);
-  line-height: 1.5;
+  line-height: 1.4;
   resize: none;
   box-shadow: none;
   overflow-y: auto;

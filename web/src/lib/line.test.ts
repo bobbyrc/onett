@@ -259,13 +259,12 @@ describe('layoutTrack', () => {
     expect(layoutTrack([])).toEqual({ lanes: [], placed: [], more: [], height: 0 });
   });
 
-  it('orders lanes by project name, and stacks their tops', () => {
+  it('stacks the tokens of every project under their stage, in one lane', () => {
     const layout = layoutTrack([token({ id: 'z', project: 'zeta' }), token({ id: 'a', project: 'alpha' })]);
-    expect(layout.lanes.map((l) => l.project)).toEqual(['alpha', 'zeta']);
-    const height = TRACK.labelH + 1 * TRACK.pitch + TRACK.pad;
-    expect(layout.lanes[0]).toMatchObject({ top: 0, height, count: 1 });
-    expect(layout.lanes[1]).toMatchObject({ top: height, height, count: 1 });
-    expect(layout.height).toBe(2 * height);
+    expect(layout.lanes).toHaveLength(1);
+    expect(layout.lanes[0]).toMatchObject({ top: 0, height: TRACK.labelH + 2 * TRACK.pitch + TRACK.pad, count: 2 });
+    expect(layout.placed.map((p) => p.y).sort((a, b) => a - b)).toEqual([TRACK.labelH, TRACK.labelH + TRACK.pitch]);
+    expect(layout.height).toBe(layout.lanes[0].height);
   });
 
   it('places a token in its stage column and lane row', () => {
@@ -279,7 +278,7 @@ describe('layoutTrack', () => {
     const slot2 = TRACK.labelH + 2 * TRACK.pitch;
     expect(layout.placed.map((p) => p.hidden)).toEqual([false, false, true, true, true]);
     expect(layout.placed.slice(2).every((p) => p.y === slot2)).toBe(true);
-    expect(layout.more).toEqual([{ project: 'onett', stage: 'run', col: stageIndex('run'), y: slot2, count: 3 }]);
+    expect(layout.more).toEqual([{ project: '', stage: 'run', col: stageIndex('run'), y: slot2, count: 3 }]);
     expect(layout.lanes[0].height).toBe(TRACK.labelH + TRACK.cap * TRACK.pitch + TRACK.pad);
   });
 

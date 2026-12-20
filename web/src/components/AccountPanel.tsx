@@ -69,13 +69,9 @@ export function AccountPanel({ children }: { children?: ReactNode }) {
           <span className="account-button-name">{me.username}</span>
         </summary>
         <div className="menu">
-          <p className="account-name">
-            {me.username}
-            <span className="account-role">
-              {' '}
-              (<span className="sr-only">role: </span>
-              {me.role})
-            </span>
+          <p className="menu-who">
+            Signed in as <strong>{me.username}</strong> (<span className="sr-only">role: </span>
+            {me.role})
           </p>
           <div className="menu-group">
             <span className="menu-label" id={themeLabel}>

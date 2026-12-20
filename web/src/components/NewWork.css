@@ -4,9 +4,11 @@
   --stroke: 2px;
   --shake-far: 5px;
   --shake-near: 3px;
-  --project-max: 9rem;
-  --note-h: 1.5em;
+  --project-max: 130px;
+  --note-h: 18px;
   --input-font: 16px;
+  --nw-r: 22px;
+  --select-h: 36px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: var(--s2);
@@ -14,7 +16,7 @@
   padding: var(--s2);
   background: var(--surface);
   border: 1px solid var(--field);
-  border-radius: var(--r-lg);
+  border-radius: var(--nw-r);
   box-shadow: var(--shadow);
 }
 
@@ -24,15 +26,7 @@
 }
 
 .nw.is-nope {
-  animation: nw-shake var(--d-enter) linear;
-}
-
-.nw-label {
-  grid-column: 1 / -1;
-  padding: 0 var(--s3);
-  color: var(--muted);
-  font-size: var(--text-xs);
-  font-weight: 600;
+  animation: nw-shake 420ms linear;
 }
 
 .nw .nw-input {
@@ -43,20 +37,22 @@
   outline: 0;
   background: transparent;
   color: var(--strong);
-  font-size: var(--text-md);
+  font-size: var(--input-font);
 }
 
 .nw .nw-project {
-  height: calc(var(--nw-h) - var(--s1));
+  height: var(--select-h);
   max-width: var(--project-max);
   border-radius: var(--r-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
 }
 
 .nw-note {
   grid-column: 1 / -1;
   min-height: var(--note-h);
   margin: 0;
-  padding: 0 var(--s3);
+  padding: 0 var(--s3) 2px;
   color: var(--muted);
   font-size: var(--text-xs);
 }
