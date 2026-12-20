@@ -432,20 +432,39 @@ Sending creates a conversation, stores the chosen settings on it, opens it, uplo
 only then sends the message, so the first turn runs with what you picked. If storing the settings
 fails the draft stays and a retry reuses the conversation just created.
 
-**The conversation list.** Each orchestrator row has a title and a meta line: a lamp, a word, then
-how long ago. The first rule that matches wins: busy is a blinking Run Green lamp and "working"
-(no time, it is live); a last turn that hit a rate limit is Call Yellow "rate limited"; a last turn
-that failed, was denied, stalled or timed out is Stop Red "stopped with an error"; queued owner
-messages are Call Yellow "{n} waiting to send". Otherwise there is no lamp, only the time. A
+**How a state looks.** Chat uses the app's state marks (`docs/design/redesign.md`, "State to
+effect"), always with a word: a blue dot is work moving by itself (it breathes while a run is live),
+an amber triangle waits for you, a red square has stopped, a grey ring has not started or is
+finished, and a green tick is a tool call that passed. What moves: a new message or row rises in
+(only ones that arrive after the thread opened, so opening a thread does not animate its history);
+a running tool call's mark is a spinner and its row has a blue edge, and when it ends the tick or
+square lands with a small overshoot; text that is still arriving ends in a blue caret; three dots
+move at the end of the "Working" line while output arrives; a turn that stops, or a denied call,
+ripples a ring twice in its colour. With `prefers-reduced-motion` nothing travels, spins or blinks:
+the spinner is a still blue dot, the caret stays lit, the dots stand still, arrivals fade in, and
+every state is still told by its shape, colour and word.
+
+**The conversation list** is one white card, 288px wide. Under "+ New conversation" a summary line
+counts what the list holds ("2 working", "5 need you": rows that are rate limited, stopped with an
+error, have messages waiting to send, wait for approval, are blocked or failed); it is absent when
+both counts are zero. Each orchestrator row has a title and a meta line: a mark, a word, then
+how long ago. The first rule that matches wins: busy is a breathing blue dot and "working"
+(no time, it is live); a last turn that hit a rate limit is an amber triangle and "rate limited"; a last turn
+that failed, was denied, stalled or timed out is a red square and "stopped with an error"; queued owner
+messages are an amber triangle and "{n} waiting to send". Otherwise there is no mark, only the time. The
+open conversation is an inset row with a blue left edge. An empty Orchestrator section says "None yet." A
 conversation the daemon started carries a muted word first: "goal", "trigger" or "heartbeat". The
 meta line stays on one line and ends in an ellipsis. The data is `last_turn`, `queued`, `goal_id`
 and `kind` from `GET /conversations`; the rules are `conversationRowState` in `lib/chatState.ts`.
-In the Agents section a task awaiting approval is Call Yellow "waiting for you" and a failed one
-is Stop Red "failed"; the other states are unchanged. A lamp never appears without its word.
+In the Agents section a task awaiting approval is an amber triangle and "waiting for you" and a failed one
+is a red square and "failed"; the other states are unchanged. A mark never appears without its word.
 
 **Composer.** The field grows with what you type up to 40% of the screen height (`40dvh`, so the
 phone keyboard is counted), then scrolls inside itself, and shrinks again after a send. Below it,
-a 44px button reads **Send**; while a turn is running and the field is empty it reads **Stop**
+a blue pill reads **Send** (on a phone a round 44px button with the arrow only); while a turn is
+running the card's edge turns blue and its first line says "{Orchestrator} is working. A message you
+send now waits for its turn." (not while contact is lost), and while the field is also empty the
+button is a red-outlined **Stop** with a square
 instead (the same action as the status-bar button and Esc), and after a click it reads "Stopping…",
 disabled and `aria-busy`, until the run ends. Typing turns it back into Send, which sends or queues
 the message as before. The draft text is kept per conversation in the browser (`localStorage`, key
@@ -496,11 +515,11 @@ that arrived meanwhile) floats above the composer, and clicking it scrolls to th
 message, opening a conversation and switching conversations always go to the end. With
 `prefers-reduced-motion` the jump is instant instead of smooth.
 
-The 260px sidebar has a "+ New conversation" button (always the orchestrator; operators only), an
+The sidebar has a "+ New conversation" button (always the orchestrator; operators only), an
 **Orchestrator** section of conversations (title, RelTime), then a quieter **Agents** section from
-`GET /agent-conversations`. Each task with an agent shows its title, and under it a row with a lamp,
-the role and a text label: a blinking green lamp and "working" while a run is live; a dim lamp and
-"closed" for a closed conversation; a red lamp and "blocked" for a blocked task; a dim lamp and
+`GET /agent-conversations`. Each task with an agent shows its title, and under it a row with a mark,
+the role and a text label: a breathing blue dot and "working" while a run is live; a grey ring and
+"closed" for a closed conversation; a red square and "blocked" for a blocked task; a grey ring and
 the task's status otherwise. On desktop the sidebar is as tall as the window at most: a long list scrolls inside it and it stays
 pinned beside the thread, so it never sets the page's height. Under 760px an open thread replaces the sidebar with one bar: a "Conversations" back link to
 `/chat` (where the full list and New conversation show) and the open conversation's title, muted and
@@ -513,20 +532,25 @@ a link, its branch and status. On the right sit Close (task agents, operators, w
 thread open, the page's "Chat" heading is hidden from sight (it stays the page's h1 for screen
 readers) and the header folds into two 44px rows, so the transcript starts at most 180px from the
 top of the screen. The first row is the back bar above, with Close at its right end in a task
-thread. The second is one muted 13.5px line, "Orchestrator · harness · model" or, for a task agent,
+thread. The second is one 13px line, "Orchestrator · harness · model" or, for a task agent,
 "Implementer · awaiting approval · task ›" where "task ›" links to the task page, beside a compact
 switch (36px segments that take a 44px tap). The conversation title and the branch are not
 repeated there; when the line is too long the middle part is cut first and the task link never is.
 While the thread loads or fails to, the list's own back bar stands in for the first row. The transcript is the
-same one the stored run logs give: owner messages as right-aligned sheets, agent prose as Markdown
+same one the stored run logs give: the owner's own messages as right-aligned blue bubbles (a
+message the owner did not type, such as onett's prompt to a task agent or one the orchestrator sent,
+is a white sheet with its sender's name, and a queued one is a dashed outline with a ring and
+"Queued"), agent prose as Markdown
 under the agent's name, each tool call as one row (name, main argument, `+n −m` for edits) that
-opens to its input and result, and a "Denied" line in the danger colour for a refused call. Tool
-rows are quiet single lines: onett's lamp (blinking while live, then done or failed), faint text, a
+opens to its input and result (two panes labelled "Input" and "Output", or "Error"), and a red-tinted
+"Denied" box with a red square for a refused call. Tool
+rows are white rows with a hairline: a mark (a spinner while live, then a green tick or a red
+square; a ring when there is no result), the tool's name, its argument in monospace, a
 chevron, and on the right the status and, when known, how long it took ("completed · 1m 44s"; the
 log has no per-call token counts, so none are shown, and on a phone the duration drops first). Two
 or more tool calls in a row fold into one **tool run** line: a sentence about what was done ("Ran 3
 commands, read 2 files, edited 1 file"), with the total `+n −m` and file count when it edited files.
-While the run is live the line names its latest call ("Running go test ./...") with a lamp, then
+While the run is live the line names its latest call ("Running go test ./...") with the spinner, then
 settles into the sentence. Opening a run lists the changed files, then each call as its own row; the
 detail sits in one rounded surface with a hairline. Once a turn is done, the work between the owner's
 message and the answer folds under a faint **"Worked for 1m 40s ›"** line with a hairline after it;
@@ -537,11 +561,11 @@ divider ("New session") where a retry started a new session; a run with no recor
 labelled "Task (prompt not recorded)". A run that did not succeed ends with a "turn stopped" note
 (below), because a stalled or denied run has no last words of its own. Lines of the live run arrive as `run.log` events, so tool
 rows appear as they happen. When an orchestrator turn created tasks, a chip under that turn shows
-each task's lamp, title and status, with "open agent" (`/chat/task/:id`) and "task" links. A turn
-that created a goal gets a goal chip beside them: the lamp, "Goal: {title}", the status word, and
+each task's mark, title and status, with "open agent" (`/chat/task/:id`) and "task" links. A turn
+that created a goal gets a goal chip beside them: the mark, "Goal: {title}", the status word, and
 "open goal" (`/goals/:id`) and "conversation" (`/chat/:conversation_id`) links. It matches the goal's
-`created_by_run` to the turn's run. Active is a green lamp that does not blink, paused a grey one,
-blocked red and done the grey of finished work. A goal's own thread adds "goal {title}" to its
+`created_by_run` to the turn's run. Active is a still blue dot, paused a grey ring,
+blocked a red square and done a grey ring. A goal's own thread adds "goal {title}" to its
 header sub line, linked to the goal (on a phone, the second row ends in "goal ›"). The divider for a
 turn the daemon started names its source: "Goal check-in", "Heartbeat check" (the operations
 conversation), "Trigger fired", or "Automatic follow-up: tasks finished" for an ordinary chat.
@@ -558,8 +582,8 @@ in the prompt. Codex's own diagnostics (stderr) show in the transcript without c
 
 While a run is live a line shows "Working · 3m 41s · output 2s ago" with a link to the run and a
 **Stop** button (Esc in the field does the same); both cancel the live run. When the event stream has
-not been live for 5 seconds, the cached "working" state may be stale, so the line becomes a still Idle
-Grey lamp and "Lost contact with onett. Reconnecting…", with no timer and no run link; when the stream
+not been live for 5 seconds, the cached "working" state may be stale, so the line becomes a still
+amber ring (the top bar's reconnecting mark) and "Lost contact with onett. Reconnecting…", with no timer and no run link; when the stream
 returns, everything refetches and the line shows the real state. A send, Stop or conversation load that
 cannot reach onett says so ("Cannot reach onett. Your message is still in the box; send it again when
 onett is back.", "Cannot reach onett, so the turn was not stopped.", a "Cannot reach onett" state with
@@ -570,20 +594,20 @@ finishes this run", with edit and cancel (no longer possible once delivered). Wh
 queued and no run is live, for example after a failed run, **Send now** starts the follow-up.
 A run that did not succeed ends with one **turn stopped note**; it replaces the old "Run ended: …" line and
 the `turn_error` reply onett wrote for the same run (`kind` `turn_error`, never drawn as agent prose). The note
-is a row: a 10px lamp with its word, one plain sentence, a **Details** disclosure holding the raw error in
+is a row: a box tinted in its colour with a 10px mark and its word, one plain sentence, a **Details** disclosure holding the raw error in
 mono, and an action on the right (under the sentence on a phone, 44px tall).
 
 | Cause | Lamp and word | Sentence |
 |---|---|---|
-| rate limited (error starts `rate limited:`, or `hold_until`) | Call Yellow, "Rate limited" | "{harness} hit its rate limit. onett can start a new turn at 15:04 (in 37m)." Without a reset time: "… Try again later." Once the time has passed: "… onett can start a new turn now." |
-| failed | Stop Red, "Failed" | "The {agent} stopped with an error." |
-| stalled | Stop Red, "Stalled" | "The {agent} stopped answering, so onett ended the turn." |
-| timed out | Stop Red, "Timed out" | "The turn ran past its time limit, so onett ended it." |
-| denied | Stop Red, "Denied" | "A tool call was denied, so the turn stopped." |
+| rate limited (error starts `rate limited:`, or `hold_until`) | amber triangle, "Rate limited" | "{harness} hit its rate limit. onett can start a new turn at 15:04 (in 37m)." Without a reset time: "… Try again later." Once the time has passed: "… onett can start a new turn now." |
+| failed | red square, "Failed" | "The {agent} stopped with an error." |
+| stalled | red square, "Stalled" | "The {agent} stopped answering, so onett ended the turn." |
+| timed out | red square, "Timed out" | "The turn ran past its time limit, so onett ended it." |
+| denied | red square, "Denied" | "A tool call was denied, so the turn stopped." |
 | cancelled, not a rate limit | none | no note: the activity line, "Stopped after 40s", says it |
 
 `{agent}` is "orchestrator", or the task agent's role in lower case. A rate-limited run's activity line reads
-"Rate limited after 40s" with a Call Yellow lamp.
+"Rate limited after 40s" with an amber triangle.
 
 In an orchestrator thread, when the note explains the newest turn and no run is live, a signed-in operator
 sees **Try again**, which calls `POST /conversations/{id}/retry`. While a hold in `stats.holds` covers the

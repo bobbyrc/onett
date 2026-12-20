@@ -1,39 +1,5 @@
 /* Transcript: conversation and terminal layouts (see docs/proposals/agent-conversations-mockup.html). */
 
-.tr-seg {
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--chat-border);
-  border-radius: 999px;
-  background: var(--chat-bg);
-}
-
-.tr-seg button {
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--chat-fg-faint);
-  padding: 3px 12px;
-  font: inherit;
-  font-size: var(--chat-text-sm);
-  cursor: pointer;
-}
-
-.tr-seg button:hover {
-  color: var(--chat-fg);
-}
-
-.tr-seg button:focus-visible {
-  outline: 2px solid var(--chat-focus-ring);
-  outline-offset: 1px;
-}
-
-.tr-seg button.on {
-  background: var(--chat-user-bg);
-  color: var(--chat-fg-strong);
-}
-
 .tr-col {
   max-width: var(--chat-max-width);
   min-width: 0;
@@ -55,25 +21,37 @@
   align-items: flex-end;
 }
 
-/* The owner's message: a right-aligned sheet, no avatar. */
+/* The owner's own message: a right-aligned bubble in the app's blue, its tail corner bottom right.
+   --sheet-bg is what a folded message fades into. */
 .tr-you {
+  --sheet-bg: var(--chat-accent);
   max-width: min(72ch, 85%);
   min-width: 0;
   box-sizing: border-box;
-  background: var(--chat-user-bg);
-  color: var(--chat-user-fg);
-  border: 1px solid var(--chat-user-border);
-  border-radius: var(--chat-radius-xl);
-  padding: 10px 14px;
-  font-size: var(--chat-text-md);
+  background: var(--sheet-bg);
+  color: var(--on-go);
+  border: 1px solid transparent;
+  border-radius: var(--r-lg) var(--r-lg) var(--chat-space-1) var(--r-lg);
+  padding: var(--chat-space-2) var(--chat-space-4);
+  font-size: var(--text-md);
   line-height: var(--chat-leading);
   overflow-wrap: anywhere;
 }
 
+/* A message the owner did not type (onett's prompt to a task agent, a message the orchestrator
+   sent): a quiet sheet with its sender's name, so the blue stays "you". */
+.tr-you.tr-sheet {
+  --sheet-bg: var(--chat-surface);
+  color: var(--chat-fg);
+  border-color: var(--chat-border);
+  border-radius: var(--r-md);
+}
+
+/* Waiting to be sent: an outline only, not yet part of the conversation. */
 .tr-you.queued {
-  border-style: dashed;
-  background: transparent;
-  color: var(--chat-fg-faint);
+  --sheet-bg: var(--chat-bg);
+  border: 1px dashed var(--chat-field-border);
+  color: var(--chat-fg);
 }
 
 .tr-body {
@@ -93,12 +71,8 @@
   position: absolute;
   inset: auto 0 0 0;
   height: 3em;
-  background: linear-gradient(to bottom, transparent, var(--chat-user-bg));
+  background: linear-gradient(to bottom, transparent, var(--sheet-bg));
   pointer-events: none;
-}
-
-.tr-you.queued .tr-body.folded::after {
-  background: linear-gradient(to bottom, transparent, var(--chat-bg));
 }
 
 .tr-fold {
@@ -109,25 +83,40 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
 }
 
+/* The ring takes the text's colour: the blue focus ring would vanish on the blue bubble. */
 .tr-fold:focus-visible {
-  outline: 2px solid var(--chat-focus-ring);
-  outline-offset: -2px;
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 
 .tr-queued-note {
   display: block;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--chat-fg-faint);
 }
 
+/* The ring of something not started yet, before "Queued". */
+.tr-you.queued > .tr-queued-note:first-child::before {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--chat-space-2);
+  border: 2px solid var(--idle);
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
 .tr-lbl {
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.4;
   color: var(--chat-fg-faint);
@@ -140,13 +129,13 @@
   align-items: center;
   gap: var(--chat-space-2);
   min-height: 26px;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
-  transition: opacity 0.12s;
+  transition: opacity var(--d-press) var(--e-out);
 }
 
 .tr-time {
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -165,7 +154,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--chat-fg-faint);
-  border-radius: var(--chat-radius-md);
+  border-radius: var(--r-sm);
 }
 
 .tr-actions .copy-btn:hover {
@@ -179,7 +168,7 @@
 
 .tr-actions .copy-note {
   position: static;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
   background: transparent;
 }
@@ -228,7 +217,7 @@
 .tr-ai {
   min-width: 0;
   color: var(--chat-fg);
-  font-size: var(--chat-text-md);
+  font-size: var(--text-md);
   line-height: var(--chat-leading);
 }
 
@@ -263,7 +252,7 @@
 .tr-ai .markdown h6 {
   margin: var(--chat-space-4) 0 var(--chat-space-2);
   font-family: inherit;
-  font-size: var(--chat-text-md);
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: var(--chat-leading);
   letter-spacing: normal;
@@ -296,17 +285,17 @@
 
 .tr-ai .markdown code {
   font-family: var(--chat-font-mono);
-  font-size: var(--chat-text-code);
+  font-size: var(--text-sm);
   background: var(--chat-inline-code-bg);
   border: 1px solid var(--chat-inline-code-border);
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
   padding: 1px 5px;
 }
 
 .tr-ai .markdown pre,
 .tr-ai .markdown .code-block {
   border-color: var(--chat-composer-border);
-  border-radius: var(--chat-radius-lg);
+  border-radius: var(--r-md);
   background: var(--chat-code-bg);
 }
 
@@ -316,8 +305,37 @@
   padding: 0;
 }
 
+/* Text that is still arriving ends in a blue caret. */
+.tr-live .markdown > p:last-child::after,
+.tr-live .markdown > :is(ul, ol):last-child > li:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.2em;
+  border-radius: 2px;
+  background: var(--chat-accent);
+  animation: chat-caret calc(var(--d-mood) * 1.25) steps(2, start) infinite;
+}
+
+@keyframes chat-caret {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* With reduced motion the caret stays lit: text is still arriving, nothing blinks. */
+@media (prefers-reduced-motion: reduce) {
+  .tr-live .markdown > p:last-child::after,
+  .tr-live .markdown > :is(ul, ol):last-child > li:last-child::after {
+    animation: none;
+  }
+}
+
+/* A tool row follows the prose or row above it closely: they are one stretch of work. */
 .tr-ai-tool {
-  margin-top: -8px;
+  margin-top: calc(-1 * var(--chat-space-3));
 }
 
 .tr-name {
@@ -325,12 +343,12 @@
   flex: none;
 }
 
-/* Notes are quiet lines on the canvas: faint 12px text, no box and no rule. */
+/* Notes are quiet lines on the canvas: faint text, no box and no rule. */
 .tr-note pre {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font: var(--chat-text-sm) / 1.5 var(--chat-font-mono);
+  font: var(--text-sm) / 1.5 var(--chat-font-mono);
 }
 
 .tr-muted {
@@ -341,18 +359,44 @@
   font-style: italic;
 }
 
+/* An error line, and a refused tool call: a red-tinted box, since each stops the work. */
 .tr-error,
 .tr-denial {
+  padding: var(--chat-space-2) var(--chat-space-3);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--chat-danger) 12%, var(--chat-surface));
+  color: var(--chat-fg);
+}
+
+.tr-denial {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--chat-space-1) var(--chat-space-3);
+}
+
+.tr-denial pre {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+/* "Denied", after the red square of something that stopped. */
+.tr-denied {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--chat-space-2);
+  font-weight: 600;
+  font-size: var(--text-sm);
   color: var(--chat-danger);
 }
 
-/* Sentence case, in the danger colour; the meaning is in the word, not the case. */
-.tr-denied {
-  display: inline-block;
-  margin-right: var(--chat-space-2);
-  font-weight: 500;
-  font-size: var(--chat-text-sm);
-  color: var(--chat-danger);
+.tr-denied::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--chat-danger);
 }
 
 /* A soft hairline with a faint label. */
@@ -361,7 +405,7 @@
   align-items: center;
   gap: var(--chat-space-3);
   color: var(--chat-fg-faint);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
 }
 
 .tr-divider::before,
@@ -374,20 +418,20 @@
 /* terminal view: exempt from the --chat-* guard (chatCss.test.ts); it keeps the andon-board look */
 /* terminal-view:start */
 .tr-term {
-  font: 12.5px/1.55 var(--mono);
+  font: var(--text-sm) / 1.55 var(--mono);
   max-width: 100%;
   min-width: 0;
 }
 
 .tr-term .tr-divider {
   font-family: var(--mono);
-  margin: 4px 0;
+  margin: var(--s1) 0;
 }
 
 .tr-ln {
   min-width: 0;
   display: grid;
-  grid-template-columns: 64px 18px minmax(0, 1fr);
+  grid-template-columns: 5em 1.4em minmax(0, 1fr);
 }
 
 .tr-ts {
@@ -418,11 +462,11 @@
 
 .k-user {
   color: var(--text);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .k-tool .tr-mk {
-  color: var(--ok);
+  color: var(--good);
 }
 
 .k-res {
@@ -435,63 +479,92 @@
 
 .k-error,
 .k-denial {
-  color: var(--danger);
+  color: var(--bad);
 }
 
 @media (max-width: 760px) {
   .tr-ln {
-    grid-template-columns: 52px 18px minmax(0, 1fr);
+    grid-template-columns: 4.2em 1.4em minmax(0, 1fr);
   }
 }
 
 /* terminal-view:end */
 
-/* Chip under an orchestrator turn that created a task. */
+/* What a turn made: a task or a goal, as a small card with its state and where to open it. */
 .tr-chip {
   align-self: flex-start;
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
+  align-items: baseline;
+  gap: var(--chat-space-1) var(--chat-space-3);
+  max-width: 100%;
+  box-sizing: border-box;
   border: 1px solid var(--chat-border);
   background: var(--chat-surface);
-  border-radius: var(--chat-radius-md);
-  padding: 6px 10px;
-  font-size: 13.5px;
+  border-radius: var(--r-md);
+  padding: var(--chat-space-2) var(--chat-space-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--chat-fg-strong);
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+/* The mark and the title share the first line; a long title wraps beside the mark, not under it. */
+.tr-chip > .chat-lamp + span {
+  flex: 1 1 calc(100% - 2rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tr-chip a {
   color: var(--chat-accent);
-  font-size: 12.5px;
+  font-weight: 400;
 }
 
 .tr-chip .tr-chip-status {
   color: var(--chat-fg-faint);
+  font-weight: 400;
 }
 
 .tr-queued-note .tr-qa {
-  margin-left: 8px;
+  font-weight: 400;
 }
 
 .tr-queued-note .tr-qa button {
   border: 0;
   background: none;
-  padding: 0 4px;
+  padding: 0 var(--chat-space-1);
   font: inherit;
   color: var(--chat-accent);
   cursor: pointer;
   text-decoration: underline;
 }
 
-/* A turn that stopped: lamp, word and sentence on the left, the action on the right. On a phone
-   the action wraps under the sentence. */
+.tr-queued-note .tr-qa button:focus-visible {
+  outline: 2px solid var(--chat-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tr-chip {
+    animation: fade-in var(--d-exit) linear;
+  }
+}
+
+/* A turn that stopped: a box tinted in its tone (red, or amber for a rate limit), with the mark,
+   the word and one sentence on the left and the action on the right. On a phone the action wraps
+   under the sentence. The root carries .tone-danger or .tone-warn, which sets --tone. */
 .tr-turn-error {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--chat-space-2) var(--chat-space-3);
-  font-size: var(--chat-text-sm);
+  padding: var(--chat-space-3) var(--chat-space-4);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--tone) 12%, var(--chat-surface));
+  color: var(--chat-fg);
+  font-size: var(--text-sm);
 }
 
 .tr-turn-main {
@@ -508,28 +581,31 @@
 }
 
 .tr-turn-lamp {
-  /* A square, like every onett lamp; it is nudged onto the text's middle. */
   width: 10px;
   height: 10px;
   flex: none;
   align-self: center;
 }
 
+/* Held by a rate limit: it waits, so the amber triangle. */
 .tr-turn-lamp-limited {
   background: var(--chat-warning);
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
 }
 
+/* Stopped: the red square. */
 .tr-turn-lamp-danger {
+  border-radius: 2px;
   background: var(--chat-danger);
 }
 
 .tr-turn-word {
   font-weight: 600;
-  color: var(--chat-fg);
+  color: var(--tone);
 }
 
 .tr-turn-sentence {
-  color: var(--chat-fg-faint);
+  color: var(--chat-fg);
   min-width: 0;
 }
 
@@ -549,6 +625,8 @@
   margin-top: var(--chat-space-1);
   padding: var(--chat-space-2);
   border: 1px solid var(--chat-border);
+  border-radius: var(--r-sm);
+  background: var(--chat-surface);
   color: var(--chat-fg-faint);
 }
 

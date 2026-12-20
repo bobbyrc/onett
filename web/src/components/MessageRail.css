@@ -10,7 +10,7 @@
     right: 0.25rem;
     top: 50%;
     transform: translateY(-50%);
-    z-index: 5;
+    z-index: var(--z-sticky);
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -37,8 +37,8 @@
     width: 12px;
     height: 2px;
     border-radius: 1px;
-    background: var(--chat-border);
-    transition: width 0.15s ease, background-color 0.15s ease;
+    background: var(--chat-field-border);
+    transition: width var(--d-press) var(--e-out), background-color var(--d-press) var(--e-out);
   }
 
   .msg-tick:hover span,
@@ -48,7 +48,7 @@
 
   .msg-tick.current span {
     width: 16px;
-    background: var(--chat-fg-faint);
+    background: var(--chat-accent);
   }
 
   @media (prefers-reduced-motion: reduce) {

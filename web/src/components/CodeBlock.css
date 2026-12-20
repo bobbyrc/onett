@@ -3,7 +3,7 @@
 .markdown .code-block {
   margin: var(--chat-space-3) 0;
   border: 1px solid var(--chat-border);
-  border-radius: var(--chat-radius-md);
+  border-radius: var(--r-sm);
   background: var(--chat-code-bg);
   color: var(--chat-fg);
   max-width: 100%;
@@ -22,7 +22,7 @@
   padding: 0 var(--chat-space-1) 0 var(--chat-space-3);
   border-bottom: 1px solid var(--chat-border);
   font-family: var(--chat-font);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
 }
 
@@ -49,7 +49,7 @@
   min-height: 28px;
   padding: 0 var(--chat-space-2);
   border: 0;
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--chat-fg-faint);
   font: inherit;
@@ -87,7 +87,7 @@
   overflow-x: auto;
   padding: var(--chat-space-3);
   font-family: var(--chat-font-mono);
-  font-size: var(--chat-text-code);
+  font-size: var(--text-sm);
   line-height: var(--chat-leading);
   color: var(--chat-fg);
 }

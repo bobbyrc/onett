@@ -524,8 +524,8 @@ for (const v of VARIANTS) {
           await page.locator('.jump-latest').waitFor();
         }
         if (scene.top) {
-          // The phone list is a capped scroll box; lift the cap so every row is in the shot.
-          await page.addStyleTag({ content: '.chat-page .conv-list { max-height: none !important; overflow: visible !important; } .chat-page .thread { display: none !important; }' });
+          // The list is a card one screen tall that scrolls inside; let the page grow so every row is in the shot.
+          await page.addStyleTag({ content: '.chat-page { height: auto !important; } .chat-page .conv-list { max-height: none !important; overflow: visible !important; } .chat-page .thread { display: none !important; }' });
           await page.evaluate(() => {
             for (const el of document.querySelectorAll<HTMLElement>('*')) el.scrollTop = 0;
             window.scrollTo(0, 0);

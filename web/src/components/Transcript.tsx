@@ -3,6 +3,7 @@ import { cx, formatClock } from '../lib/format';
 import { STOP_WORD, stopSentence } from '../lib/stopNote';
 import { formatDuration, parseTime } from '../lib/time';
 import { clipLines, isInternalLine, type Entry } from '../lib/transcript';
+import { ArmedContext, useArmed, useArrivedLate } from '../lib/useEnter';
 import type { TranscriptView } from '../lib/transcriptView';
 import { WorkedToggle } from './ActivityLine';
 import { CopyButton } from './CopyButton';
@@ -32,7 +33,7 @@ export function ViewToggle({ view, onChange }: { view: TranscriptView; onChange(
     { value: 'terminal', label: 'Terminal' },
   ];
   return (
-    <div className="tr-seg" role="group" aria-label="Transcript view">
+    <div className="tr-seg segmented" role="group" aria-label="Transcript view">
       {options.map((o) => (
         <button
           key={o.value}
@@ -63,12 +64,24 @@ export interface TranscriptProps {
   liveRunId?: string;
   /** Tokens each run used (input + output). The log has no per-call counts, so the total shows on the run's last tool row. */
   runTokens?: Record<string, number>;
+  /** False while the thread's history is still loading, so rows that fill in then do not animate. Default true. */
+  settled?: boolean;
 }
 
 /** A run of agent entries, or an owner's turn, laid out as a conversation or as terminal lines. */
 export function Transcript(props: TranscriptProps) {
   if (props.view === 'terminal') return <TerminalView {...props} />;
   return <ConversationView {...props} entries={props.entries.filter((e) => !isInternalLine(e))} />;
+}
+
+/** A transcript row. One that arrives after the thread first painted animates in: `fx-enter`, or `fx-attention` for a row that wants a look. */
+function Row({ className, attention = false, role, children }: { className: string; attention?: boolean; role?: string; children: ReactNode }) {
+  const late = useArrivedLate();
+  return (
+    <div className={cx(className, late && (attention ? 'fx-attention' : 'fx-enter'))} role={role}>
+      {children}
+    </div>
+  );
 }
 
 const isAgentKind = (e: Entry) => e.kind === 'text' || e.kind === 'tool';
@@ -80,7 +93,7 @@ function runEnd(entries: Entry[], i: number, afterRun: TranscriptProps['afterRun
   return afterRun(runId);
 }
 
-function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnErrorActions, liveRunId, runTokens }: TranscriptProps) {
+function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnErrorActions, liveRunId, runTokens, settled = true }: TranscriptProps) {
   const blocks = groupToolRuns(entries);
   const turns = turnWork(entries, liveRunId);
   // Each run's last tool entry: only there does the run's token total show, once.
@@ -89,9 +102,11 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
   const tokensEndingAt = (e: ToolEntry) => (e.runId && lastToolOf.get(e.runId) === e.id ? runTokens?.[e.runId] : undefined);
   // Turns the reader has flipped. A finished turn starts collapsed; its toggle is keyed by its first work entry.
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
+  const armed = useArmed(settled);
   // Index in `entries` of each block's last entry, so afterRun and the agent label see the same neighbours.
   let end = -1;
   return (
+    <ArmedContext.Provider value={armed}>
     <div className="tr-col">
       {blocks.map((b, bi) => {
         const start = end + 1;
@@ -120,16 +135,26 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
         return (
           <Fragment key={b.type === 'run' ? b.id : b.entry.id}>
             {toggle}
-            {b.type === 'run' ? (
-              <div className="tr-ai tr-ai-tool">
+            {b.type === 'run' || b.entry.kind === 'tool' ? (
+              // One Row for one call or several, so a second call joining a lone one does not remount it.
+              <Row className="tr-ai tr-ai-tool">
                 {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
-                <ToolRun
-                  calls={b.calls}
-                  until={until}
-                  tokens={tokensEndingAt(b.calls[b.calls.length - 1])}
-                  active={bi === blocks.length - 1 && (liveRunId === undefined || b.calls[b.calls.length - 1].runId === liveRunId)}
-                />
-              </div>
+                {b.type === 'run' ? (
+                  <ToolRun
+                    calls={b.calls}
+                    until={until}
+                    tokens={tokensEndingAt(b.calls[b.calls.length - 1])}
+                    active={bi === blocks.length - 1 && (liveRunId === undefined || b.calls[b.calls.length - 1].runId === liveRunId)}
+                  />
+                ) : b.entry.kind === 'tool' ? (
+                  <ToolLine
+                    entry={b.entry}
+                    live={bi === blocks.length - 1 && (liveRunId === undefined || b.entry.runId === liveRunId)}
+                    until={until}
+                    tokens={tokensEndingAt(b.entry)}
+                  />
+                ) : null}
+              </Row>
             ) : (
               <ConversationEntry
                 entry={b.entry}
@@ -137,9 +162,7 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
                 queuedActions={queuedActions}
                 turnErrorActions={turnErrorActions}
                 labelled={isAgentKind(b.entry) && labelled}
-                live={bi === blocks.length - 1 && (liveRunId === undefined || b.entry.runId === liveRunId)}
-                until={until}
-                tokens={b.entry.kind === 'tool' ? tokensEndingAt(b.entry) : undefined}
+                streaming={bi === blocks.length - 1 && liveRunId !== undefined && b.entry.runId === liveRunId}
               />
             )}
             {runEnd(entries, end, afterRun)}
@@ -147,6 +170,7 @@ function ConversationView({ entries, agentLabel, afterRun, queuedActions, turnEr
         );
       })}
     </div>
+    </ArmedContext.Provider>
   );
 }
 
@@ -156,14 +180,10 @@ function ConversationEntry({
   agentLabel,
   queuedActions,
   turnErrorActions,
-  live = false,
-  until,
-  tokens,
+  streaming = false,
 }: {
   entry: Entry;
-  live?: boolean;
-  until?: string;
-  tokens?: number;
+  streaming?: boolean;
   labelled: boolean;
   agentLabel: string;
   queuedActions: TranscriptProps['queuedActions'];
@@ -172,8 +192,8 @@ function ConversationEntry({
   switch (e.kind) {
     case 'owner':
       return (
-        <div className="tr-row tr-row-you">
-          <div className={cx('tr-you', e.queued && 'queued')}>
+        <Row className="tr-row tr-row-you">
+          <div className={cx('tr-you', e.queued && 'queued', e.author && 'tr-sheet')}>
             {e.queued ? (
               <span className="tr-queued-note">
                 {QUEUED_NOTE}
@@ -185,61 +205,56 @@ function ConversationEntry({
             {e.attachments?.length ? <MessageAttachments attachments={e.attachments} /> : null}
           </div>
           <MessageActions time={e.time} text={e.text} />
-        </div>
+        </Row>
       );
     case 'prompt':
       return <PromptSheet label={e.label} text={e.text} time={e.time} />;
     case 'text':
       return (
-        <div className="tr-row tr-row-ai">
+        <Row className={cx('tr-row tr-row-ai', streaming && 'tr-live')}>
           <div className="tr-ai">
             {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
             <Markdown text={e.text} />
           </div>
           <MessageActions time={e.time} text={e.text} />
-        </div>
+        </Row>
       );
     case 'tool':
-      return (
-        <div className="tr-ai tr-ai-tool">
-          {labelled ? <div className="tr-lbl">{agentLabel}</div> : null}
-          <ToolLine entry={e} live={live} until={until} tokens={tokens} />
-        </div>
-      );
+      return null; // ConversationView renders tool rows itself.
     case 'turn_error':
       return (
         <TurnNote entry={e} actions={turnErrorActions?.(e)} />
       );
     case 'denial':
       return (
-        <div className="tr-note tr-denial">
+        <Row className="tr-note tr-denial tone-danger" attention>
           <span className="tr-denied">Denied</span>
           <pre>{e.text}</pre>
-        </div>
+        </Row>
       );
     case 'error':
       return (
-        <div className="tr-note tr-error">
+        <Row className="tr-note tr-error">
           <pre>{e.text}</pre>
-        </div>
+        </Row>
       );
     case 'system':
       return (
-        <div className="tr-note tr-muted">
+        <Row className="tr-note tr-muted">
           <pre>{e.text}</pre>
-        </div>
+        </Row>
       );
     case 'stderr':
       return (
-        <div className="tr-note tr-muted tr-stderr">
+        <Row className="tr-note tr-muted tr-stderr">
           <pre>{e.text}</pre>
-        </div>
+        </Row>
       );
     case 'divider':
       return (
-        <div className="tr-divider" role="separator">
+        <Row className="tr-divider" role="separator">
           <span>{e.text}</span>
-        </div>
+        </Row>
       );
   }
 }
@@ -276,13 +291,13 @@ function FoldedText({ text }: { text: string }) {
 /** A task prompt can run to dozens of lines, so the conversation view folds it like any long message. */
 function PromptSheet({ label, text, time }: { label: string; text: string; time: string }) {
   return (
-    <div className="tr-row tr-row-you">
-      <div className="tr-you">
+    <Row className="tr-row tr-row-you">
+      <div className="tr-you tr-sheet">
         <div className="tr-lbl">{label}</div>
         <FoldedText text={text} />
       </div>
       <MessageActions time={time} text={text} />
-    </div>
+    </Row>
   );
 }
 
