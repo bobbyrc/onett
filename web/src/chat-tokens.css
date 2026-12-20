@@ -1,12 +1,12 @@
-/* Chat design tokens (docs/design/chat-visual.md). The chat components read them (guarded by
-   src/lib/chatCss.test.ts), so do not rename one. Light by default; dark follows the system, like
-   styles.css. Contrast ratios for every pair are listed in the design doc and checked by
+/* Chat's names for the app's tokens (docs/design/chat-visual.md). The chat components read these
+   names (guarded by src/lib/chatCss.test.ts), so do not rename one. Every colour, font and space
+   here is a var() of a styles.css token or a mix of two, so chat follows the app's theme; only
+   chat's own text sizes and radius scale are numbers. Contrast for every pair is checked by
    src/lib/chatContrast.test.ts.
 
    Shape, type and layout follow Orca (https://github.com/stablyai/orca): the font stacks, the radius
    scale, the spacing and type scale and the colour-mix percentages come from its
-   src/renderer/src/assets/main.css and native-chat components. Colours are onett's: every colour
-   token below is a var() of a styles.css token (or a mix of two), never one of Orca's.
+   src/renderer/src/assets/main.css and native-chat components. Colours are onett's, never Orca's.
 
    Orca is MIT licensed:
 
@@ -25,56 +25,30 @@
    NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
    DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
-   OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
-   Geist (assets/fonts/Geist-*.woff2, from the npm `geist` package) is SIL OFL 1.1: see
-   assets/fonts/OFL-Geist.txt. */
-
-/* Chat only: the rest of the app stays Barlow. */
-@font-face {
-  font-family: 'Geist';
-  font-weight: 400;
-  font-display: swap;
-  src: url('./assets/fonts/Geist-400.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist';
-  font-weight: 500;
-  font-display: swap;
-  src: url('./assets/fonts/Geist-500.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Geist';
-  font-weight: 600;
-  font-display: swap;
-  src: url('./assets/fonts/Geist-600.woff2') format('woff2');
-}
+   OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 :root {
-  /* colour: canvas, cards, messages. App tokens from styles.css, so light and dark follow it. */
+  /* colour: canvas, cards, messages */
   --chat-bg: var(--bg);
-  --chat-surface: var(--panel);
-  --chat-user-fg: var(--text);
-  --chat-fg: #2a342e;
-  --chat-fg-strong: var(--text);
+  --chat-surface: var(--surface);
+  --chat-user-fg: var(--strong);
+  --chat-fg: var(--text);
+  --chat-fg-strong: var(--strong);
   --chat-fg-faint: var(--muted);
   /* hairline between cards and rows; decorative, never the only cue for a boundary */
-  --chat-border: var(--border);
+  --chat-border: var(--line);
   /* outline of an input the user types into: 3:1 against both the canvas and a card */
   --chat-field-border: var(--field);
-  /* colour: state */
-  --chat-accent: var(--ok);
+  /* colour: state. The accent marks what is running, which is the app's "moving by itself". */
+  --chat-accent: var(--go);
   --chat-warning: var(--warn);
-  --chat-danger: var(--danger);
-  --chat-diff-add-fg: #1d6f3d;
-  --chat-diff-add-bg: #d3e8d9;
-  --chat-diff-del-fg: #a3231a;
-  --chat-diff-del-bg: #f1d6d2;
-  /* keyboard ring on chat controls: ink in both modes. The app's dark --focus is call yellow, which
-     in onett means "needs you", so chat does not borrow it. */
-  --chat-focus-ring: var(--text);
+  --chat-danger: var(--bad);
+  --chat-diff-add-fg: var(--good);
+  --chat-diff-add-bg: color-mix(in srgb, var(--good) 12%, var(--bg));
+  --chat-diff-del-fg: var(--bad);
+  --chat-diff-del-bg: color-mix(in srgb, var(--bad) 12%, var(--bg));
+  /* keyboard ring on chat controls: the app's blue, never the amber that means "needs you" */
+  --chat-focus-ring: var(--go);
   /* derived surfaces: Orca's colour-mix, with onett's text over onett's canvas. Borders mix toward
      transparent, as Orca does, so they sit on any surface. */
   --chat-user-bg: color-mix(in srgb, var(--text) 4%, var(--bg));
@@ -86,18 +60,17 @@
   /* the composer's edge while it has focus: muted ink, 3:1 against the canvas, the card and the
      resting edge */
   --chat-composer-border-focus: var(--muted);
-  /* syntax colours, measured on --chat-code-bg */
-  --chat-syntax-keyword: #a3236b;
-  --chat-syntax-string: #0b6b35;
-  --chat-syntax-comment: #56625b;
-  --chat-syntax-number: #8a4b00;
-  --chat-syntax-function: #1d4fa3;
-  --chat-syntax-type: #0b6674;
-  --chat-syntax-meta: #6a3fa0;
+  --chat-syntax-keyword: var(--syntax-keyword);
+  --chat-syntax-string: var(--syntax-string);
+  --chat-syntax-comment: var(--syntax-comment);
+  --chat-syntax-number: var(--syntax-number);
+  --chat-syntax-function: var(--syntax-function);
+  --chat-syntax-type: var(--syntax-type);
+  --chat-syntax-meta: var(--syntax-meta);
 
-  /* type: Orca's stacks. Geist is self-hosted above; the rest of the app does not use it. */
-  --chat-font: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --chat-font-mono: 'SF Mono', SFMono-Regular, ui-monospace, Menlo, monospace;
+  /* type: the app's fonts, on chat's own denser scale */
+  --chat-font: var(--font);
+  --chat-font-mono: var(--mono);
   --chat-text-md: 14px;
   --chat-text-sm: 12px;
   --chat-text-xs: 11px;
@@ -105,16 +78,18 @@
   /* Tailwind leading-relaxed, which Orca uses for message prose */
   --chat-leading: 1.625;
 
-  /* space: a 4px unit at the 14px base, as Orca */
-  --chat-space-1: 4px;
-  --chat-space-2: 8px;
-  --chat-space-3: 12px;
-  --chat-space-4: 16px;
-  --chat-space-5: 24px;
-  --chat-space-6: 32px;
+  /* space: the app's steps */
+  --chat-space-1: var(--s1);
+  --chat-space-2: var(--s2);
+  --chat-space-3: var(--s3);
+  --chat-space-4: var(--s4);
+  --chat-space-5: var(--s5);
+  --chat-space-6: var(--s6);
   /* Orca's transcript rows are gap-5: five 4px units */
   --chat-msg-gap: 1.25rem;
   --chat-max-width: 46rem;
+  /* what the shell takes from the window's height, for the page that is one screen tall */
+  --chat-shell-offset: var(--shell-offset);
 
   /* radius: Orca's scale; the composer has no shadow there, so none here */
   --chat-radius: 0.625rem;
@@ -125,28 +100,16 @@
   --chat-shadow-composer: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* Orca's dark block mixes a little more foreground and, for code and the composer border,
-       a little less; same expression shapes. Its transparent bases are --bg here so the surface
-       stays opaque and measurable. */
-    --chat-fg: #cfd8d2;
-    --chat-diff-add-fg: #7fdca1;
-    --chat-diff-add-bg: #16301f;
-    --chat-diff-del-fg: #ff9a92;
-    --chat-diff-del-bg: #3a1a17;
-    --chat-user-bg: color-mix(in srgb, var(--text) 7%, var(--bg));
-    --chat-user-border: color-mix(in srgb, var(--text) 6%, transparent);
-    --chat-code-bg: color-mix(in srgb, var(--text) 3.5%, var(--bg));
-    --chat-inline-code-bg: color-mix(in srgb, var(--text) 6%, var(--bg));
-    --chat-inline-code-border: color-mix(in srgb, var(--text) 8%, transparent);
-    --chat-composer-border: color-mix(in srgb, var(--text) 9%, transparent);
-    --chat-syntax-keyword: #ff9ac8;
-    --chat-syntax-string: #8fd6a8;
-    --chat-syntax-comment: #94a39a;
-    --chat-syntax-number: #f2c230;
-    --chat-syntax-function: #8fbaff;
-    --chat-syntax-type: #6fd3e0;
-    --chat-syntax-meta: #c9a6ff;
-  }
+:root[data-theme='dark'] {
+  /* Orca's dark block mixes a little more foreground and, for code and the composer border,
+     a little less; same expression shapes. Its transparent bases are --bg here so the surface
+     stays opaque and measurable. */
+  --chat-diff-add-bg: color-mix(in srgb, var(--good) 16%, var(--bg));
+  --chat-diff-del-bg: color-mix(in srgb, var(--bad) 16%, var(--bg));
+  --chat-user-bg: color-mix(in srgb, var(--text) 7%, var(--bg));
+  --chat-user-border: color-mix(in srgb, var(--text) 6%, transparent);
+  --chat-code-bg: color-mix(in srgb, var(--text) 3.5%, var(--bg));
+  --chat-inline-code-bg: color-mix(in srgb, var(--text) 6%, var(--bg));
+  --chat-inline-code-border: color-mix(in srgb, var(--text) 8%, transparent);
+  --chat-composer-border: color-mix(in srgb, var(--text) 9%, transparent);
 }

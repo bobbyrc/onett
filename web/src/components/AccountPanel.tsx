@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ApiError, changePassword } from '../api';
 import { signOut, useMe } from '../auth';
 import { errorMessage } from '../lib/format';
+import { setThemePref, themePref, type ThemePref } from '../lib/theme';
 import { Button } from './Button';
 import { Field } from './Field';
 import { Modal } from './Modal';
@@ -10,14 +11,26 @@ import { Modal } from './Modal';
 const MIN_PASSWORD = 12;
 const NOTICE_MS = 3_000;
 
+const THEMES: { pref: ThemePref; label: string }[] = [
+  { pref: 'light', label: 'Light' },
+  { pref: 'dark', label: 'Dark' },
+  { pref: 'system', label: 'System' },
+];
+
 /**
- * Who is signed in, with sign-out and change-password. It sits in the rail footer, above the
- * pause switch. The dialog is portalled to the body so the rail's light text does not reach it.
+ * The account button in the top bar and the menu it opens: who is signed in, the theme switch
+ * (light, dark or the system's, remembered in this browser), sign-out and change-password.
+ * `children` go in the menu between the theme and the account's actions: the shell puts the
+ * pause switch there for phones. The dialog is portalled to the body so it is not placed inside
+ * the menu.
  */
-export function AccountPanel() {
+export function AccountPanel({ children }: { children?: ReactNode }) {
   const me = useMe();
+  const details = useRef<HTMLDetailsElement>(null);
+  const [theme, setTheme] = useState<ThemePref>(themePref);
   const [changing, setChanging] = useState(false);
   const [notice, setNotice] = useState(false);
+  const themeLabel = useId();
 
   useEffect(() => {
     if (!notice) return;
@@ -25,33 +38,85 @@ export function AccountPanel() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
+  // While the menu is open, Escape and a click outside it close it. Escape puts focus back on
+  // the button, since the control that had it is gone. The handlers ask the element itself
+  // whether it is open: its toggle event arrives a moment after it opens, and an Escape pressed
+  // in that moment must still close it.
+  useEffect(() => {
+    const close = () => details.current?.removeAttribute('open');
+    const onPointerDown = (event: PointerEvent) => {
+      if (details.current?.open && !details.current.contains(event.target as Node)) close();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !details.current?.open) return;
+      close();
+      details.current?.querySelector('summary')?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   if (!me) return null;
 
   return (
     <div className="account">
-      <div className="account-row">
-        <span className="account-name">
-          {me.username}
-          <span className="account-role">
-            {' '}
-            (<span className="sr-only">role: </span>
-            {me.role})
-          </span>
-        </span>
-        <button type="button" className="link-button" onClick={() => void signOut()}>
-          Sign out
-        </button>
-      </div>
-      <button
-        type="button"
-        className="link-button"
-        onClick={() => {
-          setNotice(false);
-          setChanging(true);
-        }}
-      >
-        Change password
-      </button>
+      <details ref={details}>
+        <summary aria-label={`Account: ${me.username}`}>
+          <span className="account-button-name">{me.username}</span>
+        </summary>
+        <div className="menu">
+          <p className="account-name">
+            {me.username}
+            <span className="account-role">
+              {' '}
+              (<span className="sr-only">role: </span>
+              {me.role})
+            </span>
+          </p>
+          <div className="menu-group">
+            <span className="menu-label" id={themeLabel}>
+              Theme
+            </span>
+            <div className="segmented" role="group" aria-labelledby={themeLabel}>
+              {THEMES.map(({ pref, label }) => (
+                <button
+                  key={pref}
+                  type="button"
+                  className={pref === theme ? 'on' : undefined}
+                  aria-pressed={pref === theme}
+                  onClick={() => {
+                    setThemePref(pref);
+                    setTheme(pref);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {children}
+          <div className="menu-actions">
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                details.current?.removeAttribute('open');
+                setNotice(false);
+                setChanging(true);
+              }}
+            >
+              Change password
+            </button>
+            <button type="button" className="link-button" onClick={() => void signOut()}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </details>
       {notice ? (
         <p className="account-notice" role="status">
           Password changed.

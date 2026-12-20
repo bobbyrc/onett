@@ -17,7 +17,7 @@
 
 .config-nav {
   position: sticky;
-  top: 16px;
+  top: calc(var(--shell-top) + 16px);
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--rule);
@@ -353,7 +353,7 @@
 /* The bar on the board: sticks to the bottom while there are unsaved edits. */
 .config-savebar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--shell-bottom);
   z-index: 5;
   display: flex;
   align-items: center;

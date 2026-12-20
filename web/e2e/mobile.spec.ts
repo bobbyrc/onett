@@ -2,7 +2,7 @@
 //
 //   overflow  the page is no wider than the viewport (no sideways scrolling)
 //   content   <main> starts inside the viewport at the top and ends inside it at the bottom
-//   nav       with the menu open every nav item is the topmost element at its centre
+//   nav       every section tab and page link is the topmost element at its centre
 //             (once per viewport: the shell is shared)
 //
 // Run with `npm run test:mobile`. Screenshots of every route land in e2e-results/screenshots.
@@ -67,33 +67,26 @@ async function open(page: Page, route: string) {
 
 const slug = (route: string) => (route === '/' ? 'overview' : route.slice(1).replace(/[^a-zA-Z0-9]+/g, '-'));
 
-/** Opens the drawer and polls until every nav item is the topmost element at its centre. */
+/** Every section tab and every link in the section's row of pages is the topmost element at
+    its centre: nothing in the shell covers a way to another page. */
 async function expectNavReachable(page: Page) {
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(page.locator('#sidebar')).toHaveClass(/open/);
-  const items = page.locator('nav[aria-label="Main"] .nav-item');
-  expect(await items.count()).toBeGreaterThan(10);
-  // Poll: the drawer slides in, so the first reads may still be mid-transition.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const blocked: string[] = [];
-          for (const el of Array.from(document.querySelectorAll('nav[aria-label="Main"] .nav-item'))) {
-            const r = el.getBoundingClientRect();
-            const cx = r.left + r.width / 2;
-            const cy = r.top + r.height / 2;
-            const top = document.elementFromPoint(cx, cy);
-            if (!top || !(top === el || el.contains(top))) {
-              const t = top ? `${top.tagName.toLowerCase()}.${String(top.className)}` : 'nothing';
-              blocked.push(`"${el.textContent?.trim()}" at (${Math.round(cx)},${Math.round(cy)}) is covered by ${t}`);
-            }
-          }
-          return blocked;
-        }),
-      { timeout: 5_000 },
-    )
-    .toEqual([]);
+  await expect(page.locator('nav[aria-label="Main"] .nav-item')).toHaveCount(5);
+  await expect(page.locator('nav.subnav .subnav-item')).not.toHaveCount(0);
+  const blocked = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll('nav[aria-label="Main"] .nav-item, nav.subnav .subnav-item'))) {
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const top = document.elementFromPoint(cx, cy);
+      if (!top || !(top === el || el.contains(top))) {
+        const t = top ? `${top.tagName.toLowerCase()}.${String(top.className)}` : 'nothing';
+        out.push(`"${el.textContent?.trim()}" at (${Math.round(cx)},${Math.round(cy)}) is covered by ${t}`);
+      }
+    }
+    return out;
+  });
+  expect(blocked).toEqual([]);
 }
 
 for (const vp of VIEWPORTS) {
@@ -212,46 +205,61 @@ for (const vp of VIEWPORTS) {
       await expect(card.locator('td[data-label="Controls"]')).toBeHidden();
     });
 
-    test('mobile menu: every nav item is reachable', async ({ page }) => {
+    test('navigation: every section tab and page link is reachable', async ({ page }) => {
       test.fixme(isKnown('menu', 'nav', vp.name), 'known mobile bug: see KNOWN_MOBILE_FAILURES');
       await open(page, '/');
       await expectNavReachable(page);
+      // A tab is a full-size touch target, and the five of them fill the bottom edge.
+      const bar = (await page.locator('nav[aria-label="Main"]').boundingBox())!;
+      expect(bar.y + bar.height).toBeCloseTo(vp.height, 0);
+      for (const tab of await page.locator('nav[aria-label="Main"] .nav-item').all()) {
+        const box = (await tab.boundingBox())!;
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        expect(box.width).toBeGreaterThanOrEqual(44);
+      }
     });
 
-    // Chromium reports env(safe-area-inset-top) as 0, so the plain check above cannot see the
-    // notch bug (the top bar growing taller than the drawer's offset). Setting --topbar-h to what
-    // a 47px notch gives makes the real top bar that tall; a drawer with a fixed offset would
-    // start under the bar and cover the first item.
-    test('mobile menu: every nav item is reachable under a 47px notch', async ({ page }) => {
+    // Chromium reports env(safe-area-inset-*) as 0, so the plain check above cannot see a notch
+    // or a home indicator. The shell reads both through --safe-top and --safe-bottom; setting
+    // them to an iPhone's 47px and 34px makes the real bars that much taller, and the row of
+    // pages and the page itself must start under the top bar and end above the tab bar.
+    test('navigation: reachable under a 47px notch and above a 34px home indicator', async ({ page }) => {
       await open(page, '/');
-      await page.addStyleTag({ content: ':root { --topbar-h: calc(56px + 47px) !important; }' });
-      const bar = await page.locator('.topbar').boundingBox();
-      expect(bar?.height).toBeCloseTo(103, 0);
+      await page.addStyleTag({ content: ':root { --safe-top: 47px !important; --safe-bottom: 34px !important; }' });
+      const top = (await page.locator('.top').boundingBox())!;
+      expect(top.height).toBeCloseTo(103, 0);
+      const tabs = (await page.locator('nav[aria-label="Main"]').boundingBox())!;
+      expect(tabs.height).toBeCloseTo(90, 0);
+      expect((await page.locator('nav.subnav').boundingBox())!.y).toBeGreaterThanOrEqual(103 - 0.5);
+      for (const tab of await page.locator('nav[aria-label="Main"] .nav-item').all()) {
+        const box = (await tab.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual(vp.height - 34 + 0.5);
+      }
       await expectNavReachable(page);
-      const side = await page.locator('#sidebar').boundingBox();
-      expect(side?.y).toBeCloseTo(103, 0);
     });
 
     // The top bar sits flush under the status bar in both colour schemes: its colour is the
     // theme-color Safari tints its own bar with, it stays at the top edge while the page scrolls,
-    // and its top padding is the safe-area inset (faked through --topbar-h, as above).
+    // and its top padding is the safe-area inset (faked through --safe-top, as above).
     for (const scheme of ['light', 'dark'] as const) {
       test(`top bar matches theme-color and sits at the safe-area inset (${scheme})`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
         await open(page, '/tasks');
-        await page.addStyleTag({ content: ':root { --topbar-h: calc(56px + 47px) !important; }' });
-        const bar = page.locator('.topbar');
+        await page.addStyleTag({ content: ':root { --safe-top: 47px !important; }' });
+        const bar = page.locator('.top');
         const bg = await bar.evaluate((el) => getComputedStyle(el).backgroundColor);
-        const themeColor = await page.evaluate((s) => {
-          const metas = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
-          const m = metas.find((x) => matchMedia(x.media || 'all').matches && x.media.includes(s));
+        // One theme-color tag: theme.js sets it to the theme in use before the first paint.
+        const themeColor = await page.evaluate(() => {
+          const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+          if (metas.length !== 1) return `expected one theme-color tag, found ${metas.length}`;
           const probe = document.createElement('i');
-          probe.style.color = m?.content ?? '';
+          probe.style.color = metas[0].content;
           document.body.append(probe);
           const c = getComputedStyle(probe).color;
           probe.remove();
           return c;
-        }, scheme);
+        });
+        expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme);
         expect(bg).toBe(themeColor);
         expect(await bar.evaluate((el) => getComputedStyle(el).paddingTop)).toBe('47px');
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));

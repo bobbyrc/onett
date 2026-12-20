@@ -1,118 +1,202 @@
-/* Design tokens from docs/ui.md: the Andon Board world. A charcoal board carries the nav and the
-   lamp board over a machine-green enamel ground. Light by default; dark follows the system. */
+/* The one token system for the whole app, with the base, the shell and the shared components
+   (docs/design/redesign.md). Each page's own rules live in that page's CSS file, which loads after
+   this one. Light by default; data-theme="dark" on <html> (public/theme.js, src/lib/theme.ts)
+   switches every colour.
+
+   Geist (assets/fonts/Geist-*.woff2, from the npm `geist` package) is SIL OFL 1.1: see
+   assets/fonts/OFL-Geist.txt. */
 
 @font-face {
-  font-family: 'Barlow';
+  font-family: 'Geist';
   font-weight: 400;
   font-display: swap;
-  src: url('./assets/fonts/Barlow-400.woff2') format('woff2');
+  src: url('./assets/fonts/Geist-400.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Barlow';
+  font-family: 'Geist';
   font-weight: 500;
   font-display: swap;
-  src: url('./assets/fonts/Barlow-500.woff2') format('woff2');
+  src: url('./assets/fonts/Geist-500.woff2') format('woff2');
 }
 
 @font-face {
-  font-family: 'Barlow';
+  font-family: 'Geist';
   font-weight: 600;
   font-display: swap;
-  src: url('./assets/fonts/Barlow-600.woff2') format('woff2');
-}
-
-@font-face {
-  font-family: 'Barlow Condensed';
-  font-weight: 700;
-  font-display: swap;
-  src: url('./assets/fonts/BarlowCondensed-700.woff2') format('woff2');
+  src: url('./assets/fonts/Geist-600.woff2') format('woff2');
 }
 
 :root {
   color-scheme: light;
-  /* ground and sheets */
-  --bg: #e3eae4;
-  --panel: #f5f8f5;
-  --panel-2: #eaf0eb;
-  --input: #ffffff;
-  /* form field outlines: 3:1 against both the field and the ground around it */
-  --field: #6f7d76;
-  --border: #b9c6bd;
-  --rule: #cdd7d0;
-  --text: #18201c;
-  --muted: #4b5751;
-  /* the board: nav rail, lamp board, top bar */
-  --board: #1f2422;
-  --board-2: #2b312e;
-  --board-3: #151917;
-  --board-text: #eef3ef;
-  --board-muted: #a9b5ae;
-  --board-rule: #3d4541;
-  /* lamps: the fills of lit windows and status squares */
-  --lamp-run: #2fa35a;
+  /* ground and surfaces */
+  --bg: #f1f3f9;
+  --surface: #ffffff;
+  --surface-2: #f6f7fb;
+  /* hairline between and around surfaces; decorative, never the only cue for a boundary */
+  --line: #dadfeb;
+  /* outline of a control you type in or press: 3:1 against --bg and --surface */
+  --field: #717990;
+  /* text */
+  --strong: #0b0e17;
+  --text: #1f2333;
+  --muted: #545c74;
+  /* tones: the colour a state has everywhere. Each is readable as text on every surface. */
+  --go: #1d5cd1; /* moving by itself: running, in review, deploying */
+  --good: #0f6f3c; /* passed, merged, shipped, healthy */
+  --warn: #855600; /* waiting for you */
+  --bad: #b0241c; /* blocked, failed, rolled back */
+  --idle: #545c74; /* queued, paused, cancelled, off */
+  /* text on a filled tone (a primary button, a high-risk badge) */
+  --on-go: #ffffff;
+  --focus: var(--go);
+  /* code colours, measured on a code block's background */
+  --syntax-keyword: #a3236b;
+  --syntax-string: #0b6b35;
+  --syntax-comment: #56607a;
+  --syntax-number: #8a4b00;
+  --syntax-function: #1d4fa3;
+  --syntax-type: #0b6674;
+  --syntax-meta: #6a3fa0;
+  /* elevation: the page is flat, a raised surface has --shadow, a menu or dialog --shadow-overlay */
+  --shadow: 0 1px 2px rgb(20 30 60 / 0.06), 0 8px 24px rgb(20 30 60 / 0.08);
+  --shadow-overlay: 0 2px 6px rgb(20 30 60 / 0.08), 0 24px 60px rgb(20 30 60 / 0.18);
+  --scrim: rgb(11 14 23 / 0.5);
+  --z-sticky: 5;
+  --z-top: 10;
+  --z-menu: 20;
+  --z-modal: 30;
+  --z-skip: 40;
+
+  /* type: Geist everywhere; five sizes and a hero */
+  --font: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, monospace;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --text-hero: 36px;
+  /* space */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+  /* radius: controls, cards, panels and dialogs, pills */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+  /* motion: how long, and how it moves */
+  --d-press: 90ms; /* hover and press */
+  --d-exit: 160ms; /* something leaves */
+  --d-enter: 320ms; /* something appears */
+  --d-move: 720ms; /* something travels to its next place */
+  --d-say: 2400ms; /* a caption says what happened, then leaves */
+  --d-mood: 800ms; /* the room changes colour */
+  --e-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --e-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --e-travel: cubic-bezier(0.6, 0, 0.2, 1);
+
+  /* the shell's size, for pages that fill the window or stick under the top bar */
+  /* the notch and the home indicator, as tokens so the shell's own sizes follow them */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --top-h: calc(60px + var(--safe-top));
+  --subnav-h: 0px;
+  --tabbar-h: 0px;
+  --main-pad-top: 28px;
+  --main-pad-bottom: 48px;
+  /* what is above the page, and below it */
+  --shell-top: var(--top-h);
+  --shell-bottom: var(--tabbar-h);
+  /* everything the shell takes from the window's height: a page that is exactly one screen tall
+     is calc(100dvh - var(--shell-offset)) */
+  --shell-offset: calc(var(--top-h) + var(--subnav-h) + var(--main-pad-top) + var(--main-pad-bottom) + var(--tabbar-h));
+
+  /* ---- names from before the redesign ----
+     Pages that have not been restyled yet still read these. New CSS uses the tokens above; a page
+     stream removes its uses, and the names go when no page reads them. The board stays dark in
+     both themes, as what sits on it was drawn for a dark ground. */
+  --panel: var(--surface);
+  --panel-2: var(--surface-2);
+  --input: var(--surface);
+  --border: var(--line);
+  --rule: var(--line);
+  --board: #11141d;
+  --board-2: #181c28;
+  --board-3: #090b11;
+  --board-text: #e3e7f1;
+  --board-muted: #a3abc0;
+  --board-rule: #272c3c;
+  --lamp-run: #3b82f6;
   --lamp-call: #f2c230;
   --lamp-stop: #d7342a;
-  --lamp-done: #7f9d8c;
-  --lamp-off: #3a423e;
-  --lamp-off-light: #a3b0a8;
-  /* text in a status colour, readable on the ground */
-  --ok: #1d6f3d;
-  --run: #1d6f3d;
-  --call: #7a5800;
-  --warn: #7a5800;
-  --danger: #b0251c;
-  --info: #1d6f3d;
-  --review: #1d6f3d;
-  --accent: #18201c;
-  --accent-ink: #ffffff;
-  --link: #1f5c3e;
-  --focus: #18201c;
-  --font: 'Barlow', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --font-cond: 'Barlow Condensed', 'Barlow', -apple-system, system-ui, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --radius-card: 0;
-  --radius-control: 2px;
-  --radius-pill: 2px;
-  /* lamps switch, never fade: every state change is a two-step */
-  --switch: 90ms steps(2, jump-none);
+  --lamp-done: #2e9e62;
+  --lamp-off: #2a3040;
+  --lamp-off-light: #7f879e;
+  --ok: var(--good);
+  --run: var(--go);
+  --call: var(--warn);
+  --danger: var(--bad);
+  --info: var(--go);
+  --review: var(--go);
+  --accent: var(--go);
+  --accent-ink: var(--on-go);
+  --link: var(--go);
+  --font-cond: var(--font);
+  --radius-card: var(--r-md);
+  --radius-control: var(--r-sm);
+  --radius-pill: var(--r-pill);
+  --switch: var(--d-press) var(--e-out);
+  --topbar-h: var(--top-h);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #111614;
-    --panel: #181e1b;
-    --panel-2: #202723;
-    --input: #0d1210;
-    --field: #64736b;
-    --border: #3a4741;
-    --rule: #2a332f;
-    --text: #e4ebe6;
-    --muted: #a1aea7;
-    --board: #0a0d0c;
-    --board-2: #1b211e;
-    --board-3: #050706;
-    --board-rule: #2a322e;
-    --lamp-off: #2c3430;
-    --lamp-off-light: #56635c;
-    --lamp-done: #6f8e7d;
-    --ok: #5fd08b;
-    --run: #5fd08b;
-    --call: #f2c230;
-    --warn: #f2c230;
-    --danger: #ff7a70;
-    --info: #5fd08b;
-    --review: #5fd08b;
-    --accent: #e4ebe6;
-    --accent-ink: #111614;
-    --link: #8fd6a8;
-    --focus: #f2c230;
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #090b11;
+  --surface: #11141d;
+  --surface-2: #181c28;
+  --line: #272c3c;
+  --field: #737c96;
+  --strong: #ffffff;
+  --text: #e3e7f1;
+  --muted: #a3abc0;
+  --go: #72b7ff;
+  --good: #5fe09a;
+  --warn: #ffc355;
+  --bad: #ff877e;
+  --idle: #a3abc0;
+  --on-go: #06121f;
+  --syntax-keyword: #ff9ac8;
+  --syntax-string: #8fd6a8;
+  --syntax-comment: #94a0b8;
+  --syntax-number: #f2c230;
+  --syntax-function: #8fbaff;
+  --syntax-type: #6fd3e0;
+  --syntax-meta: #c9a6ff;
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.03), 0 12px 32px rgb(0 0 0 / 0.5);
+  --shadow-overlay: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 60px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
+  --lamp-off: #272c3c;
+  --lamp-off-light: #5d667e;
+}
+
+/* A section with more than one page has a second row of links under the top bar. */
+:root:has(.subnav) {
+  --subnav-h: 45px;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  /* A link to a place in the page stops under the sticky top bar, not behind it. */
+  scroll-padding-top: calc(var(--top-h) + var(--s3));
 }
 
 html,
@@ -124,45 +208,44 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 15px;
+  font-size: var(--text-md);
   line-height: 1.5;
   min-height: 100vh;
   min-height: 100dvh;
-  caret-color: var(--text);
-  scrollbar-color: var(--border) transparent;
+  caret-color: var(--strong);
+  scrollbar-color: var(--field) transparent;
 }
 
 ::selection {
-  background: var(--lamp-call);
-  color: #18201c;
+  background: color-mix(in srgb, var(--go) 30%, transparent);
 }
 
 h1,
 h2,
 h3 {
   margin: 0;
+  color: var(--strong);
+  font-weight: 600;
+}
+
+/* a heading on the old dark board stays light in the light theme too (goes with --board) */
+.ov-verdict {
+  --strong: var(--board-text);
 }
 
 h1 {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 30px;
-  line-height: 1.1;
-  letter-spacing: 0.01em;
+  font-size: var(--text-xl);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
 }
 
-/* Section labels are set like plant signage: condensed caps. */
 h2 {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 15px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-size: var(--text-lg);
+  line-height: 1.3;
 }
 
 h3 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-md);
   line-height: 1.35;
 }
 
@@ -170,6 +253,7 @@ p {
   margin: 0 0 8px;
 }
 
+/* A link keeps a faint underline: colour alone does not set it apart from the text around it. */
 a {
   color: var(--link);
   text-decoration: underline;
@@ -183,7 +267,9 @@ a:hover {
 }
 
 h3 a,
-.nav-item {
+.nav-item,
+.subnav-item,
+.brand {
   text-decoration: none;
 }
 
@@ -200,7 +286,7 @@ code,
 pre,
 .id-chip {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .muted {
@@ -209,7 +295,7 @@ pre,
 }
 
 .small {
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 
 .warn-text {
@@ -218,7 +304,7 @@ pre,
 }
 
 .danger-text {
-  color: var(--danger);
+  color: var(--bad);
 }
 
 .ellipsis {
@@ -250,7 +336,7 @@ pre,
   position: fixed;
   top: max(8px, env(safe-area-inset-top, 0px));
   left: 8px;
-  z-index: 20;
+  z-index: var(--z-skip);
   text-decoration: none;
 }
 
@@ -275,191 +361,432 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- shell ---- */
+/* ---- shell: a top bar with the five sections, a row for the section's pages, the page ---- */
 
 .app {
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
 }
 
-.sidebar {
+.top {
   position: sticky;
   top: 0;
-  height: 100vh;
-  height: 100dvh;
+  z-index: var(--z-top);
   display: flex;
-  flex-direction: column;
-  background: var(--board);
-  color: var(--board-text);
-  padding: 20px 0 16px;
-  gap: 18px;
-  --focus: var(--lamp-call);
+  align-items: center;
+  gap: var(--s5);
+  height: var(--top-h);
+  padding: var(--safe-top) max(var(--s6), env(safe-area-inset-right)) 0 max(var(--s6), env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid var(--line);
 }
 
-.sidebar-brand {
-  padding: 0 20px;
-}
-
-.wordmark {
+.brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 24px;
-  letter-spacing: 0.02em;
-  color: var(--board-text);
-}
-
-/* Sized in em so the mark follows the wordmark from the rail (24px) to the top bar (22px). */
-.brand-mark {
-  width: 0.75em;
-  height: 0.75em;
-  flex: none;
-}
-
-.sidebar nav {
-  display: flex;
-  flex-direction: column;
-}
-
-.nav-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 7px 20px;
-  color: var(--board-muted);
-  font-weight: 500;
-}
-
-.nav-item:hover {
-  color: var(--board-text);
-  background: var(--board-2);
-}
-
-.nav-item.active {
-  background: var(--board-2);
-  color: var(--board-text);
+  flex: none;
+  min-height: 36px;
+  color: var(--strong);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
+/* Sized in em so the mark follows the wordmark wherever it is set. */
+.brand-mark {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+}
+
+.nav {
+  display: flex;
+  gap: var(--s1);
+  flex: none;
+}
+
+.nav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 var(--s3);
+  border-radius: var(--r-pill);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color var(--d-press) var(--e-out);
+}
+
+.nav-item:hover {
+  background: var(--surface-2);
+  color: var(--strong);
+}
+
+.nav-item.active {
+  background: var(--surface);
+  color: var(--strong);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* A count on a link: amber for what waits on you, red for what stopped. Screen readers get the
+   words with it ("2 awaiting approval"). */
 .count-badge {
-  min-width: 22px;
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
   padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--lamp-call);
-  color: #18201c;
-  font-family: var(--font-cond);
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-  line-height: 20px;
+  border: 1px solid var(--warn);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1;
 }
 
 .count-badge.stop {
-  background: var(--lamp-stop);
-  color: #ffffff;
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, var(--surface));
+  color: var(--bad);
 }
 
-.sidebar-footer {
-  margin-top: auto;
+/* The right side gives way before the bar grows wider than the window: the account name
+   shortens, the connection words ("reconnecting…") stay whole. */
+.top-right {
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 0 16px;
+  align-items: center;
+  gap: var(--s4);
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
-/* The pause switch is the line's cord: the line's state on the left, the action on the right. */
+/* The connection to onett: a beating dot while events arrive, a ring while reconnecting. */
+.live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.live .dot {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--warn);
+  border-radius: 50%;
+  background: none;
+}
+
+.live-on .dot {
+  border: 0;
+  background: var(--good);
+  animation: live 2.4s ease-in-out infinite;
+}
+
+.live-off {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+/* Pause or resume the whole factory: its state on the left, the action on the right. */
 .pause-switch {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 6px 10px;
-  padding: 10px 12px;
-  background: var(--board-3);
-  border: 1px solid var(--board-rule);
-}
-
-.pause-switch.is-paused {
-  border-color: var(--lamp-stop);
 }
 
 .pause-state {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 18px;
-  letter-spacing: 0.02em;
-  color: var(--board-text);
+  color: var(--strong);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-.btn.pause-button {
-  padding: 4px 12px;
-  background: transparent;
-  border-color: var(--board-muted);
-  color: var(--board-text);
+/* Running is a green dot, paused is a grey pause sign, unknown is a ring. */
+.pause-state .lamp {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 
-.btn.pause-button:hover:not(:disabled) {
-  background: var(--board-2);
-  border-color: var(--board-text);
+.pause-state .lamp-run {
+  background: var(--good);
+}
+
+.pause-state .lamp-stop {
+  border-radius: 0;
+  background: linear-gradient(90deg, var(--idle) 0 35%, transparent 35% 65%, var(--idle) 65%);
+}
+
+.pause-state .lamp-off {
+  background: none;
+  border: 2px solid var(--idle);
 }
 
 .pause-switch.is-paused .btn.pause-button {
-  background: var(--board-text);
-  border-color: var(--board-text);
-  color: var(--board);
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--on-go);
 }
 
 .pause-note {
   flex-basis: 100%;
-  font-size: 13px;
-  color: var(--board-muted);
-}
-
-.cell-note {
-  margin-top: 4px;
-  font-size: 0.9em;
-  max-width: 32ch;
-  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 
 .pause-switch .error-line {
   flex-basis: 100%;
-  color: #ff8a80;
+  margin: 0;
 }
 
-.live {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--board-muted);
-  padding: 0 4px;
+/* In the top bar there is one row: the note is said by the strip under the bar instead, and an
+   error drops below the switch. */
+.top-right > .pause-switch {
+  flex-wrap: nowrap;
 }
 
-.live .dot {
-  background: var(--lamp-call);
-}
-
-.live-on .dot {
-  background: var(--lamp-run);
-}
-
-.topbar {
+.top-right > .pause-switch .pause-note {
   display: none;
 }
 
+.top-right > .pause-switch .error-line {
+  position: absolute;
+  top: calc(100% + var(--s2));
+  right: 0;
+  width: max-content;
+  max-width: 320px;
+  padding: var(--s2) var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--bad);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-sm);
+}
+
+/* The strip under the top bar while the factory is paused: it says who paused it and since when. */
+.shell-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: var(--s2) var(--s6);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  color: var(--strong);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: center;
+}
+
+.shell-strip .lamp {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  background: linear-gradient(90deg, var(--idle) 0 35%, transparent 35% 65%, var(--idle) 65%);
+}
+
+/* The account button and its menu: who is signed in, the theme, and the account's actions. */
+.account {
+  position: relative;
+  min-width: 0;
+  max-width: 180px;
+}
+
+.account summary {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  max-width: 100%;
+  padding: 0 var(--s3);
+  border: 1px solid var(--field);
+  border-radius: var(--r-pill);
+  color: var(--strong);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.account summary::-webkit-details-marker {
+  display: none;
+}
+
+.account summary:hover {
+  background: var(--surface-2);
+}
+
+.account-button-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account summary::after {
+  content: '';
+  flex: none;
+  margin-left: 8px;
+  border: 4px solid transparent;
+  border-top-color: var(--muted);
+  translate: 0 2px;
+}
+
+/* A menu: a small raised panel under the control that opened it. */
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--s2));
+  z-index: var(--z-menu);
+  width: 280px;
+  max-width: calc(100vw - 2 * var(--s4));
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-overlay);
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+.menu-group {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.menu-label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.menu-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+.menu .link-button {
+  min-height: 24px;
+  font-size: var(--text-sm);
+}
+
+/* The pause switch sits in the top bar on a wide screen. Under 1040px the bar has no room for
+   it beside the five sections, so it is in this menu instead. */
+.menu-pause {
+  display: none;
+}
+
+@media (max-width: 1039px) {
+  .top {
+    gap: var(--s4);
+    padding-left: max(var(--s4), env(safe-area-inset-left));
+    padding-right: max(var(--s4), env(safe-area-inset-right));
+  }
+
+  .top-right > .pause-switch {
+    display: none;
+  }
+
+  .menu-pause {
+    display: block;
+    padding-top: var(--s3);
+    border-top: 1px solid var(--line);
+  }
+}
+
+.account-name {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--strong);
+  font-weight: 600;
+}
+
+.account-role {
+  font-weight: 400;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.account-notice {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--s2));
+  width: max-content;
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  background: var(--surface);
+  border: 1px solid var(--good);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-overlay);
+  color: var(--strong);
+  font-size: var(--text-sm);
+}
+
+/* The pages of the section you are in. */
+.subnav {
+  display: flex;
+  gap: var(--s4);
+  height: var(--subnav-h);
+  padding: 0 max(var(--s6), env(safe-area-inset-right)) 0 max(var(--s6), env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.subnav-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.subnav-item:hover {
+  color: var(--strong);
+}
+
+.subnav-item.active {
+  border-bottom-color: var(--go);
+  color: var(--strong);
+  font-weight: 600;
+}
+
+/* The ring sits inside the row, which clips what overflows it. */
+.subnav-item:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+
 .main {
+  flex: 1;
   width: 100%;
   max-width: 1360px;
-  padding: 28px 32px 48px;
+  margin: 0 auto;
+  padding: var(--main-pad-top) var(--s6) var(--main-pad-bottom);
   min-width: 0;
 }
 
@@ -501,7 +828,7 @@ pre,
 
 .section-note {
   font-family: var(--font);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -554,13 +881,21 @@ pre,
   min-width: 260px;
 }
 
-/* ---- sheets and notes: structure is 1px rules, no shadows ---- */
+/* A note under a table cell's value. */
+.cell-note {
+  margin-top: 4px;
+  font-size: 0.9em;
+  max-width: 32ch;
+  overflow-wrap: anywhere;
+}
+
+/* ---- cards and notes ---- */
 
 .card,
 .callout {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .card {
@@ -587,27 +922,29 @@ pre,
   gap: 12px;
 }
 
+/* A callout says something went wrong unless it is marked info or muted. Its words carry the
+   meaning; the red edge only draws the eye. */
 .callout {
   padding: 10px 14px;
   margin: 12px 0;
-  border-color: color-mix(in srgb, var(--lamp-stop) 55%, var(--border));
-  background: color-mix(in srgb, var(--lamp-stop) 9%, var(--panel));
+  border-color: color-mix(in srgb, var(--bad) 55%, var(--line));
+  background: color-mix(in srgb, var(--bad) 7%, var(--surface));
   overflow-wrap: anywhere;
 }
 
 .callout-info {
-  border-color: var(--border);
-  background: var(--panel-2);
+  border-color: var(--line);
+  background: var(--surface-2);
 }
 
 .callout-muted {
-  border-color: var(--border);
+  border-color: var(--line);
   background: transparent;
   color: var(--muted);
 }
 
 .error-line {
-  color: var(--danger);
+  color: var(--bad);
   margin: 6px 0;
 }
 
@@ -615,57 +952,56 @@ pre,
   color: var(--muted);
   text-align: center;
   padding: 24px 16px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius-card);
+  border: 1px dashed var(--field);
+  border-radius: var(--r-md);
 }
 
 .tag {
   display: inline-block;
-  padding: 0 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
+  line-height: 20px;
   margin-right: 4px;
   max-width: 100%;
   overflow-wrap: anywhere;
 }
 
 .tag-danger {
-  color: var(--danger);
+  color: var(--bad);
   border-color: currentColor;
   font-weight: 600;
 }
 
 .tag-ok {
-  color: var(--ok);
+  color: var(--good);
 }
 
-/* A status is a lamp and a label: the square carries colour, the words carry meaning. */
+/* A status is a shape, a colour and a word. The shape and the colour belong to the tone
+   (src/lib/status.ts); the word says which state it is. */
 .badge,
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   white-space: nowrap;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 20px;
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--panel);
+  padding: 1px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
   color: var(--text);
 }
 
-/* Risk sits on one fixed ramp everywhere: low outlined, medium on call yellow, high on stop red. */
+/* Risk sits on one ramp everywhere: low outlined, medium on amber, high filled red. */
 .badge {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 .badge.tone-ok {
@@ -673,106 +1009,111 @@ pre,
 }
 
 .badge.tone-warn {
-  background: var(--lamp-call);
-  border-color: var(--lamp-call);
-  color: #18201c;
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, var(--surface));
+  color: var(--warn);
 }
 
 .badge.tone-danger {
-  background: var(--lamp-stop);
-  border-color: var(--lamp-stop);
-  color: #ffffff;
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-go);
 }
 
 .badge.tone-muted {
   color: var(--muted);
-  border-color: transparent;
+  border-style: dashed;
+  border-color: var(--field);
   background: transparent;
-  padding-left: 0;
 }
 
-.pill .dot,
-.lamp {
-  width: 10px;
-  height: 10px;
-  border-radius: 0;
-}
-
-.pill.tone-muted .dot {
-  background: var(--lamp-off-light);
-}
-
-.pill.tone-info .dot,
-.pill.tone-review .dot {
-  background: var(--lamp-run);
-}
-
-.pill.tone-ok .dot {
-  background: var(--lamp-done);
-}
-
-.pill.tone-accent .dot,
-.pill.tone-warn .dot {
-  background: var(--lamp-call);
-}
-
-.pill.tone-danger {
-  border-color: color-mix(in srgb, var(--lamp-stop) 60%, var(--border));
-}
-
-.pill.tone-danger .dot {
-  background: var(--lamp-stop);
-}
-
+/* The tone of a pill or of plain status text. --tone is the colour; the shape rules below read it. */
 .tone-muted {
-  color: var(--muted);
+  --tone: var(--idle);
+  color: var(--idle);
 }
 
-.tone-info {
-  color: var(--info);
-}
-
+.tone-info,
 .tone-review {
-  color: var(--review);
+  --tone: var(--go);
+  color: var(--go);
 }
 
-.tone-accent {
-  color: var(--call);
-}
-
-.tone-ok {
-  color: var(--ok);
-}
-
+.tone-accent,
 .tone-warn {
+  --tone: var(--warn);
   color: var(--warn);
 }
 
-.tone-danger {
-  color: var(--danger);
+.tone-ok {
+  --tone: var(--good);
+  color: var(--good);
 }
 
+.tone-danger {
+  --tone: var(--bad);
+  color: var(--bad);
+}
+
+/* In a pill the words stay ink and the shape carries the colour, so a table of pills stays calm.
+   A state that waits on you or has stopped also takes its colour on the edge and the words. */
 .pill.tone-muted,
 .pill.tone-info,
 .pill.tone-review,
+.pill.tone-ok {
+  color: var(--text);
+}
+
 .pill.tone-accent,
-.pill.tone-ok,
 .pill.tone-warn,
 .pill.tone-danger {
-  color: var(--text);
+  border-color: var(--tone);
+  font-weight: 600;
 }
 
 .dot {
   width: 8px;
   height: 8px;
+  border-radius: 50%;
   background: currentColor;
   display: inline-block;
   flex: none;
 }
 
+/* The shape of each tone, so colour is never the only cue: moving is a dot, done is a tick,
+   waiting for you is a triangle, stopped is a square, idle is a ring. */
+.pill .dot {
+  width: 10px;
+  height: 10px;
+  background: var(--tone);
+}
+
+.pill.tone-muted .dot {
+  background: none;
+  border: 2px solid var(--tone);
+}
+
+.pill.tone-ok .dot {
+  border-radius: 0;
+  clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%);
+}
+
+.pill.tone-accent .dot,
+.pill.tone-warn .dot {
+  border-radius: 0;
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
+.pill.tone-danger .dot {
+  border-radius: 2px;
+}
+
+/* A lamp is the square status light of the pages not restyled yet. */
 .lamp {
   display: inline-block;
   flex: none;
+  width: 10px;
+  height: 10px;
   background: var(--lamp-off);
 }
 
@@ -792,29 +1133,17 @@ pre,
   background: var(--lamp-off-light);
 }
 
-/* Running work blinks like a lamp, on and off, with no fade. */
-.pulse {
-  animation: blink 1.6s steps(1, end) infinite;
-}
-
-@keyframes blink {
-  0%,
-  60% {
-    opacity: 1;
-  }
-  60.01%,
-  100% {
-    opacity: 0.25;
-  }
-}
-
 .id-chip {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   background: transparent;
   color: var(--text);
-  border-radius: var(--radius-pill);
-  padding: 0 6px;
+  border-radius: var(--r-pill);
+  padding: 0 8px;
   cursor: pointer;
+}
+
+.id-chip:hover {
+  border-color: var(--field);
 }
 
 /* ID chips and text links are shorter than the 24px a finger needs (WCAG 2.5.8). They keep their
@@ -839,18 +1168,26 @@ pre,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 14px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--border);
+  min-height: 36px;
+  /* The padding alone gives the height, so a button laid out as a block still centres its label. */
+  padding: 9px 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--field);
   font: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
   transition:
-    background-color var(--switch),
-    border-color var(--switch),
-    color var(--switch);
+    background-color var(--d-press) var(--e-out),
+    border-color var(--d-press) var(--e-out),
+    color var(--d-press) var(--e-out),
+    transform var(--d-press) var(--e-out);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .btn:disabled {
@@ -859,39 +1196,41 @@ pre,
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--go);
+  border-color: var(--go);
+  color: var(--on-go);
+  font-weight: 600;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 85%, var(--bg));
+  background: color-mix(in srgb, var(--go) 88%, var(--strong));
 }
 
 .btn-secondary {
-  background: transparent;
-  border-color: var(--text);
-  color: var(--text);
+  background: var(--surface);
+  color: var(--strong);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--panel-2);
+  background: var(--surface-2);
+  border-color: var(--strong);
 }
 
 .btn-danger {
-  background: transparent;
-  border-color: var(--danger);
-  color: var(--danger);
+  background: var(--surface);
+  border-color: var(--bad);
+  color: var(--bad);
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--lamp-stop) 10%, transparent);
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
 }
 
 .btn-danger-fill {
-  background: var(--lamp-stop);
-  border-color: var(--lamp-stop);
-  color: #ffffff;
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--on-go);
+  font-weight: 600;
 }
 
 .btn-ghost {
@@ -901,7 +1240,8 @@ pre,
 }
 
 .btn-ghost:hover:not(:disabled) {
-  color: var(--text);
+  background: var(--surface-2);
+  color: var(--strong);
 }
 
 .link-button {
@@ -916,52 +1256,60 @@ pre,
 }
 
 .chip {
-  border: 1px solid var(--border);
-  background: var(--panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
   color: var(--muted);
-  border-radius: var(--radius-pill);
+  border-radius: var(--r-pill);
   padding: 4px 12px;
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
   text-align: left;
 }
 
 .chip:hover {
-  color: var(--text);
+  color: var(--strong);
+  border-color: var(--field);
 }
 
 .chip-on {
-  border-color: var(--text);
-  color: var(--text);
-  background: var(--panel-2);
+  border-color: var(--strong);
+  color: var(--strong);
+  background: var(--surface-2);
   font-weight: 600;
 }
 
+/* A choice between two or three: a quiet inset track, and the chosen one raised on it. */
 .segmented {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  overflow: hidden;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
 }
 
 .segmented button {
+  min-height: 30px;
   border: 0;
-  background: var(--panel);
+  border-radius: var(--r-pill);
+  background: none;
   color: var(--muted);
-  padding: 6px 14px;
+  padding: 0 14px;
   font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
 }
 
-.segmented button + button {
-  border-left: 1px solid var(--border);
+.segmented button:hover {
+  color: var(--strong);
 }
 
 .segmented button.on {
-  background: var(--text);
-  color: var(--bg);
+  background: var(--surface);
+  color: var(--strong);
   font-weight: 600;
+  box-shadow: 0 0 0 1px var(--field);
 }
 
 .field {
@@ -982,23 +1330,23 @@ pre,
 
 .field-label {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
 .field-hint {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 input,
 select,
 textarea {
   font: inherit;
-  color: var(--text);
-  background: var(--input);
+  color: var(--strong);
+  background-color: var(--surface);
   border: 1px solid var(--field);
-  border-radius: var(--radius-control);
+  border-radius: var(--r-sm);
   padding: 6px 10px;
   min-width: 0;
 }
@@ -1006,7 +1354,7 @@ textarea {
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: var(--text);
+  border-color: var(--strong);
 }
 
 input::placeholder,
@@ -1018,8 +1366,23 @@ textarea {
   resize: vertical;
 }
 
-input[type='checkbox'] {
-  accent-color: var(--lamp-run);
+/* The browser's own arrow is drawn differently everywhere and badly on a dark ground, so a select
+   draws its own from two gradients (no image, so the CSP has nothing to allow). */
+select {
+  appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position:
+    right 15px center,
+    right 10px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--go);
 }
 
 .toggle {
@@ -1027,7 +1390,7 @@ input[type='checkbox'] {
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   min-height: 24px;
 }
 
@@ -1035,8 +1398,9 @@ input[type='checkbox'] {
 
 .table-wrap {
   overflow-x: auto;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .table {
@@ -1048,7 +1412,7 @@ input[type='checkbox'] {
 .table td {
   text-align: left;
   padding: 9px 12px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 
@@ -1057,17 +1421,13 @@ input[type='checkbox'] {
 }
 
 .table tbody tr:hover {
-  background: var(--panel-2);
+  background: var(--surface-2);
 }
 
 .table th {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--muted);
-  border-bottom-color: var(--border);
 }
 
 .table td {
@@ -1117,17 +1477,14 @@ input[type='checkbox'] {
   gap: 14px 28px;
   margin: 16px 0;
   padding: 16px 18px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .meta-item dt {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--muted);
 }
 
@@ -1144,7 +1501,7 @@ input[type='checkbox'] {
   margin: 4px 0 0;
   padding-left: 18px;
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
 }
 
 .kv {
@@ -1180,7 +1537,7 @@ input[type='checkbox'] {
 .markdown pre,
 .markdown code {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .markdown code {
@@ -1208,7 +1565,7 @@ input[type='checkbox'] {
 .markdown blockquote {
   margin: 8px 0;
   padding-left: 12px;
-  border-left: 1px solid var(--border);
+  border-left: 2px solid var(--line);
   color: var(--muted);
 }
 
@@ -1233,15 +1590,14 @@ input[type='checkbox'] {
   margin: 20px 0 6px;
 }
 
+/* ---- pieces more than one page uses ---- */
+
+/* How far a run is through its time limit, and how long it has been quiet. */
 .run-track {
   position: relative;
   height: 12px;
   margin-top: 8px;
-  background: repeating-linear-gradient(
-    to right,
-    transparent 0 calc(25% - 1px),
-    var(--rule) calc(25% - 1px) 25%
-  );
+  background: repeating-linear-gradient(to right, transparent 0 calc(25% - 1px), var(--line) calc(25% - 1px) 25%);
 }
 
 .run-flow,
@@ -1260,11 +1616,10 @@ input[type='checkbox'] {
   background: var(--lamp-call);
 }
 
-/* ---- config ---- */
-
 .json {
-  background: var(--panel);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
   padding: 16px;
   overflow: auto;
   max-height: 70vh;
@@ -1273,12 +1628,12 @@ input[type='checkbox'] {
 }
 
 .tok-key {
-  color: var(--text);
+  color: var(--strong);
   font-weight: 600;
 }
 
 .tok-string {
-  color: var(--ok);
+  color: var(--good);
 }
 
 .tok-number {
@@ -1286,295 +1641,13 @@ input[type='checkbox'] {
 }
 
 .tok-literal {
-  color: var(--danger);
-}
-
-/* ---- modal ---- */
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgb(10 13 12 / 0.6);
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  z-index: 10;
-}
-
-.modal {
-  width: min(560px, 100%);
-  max-height: 90vh;
-  max-height: 90dvh;
-  overflow: auto;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  box-shadow: 0 16px 40px rgb(10 13 12 / 0.35);
-  padding: 18px 22px;
-}
-
-.modal-wide {
-  width: min(1000px, 100%);
-}
-
-.modal-wide pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-
-.modal-header h2 {
-  font-size: 17px;
-}
-
-/* ---- narrow screens: top bar with a drawer; tables become cards ---- */
-
-@media (max-width: 759px) {
-  /* The top bar is 56px of content under the status bar/notch. The drawer starts at the same
-     value, so it can never slide under the bar. */
-  :root {
-    --topbar-h: calc(56px + env(safe-area-inset-top, 0px));
-  }
-
-  .app {
-    display: block;
-  }
-
-  .topbar {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    box-sizing: border-box;
-    height: var(--topbar-h);
-    padding: calc(var(--topbar-h) - 56px) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
-    background: var(--board);
-    color: var(--board-text);
-    --focus: var(--lamp-call);
-  }
-
-  .topbar .wordmark {
-    font-size: 22px;
-  }
-
-  .topbar-right {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .topbar-approvals {
-    text-decoration: none;
-  }
-
-  .menu-button.btn-secondary {
-    min-height: 44px;
-    min-width: 44px;
-    border-color: var(--board-muted);
-    color: var(--board-text);
-  }
-
-  .menu-button.btn-secondary:hover {
-    background: var(--board-2);
-  }
-
-  /* Closed, the drawer is not rendered at all: its links are out of the tab order and cannot
-     take taps. Open, it is a solid panel over the page. */
-  .sidebar {
-    display: none;
-    position: fixed;
-    top: var(--topbar-h);
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: auto;
-    width: auto;
-    padding: 8px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    overflow-y: auto;
-    z-index: 4;
-  }
-
-  .sidebar.open {
-    display: flex;
-  }
-
-  .sidebar-brand {
-    display: none;
-  }
-
-  .nav-item {
-    box-sizing: border-box;
-    min-height: 44px;
-    padding: 11px 20px;
-    font-size: 16px;
-  }
-
-  .sidebar-footer {
-    padding-bottom: 8px;
-  }
-
-  .main {
-    padding: 16px max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  }
-
-  .modal-backdrop {
-    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  }
-
-  .modal {
-    max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-    max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  }
-
-  h1 {
-    font-size: 26px;
-  }
-
-  .two-col {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .topbar .count-badge {
-    font-family: var(--font);
-    font-weight: 600;
-    padding: 0 7px;
-  }
-
-  .table-wrap {
-    overflow: visible;
-    background: transparent;
-    border: 0;
-  }
-
-  .table thead {
-    display: none;
-  }
-
-  .table,
-  .table tbody,
-  .table tr,
-  .table td {
-    display: block;
-    width: 100%;
-  }
-
-  .table tr {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    padding: 12px;
-    margin-bottom: 10px;
-  }
-
-  .table tbody tr:hover {
-    background: var(--panel);
-  }
-
-  .table td {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-    border: 0;
-    padding: 3px 0;
-  }
-
-  .table td::before {
-    content: attr(data-label);
-    color: var(--muted);
-    font-size: 13px;
-    flex: none;
-  }
-
-  /* Stacked cards have a definite width, so a long unbroken value can break anywhere safely. */
-  .table td {
-    overflow-wrap: anywhere;
-  }
-
-  /* A cell with nothing to show (a goal with no controls left) would be a bare label. */
-  .table td:empty {
-    display: none;
-  }
-
-  .table td:first-child {
-    display: block;
-    padding-bottom: 6px;
-    margin-bottom: 4px;
-    border-bottom: 1px solid var(--rule);
-  }
-
-  .table td:first-child::before {
-    content: none;
-  }
-
-  .meta {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pulse {
-    animation: none;
-  }
-
-  .btn {
-    transition: none;
-  }
+  color: var(--bad);
 }
 
 .clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* The account row in the rail footer, on the charcoal board. */
-.account {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  background: var(--board-3);
-  border: 1px solid var(--board-rule);
-  color: var(--board-text);
-}
-
-.account-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.account-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-weight: 600;
-}
-
-.account-role {
-  font-weight: 400;
-  font-size: 13px;
-  color: var(--board-muted);
-}
-
-.account .link-button {
-  flex-shrink: 0;
-  font-size: 13px;
-  color: var(--board-text);
-}
-
-.account-notice {
-  margin: 0;
-  font-size: 13px;
-  color: var(--board-muted);
 }
 
 .users-actions {
@@ -1610,4 +1683,354 @@ input[type='checkbox'] {
 }
 .setup-steps a:hover {
   text-decoration: underline;
+}
+
+/* ---- modal ---- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--scrim);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  z-index: var(--z-modal);
+}
+
+.modal {
+  width: min(560px, 100%);
+  max-height: 90vh;
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-overlay);
+  padding: 20px 24px;
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+.modal-wide {
+  width: min(1000px, 100%);
+}
+
+.modal-wide pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.modal-header h2 {
+  font-size: var(--text-lg);
+}
+
+/* ---- motion: four moves every page shares ----
+   enter: something appears. leave: something goes. attention: something changed and wants a look.
+   live: something is happening right now. Under "reduce motion" nothing travels or scales: enter
+   and leave only fade, attention is a ring that appears and goes, live stands still. */
+
+.fx-enter {
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+.fx-leave {
+  animation: leave var(--d-exit) ease-in forwards;
+}
+
+.fx-attention {
+  animation: attention var(--d-move) var(--e-out) 2;
+}
+
+/* Running work breathes: .pulse is the name the status pill has always used for it. */
+.fx-live,
+.pulse {
+  animation: live 1.6s ease-in-out infinite;
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes attention {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--tone, var(--go)) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+  }
+}
+
+@keyframes live {
+  50% {
+    transform: scale(0.7);
+    opacity: 0.6;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes attention-still {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--tone, var(--go));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-enter,
+  .menu,
+  .modal {
+    animation: fade-in var(--d-exit) linear;
+  }
+
+  .fx-leave {
+    animation: fade-out var(--d-exit) linear forwards;
+  }
+
+  .fx-attention {
+    animation: attention-still var(--d-say) step-end 1;
+  }
+
+  .fx-live,
+  .pulse,
+  .live-on .dot {
+    animation: none;
+  }
+
+  .btn,
+  .nav-item {
+    transition: none;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ---- narrow screens: a tab bar for the sections; tables become cards ---- */
+
+@media (max-width: 759px) {
+  :root {
+    --top-h: calc(56px + var(--safe-top));
+    --tabbar-h: calc(56px + var(--safe-bottom));
+    --main-pad-top: 16px;
+    --main-pad-bottom: 24px;
+  }
+
+  /* Solid, with no blur: a blurred bar would become the box the fixed tab bar inside it is
+     placed in, and the tab bar belongs to the window. */
+  .top {
+    gap: var(--s3);
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+
+  .top-right {
+    gap: var(--s3);
+  }
+
+  /* The five sections move to the bottom edge, under the thumb. */
+  .nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-top);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+    height: var(--tabbar-h);
+    padding: 0 env(safe-area-inset-right) var(--safe-bottom) env(safe-area-inset-left);
+    background: var(--surface);
+    border-top: 1px solid var(--line);
+  }
+
+  .nav-item {
+    position: relative;
+    justify-content: center;
+    height: 100%;
+    padding: 0 2px;
+    border-radius: 0;
+    font-size: var(--text-xs);
+  }
+
+  .nav-item:hover {
+    background: none;
+  }
+
+  .nav-item.active {
+    background: none;
+    box-shadow: inset 0 2px 0 var(--go);
+    font-weight: 600;
+  }
+
+  /* The count rides the corner of its tab, so five labels still fit a 320px screen. */
+  .nav-item .count-badge {
+    position: absolute;
+    top: 6px;
+    left: calc(50% + 14px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+  }
+
+  .nav-item:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* The theme switch under a thumb. */
+  .menu .segmented button {
+    min-height: 44px;
+  }
+
+  .shell-strip {
+    padding: var(--s2) var(--s4);
+  }
+
+  .subnav {
+    gap: var(--s4);
+    padding: 0 max(var(--s4), env(safe-area-inset-right)) 0 max(var(--s4), env(safe-area-inset-left));
+  }
+
+  .subnav-item {
+    min-height: 44px;
+  }
+
+  .main {
+    padding: var(--main-pad-top) max(var(--s4), env(safe-area-inset-right)) calc(var(--main-pad-bottom) + var(--tabbar-h))
+      max(var(--s4), env(safe-area-inset-left));
+  }
+
+  /* A finger needs 44px; typing in a field under 16px makes iOS zoom the page. */
+  .btn,
+  .account summary {
+    min-height: 44px;
+  }
+
+  .btn {
+    padding-top: 13px;
+    padding-bottom: 13px;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .modal-backdrop {
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .modal {
+    max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 16px;
+  }
+
+  h1 {
+    font-size: 22px;
+  }
+
+  .two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .table-wrap {
+    overflow: visible;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+
+  .table tr {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  .table tbody tr:hover {
+    background: var(--surface);
+  }
+
+  .table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    border: 0;
+    padding: 3px 0;
+  }
+
+  .table td::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    flex: none;
+  }
+
+  /* Stacked cards have a definite width, so a long unbroken value can break anywhere safely. */
+  .table td {
+    overflow-wrap: anywhere;
+  }
+
+  /* A cell with nothing to show (a goal with no controls left) would be a bare label. */
+  .table td:empty {
+    display: none;
+  }
+
+  .table td:first-child {
+    display: block;
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .table td:first-child::before {
+    content: none;
+  }
+
+  .meta {
+    grid-template-columns: 1fr;
+  }
 }

@@ -9,8 +9,8 @@
 .run-detail {
   display: flex;
   flex-direction: column;
-  min-height: calc(100vh - 76px);
-  min-height: calc(100dvh - 76px);
+  min-height: calc(100vh - var(--shell-offset));
+  min-height: calc(100dvh - var(--shell-offset));
 }
 
 .run-detail .run-header {

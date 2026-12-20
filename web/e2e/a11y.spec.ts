@@ -55,7 +55,8 @@ test.describe('keyboard, desktop', () => {
     await page.goto(`/tasks/${TASK_ID}`);
     await expect(page).toHaveTitle(/^Make the dashboard handle absurdly long task .* · onett$/);
     // Moving between pages without a reload renames the tab too.
-    await page.getByRole('link', { name: 'Deploys', exact: true }).click();
+    // (Operations opens on Deploys, the first page of that section.)
+    await page.getByRole('link', { name: 'Operations', exact: true }).click();
     await expect(page).toHaveTitle('Deploys · onett');
   });
 

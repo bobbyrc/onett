@@ -44,17 +44,21 @@ describe('chat CSS token guard', () => {
         m[1].trim().replace(/\s+/g, ' '),
       );
 
-    it('sets chat in Geist and mono stacks, not the app font', () => {
-      expect(decl('--chat-font')).toEqual(["'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"]);
-      expect(decl('--chat-font-mono')).toEqual(["'SF Mono', SFMono-Regular, ui-monospace, Menlo, monospace"]);
-      expect(decl('--chat-font')[0]).not.toMatch(/Barlow|var\(/);
+    // Since the redesign the whole app is set in Geist, so chat reads the app's fonts and
+    // styles.css loads the files.
+    const app = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+    it('sets chat in the app fonts, which are Geist and a mono stack', () => {
+      expect(decl('--chat-font')).toEqual(['var(--font)']);
+      expect(decl('--chat-font-mono')).toEqual(['var(--mono)']);
+      expect(app).toMatch(/--font: 'Geist', /);
+      expect(app).not.toMatch(/Barlow/);
     });
     it('self-hosts Geist at 400, 500 and 600 with font-display: swap', () => {
       for (const w of [400, 500, 600]) {
-        expect(tokens).toContain(`./assets/fonts/Geist-${w}.woff2`);
+        expect(app).toContain(`./assets/fonts/Geist-${w}.woff2`);
         expect(existsSync(new URL(`../assets/fonts/Geist-${w}.woff2`, import.meta.url))).toBe(true);
       }
-      expect(tokens.match(/font-display: swap/g)?.length).toBe(3);
+      expect(app.match(/font-display: swap/g)?.length).toBe(3);
       expect(existsSync(new URL('../assets/fonts/OFL-Geist.txt', import.meta.url))).toBe(true);
     });
     it('uses Orca radius scale', () => {
@@ -84,20 +88,24 @@ describe('chat CSS token guard', () => {
         expect(decl(k)[1], k).toMatch(/^color-mix\(in srgb, var\(--text\) [\d.]+%, (var\(--bg\)|transparent)\)$/);
       }
     });
+    it('holds no colour of its own: every one is an app token or a mix of app tokens', () => {
+      expect(tokens.replace(/\/\*[\s\S]*?\*\//g, '').match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(/g) ?? []).toEqual([]);
+    });
     it('references onett app tokens for the palette instead of repeating hex', () => {
       const ref: Record<string, string> = {
         '--chat-bg': 'var(--bg)',
-        '--chat-surface': 'var(--panel)',
-        '--chat-fg-strong': 'var(--text)',
+        '--chat-surface': 'var(--surface)',
+        '--chat-fg': 'var(--text)',
+        '--chat-fg-strong': 'var(--strong)',
         '--chat-fg-faint': 'var(--muted)',
-        '--chat-user-fg': 'var(--text)',
-        '--chat-border': 'var(--border)',
+        '--chat-user-fg': 'var(--strong)',
+        '--chat-border': 'var(--line)',
         '--chat-field-border': 'var(--field)',
-        '--chat-focus-ring': 'var(--text)',
+        '--chat-focus-ring': 'var(--go)',
         '--chat-composer-border-focus': 'var(--muted)',
-        '--chat-accent': 'var(--ok)',
+        '--chat-accent': 'var(--go)',
         '--chat-warning': 'var(--warn)',
-        '--chat-danger': 'var(--danger)',
+        '--chat-danger': 'var(--bad)',
       };
       for (const [k, v] of Object.entries(ref)) expect(decl(k), k).toEqual([v]);
     });

@@ -7,7 +7,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from './App';
 import { loadAuthState } from './auth';
+import { watchSystemTheme } from './lib/theme';
 import { retryPolicy } from './queries';
+
+// public/theme.js chose the theme before the first paint; this follows the system if it changes.
+watchSystemTheme();
 
 // Asks the server who is signed in; App waits on the answer before drawing the rest of the UI.
 void loadAuthState();

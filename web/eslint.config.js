@@ -22,6 +22,11 @@ export default tseslint.config(
     },
   },
   {
+    // The first-paint theme script runs in the page as it is, with no build step.
+    files: ['public/**/*.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
+  },
+  {
     files: ['e2e/**/*.ts', 'e2e-daemon/**/*.ts', 'scripts/**/*.mjs', '*.config.ts', '*.config.js', 'playwright.port.ts'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
     // Playwright fixtures are written `async ({}, use)`.

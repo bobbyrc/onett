@@ -13,51 +13,67 @@ Markdown. No component library; `src/styles.css` holds the design tokens and sha
 
 ## Tokens
 
-The visual world is an **andon board**: the lamp board over a factory line that is green while
-work flows, yellow when a station calls for help, and red when the line stopped itself. A
-charcoal board carries the navigation and the Overview's lamp board; the page ground is a pale
-machine-green enamel. Light is the default; dark follows `prefers-color-scheme: dark`. Structure
-is drawn with 1px rules and square corners; content has no shadows.
+The settled design is in [`docs/design/redesign.md`](design/redesign.md): the direction, every
+token with its light and dark value, what each state looks like and how it moves, the rules for
+each shared component, and what the page streams must not change. This section is the summary.
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--bg` | `#e3eae4` | `#111614` | page ground |
-| `--panel` | `#f5f8f5` | `#181e1b` | sheets: items, tables, meta grids |
-| `--panel-2` | `#eaf0eb` | `#202723` | hover, code |
-| `--input` | `#ffffff` | `#0d1210` | form fields |
-| `--field` | `#6f7d76` | `#64736b` | form field outlines (3:1 against field and ground) |
-| `--border` / `--rule` | `#b9c6bd` / `#cdd7d0` | `#3a4741` / `#2a332f` | outer rules / inner rules |
-| `--text` / `--muted` | `#18201c` / `#4b5751` | `#e4ebe6` / `#a1aea7` | body / secondary text |
-| `--board` | `#1f2422` | `#0a0d0c` | nav rail, phone top bar, lamp board |
-| `--lamp-run` | `#2fa35a` | same | running, in review, merged, deploying |
-| `--lamp-call` | `#f2c230` | same | waits on you: approvals; medium risk; the lit segment of the brand mark |
-| `--lamp-stop` | `#d7342a` | same | stopped: blocked, failed, denied; high risk |
-| `--lamp-done` | `#7f9d8c` | `#6f8e7d` | done, healthy |
-| `--lamp-off` | `#3a423e` | `#2c3430` | idle, queued, cancelled, paused |
+One token system serves the whole app, Chat included: CSS custom properties on `:root` in
+`src/styles.css`. `src/chat-tokens.css` keeps Chat's `--chat-*` names as aliases of them.
 
-Status colours as text (`--ok`, `--warn`, `--danger`, ...) are darker or lighter versions of the
-lamps chosen for 4.5:1 contrast on the ground. The primary button is ink-filled (`--accent` is
-the text colour), not a lamp colour, so lamp colours keep their meaning.
+- **Look:** a pale ground (`--bg`) with white rounded surfaces (`--surface`), hairlines
+  (`--line`), one typeface (Geist, self-hosted from `src/assets/fonts/` under the SIL Open Font
+  License, because the CSP allows same-origin fonts only) and the system monospace for logs, IDs,
+  SHAs and config.
+- **Colour is kept for state.** Five tones, each readable as text on every surface in both
+  themes: `--go` (blue: moving by itself; also links and the primary button), `--good` (green:
+  passed), `--warn` (amber: waiting for you), `--bad` (red: stopped), `--idle` (grey: not started
+  or off). Text is `--strong`, `--text`, `--muted`; a control's outline is `--field`.
+- **Type:** `--text-xs` 12px, `--text-sm` 13px, `--text-md` 15px (body), `--text-lg` 18px,
+  `--text-xl` 24px (page title), `--text-hero` 36px. Weights 400, 500 and 600. Numbers in tables
+  and counts use tabular figures.
+- **Space:** `--s1` to `--s7` = 4, 8, 12, 16, 24, 32, 48px. **Radius:** `--r-sm` 8px (fields),
+  `--r-md` 12px (cards, tables), `--r-lg` 20px (dialogs), `--r-pill` (buttons, pills, chips).
+- **Elevation:** the page is flat; `--shadow` for something raised, `--shadow-overlay` for menus
+  and dialogs; layers `--z-sticky`, `--z-top`, `--z-menu`, `--z-modal`, `--z-skip`.
+- **Motion:** `--d-press` 90ms, `--d-exit` 160ms, `--d-enter` 320ms, `--d-move` 720ms, `--d-say`
+  2400ms, `--d-mood` 800ms; easings `--e-out`, `--e-spring`, `--e-travel`. Four shared classes:
+  `.fx-enter`, `.fx-leave`, `.fx-attention` and `.fx-live`; each has a form without movement
+  under `prefers-reduced-motion`.
+- **Shell sizes:** `--top-h`, `--subnav-h`, `--tabbar-h`, `--shell-top`, `--shell-bottom` and
+  `--shell-offset` tell a page how much of the window the shell takes, so a page that fills the
+  window or sticks under the top bar never hard-codes a height.
 
-Type: Barlow (text, 15px, line height 1.5) and Barlow Condensed (page titles 30px, section
-labels and table headers in 13-15px caps, board window names), both self-hosted from
-`src/assets/fonts/` (SIL Open Font License) because the CSP allows same-origin fonts only.
-Monospace (`ui-monospace, SFMono-Regular, Menlo, monospace`, 13px) only for logs, IDs, SHAs and
-config. Radius 0 on sheets, 2px on controls and pills. Numbers in tables and counts use tabular
-figures. Motion: lamps switch, never fade: state changes are a two-step at 90ms, and running work
-blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
+**Theme.** Light, dark, or the system's setting. `<html>` always carries `data-theme="light"` or
+`data-theme="dark"`; dark values live under `:root[data-theme='dark']`, and no CSS uses
+`@media (prefers-color-scheme: dark)`. The choice is in `localStorage` under `onett-theme`
+(`light` or `dark`; absent means follow the system). `public/theme.js`, a small file loaded with
+a plain `<script src>` in `<head>`, sets the attribute and the `theme-color` meta tag before the
+first paint (the server's CSP forbids inline scripts, so it cannot be inline). `src/lib/theme.ts`
+does the same when the choice changes and when the system's setting changes;
+`src/lib/theme.test.ts` checks that the two agree.
+
+**Names from before the redesign** (`--panel`, `--border`, `--board`, `--lamp-*`, `--accent`,
+`--font-cond` and others) are still defined in `styles.css` as aliases, so a page that has not
+been restyled yet renders. New CSS does not use them; the list and what replaces each is in
+`design/redesign.md`.
+
+**Where rules live.** `styles.css` holds the tokens, the base, the shell and the shared
+components, and loads first. Each page's own rules are in a CSS file next to the page
+(`src/pages/Tasks.css`) or the component (`src/components/ApprovalCard.css`), imported by it; a
+page file therefore wins a tie against a shared rule.
 
 ## Shared components
 
-- **StatusPill**: a square lamp plus the status in words, on a 1px-ruled chip. Lamp by status:
-  queued and cancelled off; running (blinking), review, merged and deploying run green;
-  awaiting_approval call yellow; done done-green; blocked and failed stop red. Runs:
-  starting/running run (blinking), succeeded done, failed/stalled/timed_out/denied stop,
-  cancelled off, interrupted (onett restarted; the task resumes) call yellow, rate limited (a
-  cancelled run that hit its harness's rate limit) call yellow. Deployments: pending/deploying/verifying run, healthy done, failed/rolled_back
-  stop. The tone names in `src/lib/status.ts` are unchanged; the stylesheet maps them to lamps.
-- **RiskBadge**: condensed caps on one fixed ramp, the same everywhere: low outlined, medium on
-  call yellow, high on stop red, unrated as quiet muted text.
+- **StatusPill**: a shape, then the status in words, in a pill. The shape and the colour come
+  from the status's tone, so colour is never the only sign: a round dot for work that is moving
+  by itself (`info`, `review`: running, review, merged, deploying; it breathes while an agent is
+  running), a tick for passed (`ok`: done, succeeded, healthy), a triangle for waiting on you
+  (`accent`, `warn`: awaiting_approval, interrupted, rate limited), a square for stopped
+  (`danger`: blocked, failed, stalled, timed out, denied, rolled back), a ring for not started or
+  off (`muted`: queued, cancelled, paused). The tone names in `src/lib/status.ts` are unchanged;
+  the stylesheet maps each to a colour and draws the shape, so the markup did not change.
+- **RiskBadge**: one fixed ramp, the same everywhere: low outlined, medium tinted amber, high
+  filled red, unrated dashed.
 - **RelTime**: "3m ago", full timestamp in `title`, with the month as a word ("Aug 7, 2026,
   3:04:05 PM"). A time over 30 days old shows as a date
   with the month as a word ("Aug 7, 2026" or "7 Aug 2026", by the browser's locale), so day and
@@ -76,8 +92,14 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
 - **Field**: a label wrapped around its control, with an optional hint under it. The hint is
   outside the label and linked with `aria-describedby`, so a screen reader reads "Name" as the
   field's name and the hint as its description.
-- **Empty**: muted centred line in a dashed rule saying what would appear here and why it is
+- **Empty**: a muted centred line in a dashed box saying what would appear here and why it is
   empty.
+- **Callout**: a tinted box for a message that needs reading, next to what it is about.
+- **Segmented control** (`.segmented`): a choice between two or three, as a quiet inset track
+  with the chosen one raised on it (the theme switch is one). **Chip** (`.chip`): a filter that
+  is on or off.
+- **Select**: the native control with its own chevron, so it matches the fields in both themes.
+- **Motion classes**: `.fx-enter`, `.fx-leave`, `.fx-attention`, `.fx-live` (see Tokens).
 - **Markdown**: marked + dompurify. A fenced code block gets a header bar with its language (or "text"), a Copy button (copies the raw code; "Copied" shows for 1.5 s) and a Wrap toggle (`aria-pressed`; long lines scroll sideways by default). Colours come from highlight.js, loaded on first use as a separate chunk (`src/lib/hljsCore.ts`: go, js/ts, json, bash, yaml, diff, python, sql, css, html/xml, markdown); other languages stay plain. The highlighter runs on the block's text and its output is sanitised again, allowing only `<span class="hljs-*">`. Token colours are `--tok-*` variables in `CodeBlock.css`, for light and dark.
 - **ApprovalCard**: a call item (see Overview). Under the title: status, kind, project, task,
   when requested. Then the gate: the task's risk badge and risk reasons, and the commit the
@@ -85,8 +107,8 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
   (clamped to 3 lines), the decision (optional note, "Approve merge" for merge approvals or
   "Approve", and Reject), and only then "What changed" and the reviewer's summary, each clamped
   to 3 lines with "show more", so the decision stays in the first screen on a phone.
-- Buttons: primary (ink fill), secondary (ink outline), danger (stop-red outline), danger-fill,
-  ghost. Every destructive action asks for confirmation inline (button turns into "Confirm?"
+- Buttons: pills, 36px high (44px on a phone). Primary (filled blue, one per view), secondary
+  (outlined), danger (red outline), danger-fill, ghost. Every destructive action asks for confirmation inline (button turns into "Confirm?"
   for 3s).
 
 ## Shell
@@ -97,38 +119,50 @@ blinks on and off rather than pulsing; both stop under `prefers-reduced-motion`.
   task's or goal's title. A run page keeps "Run <short ID>".
 - Skip link: the first Tab stop on every page is "Skip to content", hidden until it has focus. It
   moves focus to the main area, past the navigation.
-- Left rail 216px in `--board`: wordmark "onett" in Barlow Condensed after the brand mark, a
-  loop in the text colour with one call-yellow lit segment (work going round the line); nav items: Overview, Projects, Chat, Goals, Tasks, Approvals, Runs, Deploys,
-  Signals, Friction, Loops, Triggers, Agents, Config, and Users (owners only). Approvals carries a
-  yellow count badge when approvals wait; Tasks a red one when tasks are blocked (each count
-  has screen-reader text). The active item is lit (`--board-2` background, white text).
-- Project lamps: between the nav and the footer, one 26px row per project (its lamp square,
-  name, and its lamp label in words, right-aligned: "1 needs you" or "1 blocked" in call or stop
-  colour, "2 running", "idle", "paused" or "3 queued" in muted text), most urgent first,
-  each linking to that project's tasks. More than eight projects show the eight most urgent and
-  an "All projects" row. Hidden on Overview, which has the full board, and under 760px.
-- Rail footer: the **account panel**, then the **pause switch**. The account panel shows the
-  signed-in username, the role in muted lower case in parentheses ("bcraig (owner)"; a screen
-  reader hears "role: owner"), a "Sign out" link and a "Change password"
-  link. Change password opens a dialog (current password, new password of at least 12
-  characters, confirm); on success it says "Password changed." for three seconds. The dialog
-  is drawn over the page, not inside the rail. The pause switch is the line's cord: a dark
-  window with the line's state on the left (green lamp "Running", or red lamp "Paused" with
-  the reason in words, such as "Paused for self-update to 69f1660 since 22:36, waiting for 1 run
-  (task 01a1a9c6…).", or "Paused by <user> since 22:36." for your own pause, and a red rule) and the action on the right (an outlined "Pause", or a
-  filled "Resume"; viewers see only the state). Below it the live
-  indicator: green square "live" when the event stream is connected, yellow "reconnecting…".
+- **Top bar** (sticky, 60px): the wordmark "onett" after the brand mark (a loop with one lit
+  segment), then the five **sections**, then on the right the live indicator, the pause switch
+  and the account button. The sections and their pages are one list, `src/lib/nav.ts`:
+  - Inbox: Inbox (`/`), Approvals (`/approvals`)
+  - Work: Tasks, Goals, Runs, Projects
+  - Chat
+  - Operations: Deploys, Signals, Friction, Loops, Triggers
+  - Settings: Agents, Config, Users (owners only)
+
+  A section's link opens its first page. Inbox carries an amber count when approvals wait and
+  Work a red one when tasks are blocked (each count has screen-reader text). The section you are
+  in is lit, on a detail page too (`/tasks/<id>` lights Work). Every URL from before the redesign
+  still works.
+- **Row of pages**: a section with more than one page shows its pages in a row under the top
+  bar; the current page is underlined. The same counts appear on Approvals and Tasks.
+- **Live indicator**: a green dot and "live" while the event stream is connected; an amber ring
+  and "reconnecting…" while it is not.
+- **Pause switch**: the line's state ("Running", or "Paused") and the action (an outlined
+  "Pause", or a filled "Resume"; viewers see only the state). While the line is paused, a strip
+  under the top bar says why, in words: "Paused for self-update to 69f1660 since 22:36, waiting
+  for 1 run (task 01a1a9c6…). No new runs start.", or "Paused by <user> since 22:36. No new runs
+  start." Under 1040px wide the switch is in the account menu, to leave the bar to the sections.
+- **Account button and menu**: the button shows the signed-in username. Its menu shows the
+  username and role ("bcraig (owner)"; a screen reader hears "role: owner"), the **theme switch**
+  (Light, Dark, System; see Tokens), the pause switch on narrow screens, "Change password" and
+  "Sign out". Escape or a click outside closes the menu and Escape puts focus back on the
+  button. Change password opens a dialog (current password, new password of at least 12
+  characters, confirm); on success it says "Password changed." for three seconds.
 - Main area: content up to 1360px wide, 28px top and 32px side padding.
-- The rail is as tall as the window. When its items, the project lamps and its footer do not fit
-  (a short window with many projects), the rail scrolls; nothing is cut off.
-- Under 760px wide the rail becomes a charcoal top bar (wordmark, "1 approval" and "1 blocked"
-  badges in words, menu button) with the nav in a full-height drawer; tables become stacked
-  sheets (title row, then `label: value` lines).
+- **Under 760px wide** the five sections become a tab bar fixed to the bottom edge (56px plus the
+  home indicator's inset), with the counts on the tabs' corners; the top bar (56px plus the
+  notch's inset) keeps the brand, the live indicator and the account button; the row of pages
+  scrolls sideways if it must; tables become stacked cards (title row, then `label: value`
+  lines).
+- **No project list in the shell.** The left rail and its per-project lamp rows (`RailLamps`)
+  were removed in the redesign; the home screen shows work grouped by project instead
+  (`design/redesign.md`, "Navigation").
+- `e2e/shell.spec.ts` walks the top bar with the keyboard, switches the theme and reloads, and
+  checks that the bar fits windows from 320px to 1024px wide.
 
 
 ## Auth
 
-Until someone signs in, the page shows one sheet on the charcoal board. If onett has no
+Until someone signs in, the page shows one card on the page ground. If onett has no
 accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
 (at least 12 characters) and "Create account". That first account is the owner. The form shows
 only when the page was opened from the link `onett open` gives, which carries a setup code after
@@ -225,7 +259,7 @@ as a fallback.
   line window: "Line running" or "Line paused", active runs, queued tasks and cost today. When the
   line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
   anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the
-  running line has no Pause button here, the rail keeps it). When the line is paused and things
+  running line has no Pause button here, the top bar keeps it). When the line is paused and things
   need you, the sentence ends "The line is paused: no new runs start." (after the links). Until
   `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
   not 0.
@@ -715,7 +749,7 @@ failed loop's error under it in red, cut to one line, with the full text on hove
 outlined button that reads "Running…" and is disabled until the run returns; then a line above
 the table says "Ran Issue Intake for onett." Above the table, one muted line counts loops on, off
 and failing (failing in red when any). When the main column is under 880px (a phone, or a narrow
-window beside the rail), the table becomes one sheet per loop, with a row for each project it runs
+window), the table becomes one sheet per loop, with a row for each project it runs
 in. With no loops configured the page says so and links to Config's Loops group
 (`/config?section=loops`).
 
