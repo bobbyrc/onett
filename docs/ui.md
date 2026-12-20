@@ -162,19 +162,35 @@ page file therefore wins a tie against a shared rule.
 
 ## Auth
 
-Until someone signs in, the page shows one card on the page ground. If onett has no
-accounts yet, the sheet is **Create the owner account**: a username, a password typed twice
-(at least 12 characters) and "Create account". That first account is the owner. The form shows
-only when the page was opened from the link `onett open` gives, which carries a setup code after
-`#`; opened any other way, the sheet says: “On the machine running onett, run `onett open`. If it
-prints a link, open that link in this browser.” A rejected link says: “This setup link didn’t work.
-Run `onett open` on the machine running onett, then open the link it gives you.” Pasting a
-replacement link into the open tab clears that error and says: “Setup link received. Select Create
-account to continue.” The setup code is removed from the address after it is read. The setup code
-and typed password stay only in the open form; neither is saved in browser storage.
-Once accounts
-exist, the sheet is **Sign in**: a username, a password and "Sign in". A wrong username or
-password says so, and too many wrong attempts are refused for a few minutes.
+Until someone signs in, the page shows the brand mark (the loop logo) and the word "onett", the
+line "A software factory that runs by itself.", and one card under them.
+
+If onett has no accounts yet, the card is **Create the owner account**. A three-step track at its
+top shows where setup stands: create the owner account, add a project, give it a first task. The
+first step is marked as the current one. The card asks for a username, a password typed twice (at
+least 12 characters) and "Create account", and says that this account can change settings and add
+other people, so it should be created before onett is reachable from other machines. That first
+account is the owner. The form shows only when the page was opened from the link `onett open`
+gives, which carries a setup code after `#`: a code that shows the link came from the machine
+running onett. Opened any other way, the card shows two numbered steps instead of the form: “On
+the machine running onett, run `onett open`.” and “If it prints a link, open that link in this
+browser.” Below them: “Already have the link? Paste it into this tab’s address bar; this page
+picks it up.” A rejected link says: “This setup link didn’t work. Run `onett open` on the machine
+running onett, then open the link it gives you.” Pasting a replacement link into the open tab
+clears that error and says: “Setup link received. Select Create account to continue.” The setup
+code is removed from the address after it is read. The setup code and typed password stay only in
+the open form; neither is saved in browser storage.
+
+The password is checked when you leave its field. If it is shorter than 12 characters, the message
+under the field says how many it has; until then the field says “At least 12 characters.” The
+confirmation is checked when you leave its field too, and “The passwords do not match.” appears
+under it. Submitting with either problem shows one of those two messages above the button: “The
+passwords do not match.” or “The password must be at least 12 characters.” Typed values are kept
+when a request fails or a new link is pasted. They are cleared only when onett finds that an owner
+already exists and changes the card to sign-in.
+
+Once accounts exist, the card is **Sign in**: a username, a password and "Sign in". A wrong
+username or password says so, and too many wrong attempts are refused for a few minutes.
 
 While the browser checks its session, the page says it is connecting. After five seconds or a
 connection failure, it explains how to check the daemon and offers a keyboard- and touch-accessible
@@ -183,12 +199,12 @@ drops during account creation, the form stays locked until the browser checks wh
 signed-in session now exists; if it finds an existing account without a session, it switches to
 sign-in. A dropped sign-in response asks the person to check the connection and try again.
 
-Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read
-it. The browser sends it with every request and with the live event stream. Nothing is kept
-in localStorage; the UI only remembers who is signed in (`src/auth.ts`). When a request
-returns 401 during a session, the session has ended: the sheet comes back with "Your session
-ended. Sign in again." A wrong password at sign-in never shows that line. Sign-out, and an
-ended session, clear everything cached from the account so the next person does not see it.
+Signing in sets a session cookie that the server marks HttpOnly, so page scripts cannot read it.
+The browser sends it with every request and with the live event stream. Nothing is kept in
+localStorage; the UI only remembers who is signed in (`src/auth.ts`). When a request returns 401
+during a session, the session has ended: the card comes back with "Your session ended. Sign in
+again." A wrong password at sign-in never shows that line. Sign-out, and an ended session, clear
+everything cached from the account so the next person does not see it.
 
 Roles decide what the page draws. The server checks every request as well.
 
@@ -843,108 +859,224 @@ as a link) and Outcome (a pill, started, skipped or failed, with the reason besi
 the first firing: "This trigger has not fired yet." An unknown ID shows "Trigger not found" and a
 way back to the list.
 
-**Users** (`/users`, owners only; anyone else is sent to Overview) — a table of accounts:
-username (your own row says "(you)"), role, added (a relative time, or a calendar date once it is 30 days old; the full timestamp shows on hover) and actions. The role is a
-select that saves as soon as it changes; changing your own role reloads your session so the
-menus match it. "Set password" opens a field under that row with Save and Cancel; your own row has none, because "Change password" in the account panel asks for the current password. "Remove"
-asks for confirmation, and is not offered on the only owner's row, because the server always
-refuses that. "Add user" opens a sheet above the table with username, password and
-role (default operator) and "Create user" or "Cancel". The server's message is shown under the
-table when it refuses a change, such as demoting or removing the last owner.
+**Users** (`/users`, owners only; anyone else is sent to Overview) lists every account that can
+sign in to this onett; the role decides what each one may do, and a line under the heading says so.
+It is a table with a row per account:
+- Columns: username (your own row says "(you)"), role, added (a relative time, or a calendar date
+  once it is 30 days old; the full timestamp shows on hover) and actions.
+- **Role** is a select that saves as soon as it changes. It says "Saving…" while the change is in
+  flight, then "Saved" beside it for a few seconds. Changing your own role reloads your session, so
+  the menus match it.
+- **Set password** (not on your own row) opens a password field under that row, with Cancel and
+  "Set password" in a footer. A short password is named once its field is left. Your own password
+  is changed from the account menu's "Change password", which asks for the current one; your row
+  says so.
+- **Remove** opens a dialog titled "Remove <name>?". It says the account will no longer be able to
+  sign in, and that this cannot be undone: to give access back, the account must be added again
+  with a new password. Its buttons are "Keep <name>", which has focus first, and "Remove <name>".
+  The only owner's row has no Remove button, and says "The only owner cannot be removed."; the
+  server refuses that change too.
+- **Add user** opens a form above the table with username, password (at least 12 characters) and
+  role (default Operator; a line under the field says what that role may do). Its footer has Cancel
+  and "Create user", which reads "Creating user…" while it saves. A refused request shows its error
+  in the form.
+- A refused change, such as demoting or removing the last owner, shows the server's message in
+  that user's row.
+- If the list cannot load, the page says why and offers "Try again".
 
-**Agents** (`/agents`) — card grid of the configured roles. Each card shows the title (or the name when it has none, with the name beneath), a badge
-(`built-in`, `edited`, `custom` or `removed`: where its settings come from, or that it is switched
-off), then an Enabled or Role removed status. Enabled cards show the harness and type, model
-("Harness default" when unset), and command lookup: "Command found" or "Command missing" for
-command-based adapters, "No external command required" for the fake adapter, or "Command check
-unavailable" when the adapter or lookup is unknown. A missing command asks the owner to check
-the harness command on the daemon host; this lookup does not prove provider or model readiness.
-Removed cards omit execution checks. Prompt failures say "Prompt could not be loaded" and keep
-the error under "Show details". Role details are collapsed by default; they contain the
-description, **Context** files and **Tools** rules when set, effort and permission mode (each
-"harness default" when unset), **Used for**:
-one line per task kind or route that uses the agent, with the project when one is named. The prompt
-shows its first 8 lines with "Show full prompt" to expand it. An edited built-in that no longer
-receives onett's prompt updates says so, and "Compare with built-in" puts the built-in text beside
-the customised one (stacked on a phone). Enabled agents come first; removed ones sit under a
-"Removed" heading. When the config file's routing (global or a project's) names an agent, its card says
-before Remove which routes go with it and which agent each kind then uses; Remove drops those routes
-in the same save, since the server refuses routing that names a missing or disabled agent. Anyone can read the page. An owner also sees:
-"New agent", which opens a sheet with name (refused when taken), description, harness (the
-configured harnesses), model, effort, permission mode, args (one per line), and the prompt, either a reference such as
-`builtin:triager` or a path, or text written here. Model, effort and permission mode are in the
-words of the chosen harness's type (`harness_choices` from `GET /config/document`): model is a text
-box that suggests that harness's models (Claude Code's `opus`, Codex's `gpt-6.2-sol`) and takes any
-other; effort and permission mode are dropdowns of its values, starting with "Harness default", and
-a mode that skips safety checks says so. A harness that lists none (exec) gets text boxes. Picking a
-harness of another type clears the three, since the old harness's values mean nothing to the new
-one (Codex has no `opus`). "Start from" copies another agent's settings
-into the sheet, or starts blank. An enabled card has "Edit"; "Remove" (a built-in or edited agent is
-switched off, a custom one is deleted); and "Reset to built-in" (an edited one). Remove and reset ask
-for a second click ("Confirm?"). A removed card shows "Restore" only, with no Edit: restore it first,
-then edit it. A refused change, such as removing an agent a route still uses, shows the server's
-reason on the page and changes nothing.
+Under the table, a short legend says what each role may do: a viewer reads everything and can
+change their own password; an operator also approves merges, retries and cancels tasks, and chats;
+an owner also changes settings, users and triggers.
 
-**Config** (`/config`) — everyone sees the file path and the redacted config as syntax-highlighted
-JSON (keys `--info`, strings `--ok`, numbers `--warn`), with the note "Only an owner can change
-settings. Secrets are hidden." Operators also get a Reload button. An owner gets the editor, which
-opens on the **Visual** tab. The settings of `onett.yaml` sit in groups in a list on the left, in
-the order Projects, Agents & routing, Policies, Limits & budget, Loops, Goals, Self-update,
-Channels & notifiers, Chat, Server, then Users (a link to the Users page; users are not in the file). A
-square `--lamp-call` after a group means unsaved edits, `--lamp-stop` problems. The table that says
-which settings each group shows is `web/src/lib/configGroups.ts`; its test fails when a setting is in no group
-or in two. The active group's settings are on the right. A setting
-with a built-in default shows it as the input's placeholder ("default: 15m") while unset, and once
-it is set a "Reset to default" link removes the key again. A number, text or duration setting is an input; a
-checkbox is "On", with a "Default: on" note while unset when leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text with
-a note that onett reads that environment variable. On phones, the group list becomes a **Settings
-group** select. In Projects, each project starts as a closed row with its repository, branch,
-deployer and check count. **Edit** opens Basics first; the other subsections can be opened
-independently. Validation problems open the subsection that contains them. The nine subsections are
-Basics, Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and
-routing for this project, Loop overrides, and Advanced. Loop overrides show only configured
-overrides; adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy
-field and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
-checkout and what Git settings, the origin remote and branch checkout may change. A map is one card per entry, with Rename and
-Remove (Remove asks first), and a form at the end to add one. The projects map is the exception:
-it has no add form. Its place holds a muted line that links to the Add project dialog on the
-Projects page (`/projects?add=1`), because onett checks a repository before it saves a project. The Agents map also names the built-in agents the file does not write (they are in effect without an entry), so a fresh install's empty list is not read as no agents. A list has a row or a card per item,
-with Remove, and an Add button. A setting with fixed choices, such as a notifier's `type`, is a
-dropdown. The `options` of a notifier, channel, deploy block or observer show the fields of the
-selected `type`. A harness shows only the provider section of its own type: `claude` on a
-`claude-code` harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one,
-none on `exec` or before a type is picked. A section of another type that the file already holds
-stays visible, so the owner can clear it (the server refuses it). The table is
-`web/src/lib/harnessSections.ts`. A setting that names an environment variable for a secret is a picker: a box that
-suggests the known names (marked set or not set), accepts a new name written in capitals, and offers
-a suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace) stores
-the secret through the Secrets API, with the same write-only rules. That is separate from the config
-edit: the name still needs the Save bar. Changing `type` keeps the options the new type also has and asks before dropping the rest;
-with no `type`, or one this onett does not know, `options` is edited as JSON. Any other value with no
-simple form is edited as JSON. Each entry of `notify` and `channels` has a **Send test** button (see below). Edits stay on the
-page until saved: a bar at the bottom says how many there are, with Save and Discard. A save writes
-nothing when the file changed on disk since the page opened (a notice offers to load the latest,
-which discards your edits) or when the result would be invalid (the problems are listed above the
-editor, and each is also shown under its field). Settings that take effect only after a restart are
-named in a note until dismissed; the note has a **Restart now** button that asks first, restarts the daemon (`POST /restart`) and waits for it, at the new address when `server.addr` changed, then reloads the page there (it says so if the daemon is not back within a minute). A link can open one map entry: `/config?section=projects&entry=onett` (`section` is a group id; an older top-level key such as `routing` still opens its group)
-opens that group and scrolls to the `onett` card, which gets an `--info` outline (Projects'
-Edit settings uses it). **Send test** sends one clearly labelled test notification (a notifier) or message (a chat
-channel) through the saved entry and shows the result beside the button; a failure shows the reason
-without any secret. It is disabled with "Save first" while that entry has unsaved edits, because the
-daemon tests what is saved. In the **Channels & notifiers** group, an **Open Setup** link takes the
-owner to the guided flow for Telegram, Discord and ntfy. The **Setup** tab (`?mode=setup`) is a
-guided flow for Telegram, Discord and ntfy: it explains how to get the bot token and your user ID,
-takes the token in a password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
-`DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same config entry `onett init`
-writes, and has a test button. The token is sent once, the field is emptied at once, and nothing
-shows it again. An existing entry of that type is edited instead of duplicated, and the server's
-validation problems are listed under the Save button. The **YAML** tab edits the raw text of the file, with the same bar
-and checks, and switching tabs with unsaved edits asks first. The **Secrets** tab manages
-`secrets.env` and is write-only: each name shows set or not set, where the value comes from
-(`secrets.env` or the daemon's own environment, which wins and is marked "shadowed") and which
-config paths use it. Set and Replace take the value in a password field that is cleared after
-saving; Delete asks to confirm; no value is ever shown. A saved secret applies at once, including
-to chat bots and notifiers. "Reload from file" makes the daemon read the file again.
+**Agents** (`/agents`) lists every configured agent, one row each. An agent is a named role that
+tasks are sent to: it has a harness (the program that runs it, such as Claude Code), an optional
+model, and a prompt (the instructions it is given). Enabled agents come first; removed ones sit
+under a "Removed" heading. A line above the list counts them, such as "3 agents · 1 customised ·
+2 commands missing · 1 removed", with only the parts that apply. Anyone can read the page. Viewers
+see "Only an owner can add or change agents." above the list, and no buttons.
+
+Each row shows:
+- its title (or the name when it has none, with the name beneath), its description, and a badge:
+  **built-in** (shipped with onett), **edited** (a built-in changed in `onett.yaml`), **custom**
+  (written by you) or **removed** (switched off);
+- **Runs on**: "Enabled" or "Role removed". For an enabled agent, its harness and type, its model
+  ("Harness default" when unset), and whether the harness's command was found: "Command found",
+  "Command missing", "No external command required" (the fake harness, used in tests) or "Command
+  check unavailable". A missing command asks the owner to check the harness command on the daemon
+  host; this check does not prove that the provider or model will answer. A removed row omits
+  these checks;
+- **Used for**: the kinds of task sent to this agent, or "Not used by any task.";
+- when its prompt file cannot be read, "Prompt could not be loaded", with the error under "Show
+  details".
+
+**Role details** is collapsed by default. It holds the **Context** files and **Tools** rules when
+they are set; the effort and permission mode (each "harness default" when unset); **Used for**, one
+line per route with the project when one is named (a route is a rule in `onett.yaml` that sends a
+kind of task to an agent); and the prompt, its first 8 lines with "Show full prompt" to expand it.
+An edited built-in whose prompt no longer gets onett's updates says "Customized: no longer receives
+onett's prompt updates." For it, "Compare with built-in" puts the built-in prompt beside the
+customised one (stacked on a phone). Lines that only one side has are marked on that side, and a
+count says how many differ ("3 lines differ", or "Same as the built-in").
+
+An owner also gets:
+- **New agent** (in the page heading) opens the editor at the top of the list. The editor is
+  grouped:
+  - *Who it is*: the name (required, and refused when another agent already has it; the message
+    sits under the field), **Start from** (copies another agent's settings and prompt into the
+    form, or "Blank"), a title and a description.
+  - *What it runs on*: the harness (only the configured ones), model, effort and permission mode.
+    The model is a text box that suggests that harness's models (Claude Code's `opus`, Codex's
+    `gpt-6.2-sol`) and takes any other. Effort and permission mode are dropdowns of the chosen
+    harness's own values, from `harness_choices` in `GET /config/document`, with "Harness default"
+    first; a permission mode that skips safety checks says so. A harness that lists none (exec)
+    gets text boxes. Picking a harness of another type clears those three, since their values
+    belong to the old harness.
+  - *What it reads and may use*: context and tools, one per line, and args, one per line.
+  - *Prompt*: written here, or a reference such as `builtin:triager` or a path to a Markdown file.
+
+  Its footer has Cancel and "Create agent" (or "Save agent" when editing), and stays in view while
+  the form scrolls. Cancel asks "Discard your changes to this agent?" when anything was typed. A
+  refused save keeps the editor open and shows the server's reason above the footer. When the
+  editor closes, focus returns to the row's Edit button, or to "New agent".
+- **Edit** on an enabled row opens the same editor in place of that row, with the name fixed.
+- **Remove** on a built-in or edited agent switches it off after a second click ("Confirm?").
+  Before the click, the row says which routes Remove will also drop, and which agent each kind of
+  task then uses. Remove drops those routes in the same save, because the server refuses routing
+  that names a missing or disabled agent. A removed row can be restored from the Removed list,
+  where it shows only **Restore**. The chief of staff, the agent that answers chat, has no Remove,
+  because chat needs it.
+- **Delete** (custom agents) and **Reset to built-in** (edited agents) open a dialog that names the
+  agent and says its settings and prompt are removed from `onett.yaml` and that this cannot be
+  undone. The button "Keep it as it is" has focus first. Reset puts the agent back on the built-in
+  one.
+- A saved change shows "Saved" on that row for a few seconds. A refused one shows the server's
+  reason under that row's buttons, and changes nothing.
+
+**Config** (`/config`) shows the path of the config file, `onett.yaml` (the file that holds all of
+onett's settings), and the redacted copy of it as highlighted JSON: keys in the info colour,
+strings in the ok colour and numbers in the warn colour. Redacted means secret values are taken
+out. Everyone sees the note "Only an owner can change settings. Secrets are hidden." Operators also
+get a Reload button. An owner gets the editor. Four tabs in the page heading choose the view,
+**Visual**, **Setup**, **YAML** and **Secrets**, and **Reload from file** makes the daemon read the
+file again.
+
+- **Visual** (the default). The settings of `onett.yaml` sit in groups in a list on the left, in
+  the order Projects, Agents & routing, Policies, Limits & budget, Loops, Goals, Self-update,
+  Channels & notifiers, Chat, Server, then Users (a link to the Users page; users are not in the
+  file). The table that says which settings each group shows is `web/src/lib/configGroups.ts`; its
+  test fails when a setting is in no group or in two. The active group's settings are on the
+  right. Each group shows the number of unsaved changes it holds, with a warning mark, and a
+  separate mark when a setting in it has a problem. On phones, the group list becomes a **Settings
+  group** select, whose options carry the same counts.
+  - **Find a setting** is the search box above the group list. It matches a setting's name, help
+    text and config path, never its value. While a search is on, each group shows how many of its
+    settings match, and groups with none are dimmed. Matching rows and headings are marked
+    **Match**, and a project's subsections that hold a match open. A line above the settings says
+    how many match in the open group; when the open group has none, it lists the groups that do as
+    buttons. When nothing matches, it says so and offers **Clear search**. Enter jumps to the first
+    match, and Escape clears the box. The query is kept in the address as `?find=`. The matching
+    logic is `web/src/lib/configFind.ts`.
+  - Each setting is a row. Its name, help text and config path (where the value is written in the
+    file, such as `server.addr`) are on the left, and its control is on the right. A setting you
+    have edited is marked **Unsaved** until it is saved or discarded.
+  - A setting with a built-in default shows it as the input's placeholder ("default: 15m") while
+    unset, and once it is set a "Reset to default" link removes the key again. A number, text or
+    duration setting is an input; a checkbox is "On", with a "Default: on" note while unset when
+    leaving it out of the file means on (a loop's `enabled`, friction's `auto_file`, a deploy's
+    `auto_rollback`); clearing an input removes the key. A value written as `${NAME}` shows as text
+    with a note that onett reads that environment variable.
+  - A setting with fixed choices, such as a notifier's `type`, is a dropdown. A list has a row or a
+    card per item, with Remove, and an Add button; a list entry (such as a channel or a notifier)
+    is removed at once with no question, and Discard in the bar brings it back. A map has one card
+    per entry, with Rename and Remove, and a form at the end to add one. Remove asks first, in the
+    entry's own row: "Remove <name>?" with Remove and Keep.
+  - In Projects, each project starts as a closed row with its repository, branch, deployer and
+    check count. **Edit** opens Basics first; the other subsections can be opened independently.
+    Validation problems open the subsection that contains them. The nine subsections are Basics,
+    Before every task, Environment for agents, Deploy, Watch production, Issues, Agents and routing
+    for this project, Loop overrides, and Advanced. Loop overrides show only configured overrides;
+    adding one writes it under `projects.<name>.loops.<id>`. Basics keeps the merge policy field
+    and provides a four-row instructions box. Advanced explains how a custom path uses a dedicated
+    checkout and what Git settings, the origin remote and branch checkout may change.
+  - The projects map is the exception to the add form: its place holds a muted line that links to
+    the Add project dialog on the Projects page (`/projects?add=1`), because onett checks a
+    repository before it saves a project. The Agents map also names the built-in agents the file
+    does not write (they are in effect without an entry), so a fresh install's empty list is not
+    read as no agents.
+  - The `options` of a notifier, channel, deploy block or observer show the fields of the selected
+    `type`. A harness shows only the provider section of its own type: `claude` on a `claude-code`
+    harness, `codex` (full access, app server) on a `codex` one, `agy` on an `agy` one, none on
+    `exec` or before a type is picked. A section of another type that the file already holds stays
+    visible, so the owner can clear it (the server refuses it). The table is
+    `web/src/lib/harnessSections.ts`.
+  - A setting that names an environment variable for a secret is a picker: a box that suggests the
+    known names (marked set or not set), accepts a new name written in capitals, and offers a
+    suggested name when empty (such as `TELEGRAM_BOT_TOKEN`). Beside it, Set value (or Replace)
+    stores the secret through the Secrets API, with the same write-only rules. That is separate
+    from the config edit: the name still needs the Save bar. Changing `type` keeps the options the
+    new type also has and asks before dropping the rest; with no `type`, or one this onett does not
+    know, `options` is edited as JSON. Any other value with no simple form is edited as JSON.
+  - Each entry of `notify` and `channels` has a **Send test** button. It sends one clearly labelled
+    test notification (a notifier) or message (a chat channel) through the saved entry and shows the
+    result beside the button; a failure shows the reason without any secret. It is disabled with
+    "Save first" while that entry has unsaved edits, because the daemon tests what is saved.
+  - In the **Channels & notifiers** group, an **Open Setup** link takes the owner to the guided flow
+    for Telegram, Discord and ntfy on the Setup tab.
+  - A **Save bar** sits at the bottom while there are unsaved edits. It says how many there are,
+    with **Review**, **Discard** and **Save**. Review lists each change as the old value → the new
+    value ("not set" when there was none, "removed" for a deleted entry). While the save is running
+    it says "Saving…", and afterwards "Saved and reloaded." for a few seconds. After a save or a
+    Discard, keyboard focus moves to the notes above the settings.
+  - A refused save turns the bar red: "Not saved. N unsaved changes", with **Show why**, which
+    scrolls to the notes above the editor. The notes list each problem with its config path, and
+    each problem is also shown under its field. **Show** opens the group that holds that setting,
+    scrolls to it and highlights it for a moment. A save writes nothing when the file changed on
+    disk since the page opened (a note offers **Load the latest**, which discards your edits) or
+    when the result would be invalid.
+  - Settings that take effect only after a restart are named in a note until dismissed. The note
+    has a **Restart now** button that asks first, restarts the daemon (`POST /restart`) and waits
+    for it, at the new address when `server.addr` changed, then reloads the page there (it says so
+    if the daemon is not back within a minute).
+  - A link can open one map entry: `/config?section=projects&entry=onett` (`section` is a group id;
+    an older top-level key such as `routing` still opens its group) opens that group and scrolls to
+    the `onett` card, which gets an info-coloured outline (Projects' Edit settings uses it).
+  - **Keeping unsaved edits.** Visual edits are kept in this browser tab, for the signed-in person
+    only, so leaving the Config page for another page, or reloading, does not lose them. Each draft
+    is tagged with the file version it was made against. It is restored only while the file on
+    disk is still that version; otherwise a note says the file changed, and the edits are not
+    restored. On coming back, a note says how many were restored and asks you to review them before
+    saving. A value typed into a setting that should hold the name of a secret's variable, and that
+    is not a valid name (most likely the secret itself, pasted by mistake), is never kept in the
+    draft and is hidden in the Review list. The browser asks for confirmation before the tab is
+    closed while there are unsaved edits. Discard and a successful save remove them, and so does
+    moving between the Visual, Setup, YAML and Secrets tabs, which asks first.
+- **Setup** is a guided flow for Telegram, Discord and ntfy. It has numbered steps, and a finished
+  step shows a tick. It explains how to get the bot token and your user ID, takes the token in a
+  password field and stores it through the Secrets API (as `TELEGRAM_BOT_TOKEN`,
+  `DISCORD_BOT_TOKEN` or `NTFY_TOKEN`, or the variable the entry already names), writes the same
+  config entry `onett init` writes, and has a test button. The token is sent once, the field is
+  emptied at once, and nothing shows it again. An existing entry of that type is edited instead of
+  duplicated, and the server's validation problems are listed under the Save button.
+- **YAML** edits the raw text of the file in a plain text box, read from the server each time the
+  tab opens. Tab inserts two spaces, as YAML wants. It has the same bar, notes and keeping of
+  unsaved edits, with one difference: a YAML draft is restored only if the file on disk is still
+  the version it was typed against. Otherwise a note says the file changed while you were away, so
+  your earlier YAML edits were not restored. Switching tabs with unsaved edits asks first.
+- **Secrets** manages `secrets.env`, the file of values such as bot tokens, kept apart from the
+  config. It is write-only. The table has a row per name:
+  - **Status**: "set" or "not set", with a mark. A name that a setting needs but that is not set
+    says so, with how many settings need it.
+  - **Source**: `secrets.env`, or the daemon's own environment, which wins and is marked "shadowed"
+    when it also holds the name.
+  - **Used by**: the config paths that use the name.
+  - **Actions**: **Set** (or **Replace** when set) opens a password field under the row, cleared
+    after saving. **Delete** (only for values in `secrets.env`) opens a dialog that names the secret
+    and lists the settings that use it, with "Keep <name>" first and "Delete <name>" second. A value
+    that comes from the daemon's own environment cannot be deleted here, and the row says so.
+
+  Values are never shown. **Add a secret** takes a name in capitals (such as `TELEGRAM_BOT_TOKEN`)
+  and a value. A saved secret applies at once, including to chat bots and notifiers. "Reload from
+  file" makes the daemon read the file again.
 
 ## Screenshots for UI PRs
 

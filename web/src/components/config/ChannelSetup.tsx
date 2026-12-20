@@ -128,14 +128,14 @@ function TokenField({ name, isSet, label, value, onChange, hint }: {
   hint?: string;
 }) {
   const problem = value === '' ? null : valueProblem(value);
+  const savedHint = isSet ? `${name} is already saved. Leave this empty to keep it, or paste a new one to replace it.` : hint;
   return (
-    <Field label={label} hint={problem ?? (isSet ? `${name} is already saved. Leave this empty to keep it, or paste a new one to replace it.` : hint)}>
+    <Field label={label} hint={problem ? <span className="field-error">{problem}</span> : savedHint}>
       <input
         type="password"
         autoComplete="new-password"
         spellCheck={false}
         value={value}
-        placeholder={isSet ? '•••••• (saved)' : ''}
         onChange={(event) => onChange(event.target.value)}
       />
     </Field>
@@ -179,19 +179,21 @@ function ChatFlow({ kind, doc }: { kind: ChatKind; doc: ConfigDocument }) {
 
   return (
     <section className="config-section setup-flow" aria-label={`${name} setup`}>
-      <h3 className="config-section-title">{name}</h3>
+      <h2 className="config-section-title config-section-title--top">{name}</h2>
       {entry ? (
         <p className="muted small">A {name} channel is already configured. Saving updates it.</p>
       ) : null}
-      <ol className="setup-steps">
+      <ol className="channel-steps">
         {telegram ? (
-          <li>
+          <li className={cx('channel-step', tokenIsSet && 'is-done')}>
+            {tokenIsSet ? <span className="sr-only">Done: </span> : null}
             <strong>Create a bot.</strong> In Telegram, message{' '}
             <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a>, send{' '}
             <span className="mono">/newbot</span> and follow the prompts. It replies with the bot token.
           </li>
         ) : (
-          <li>
+          <li className={cx('channel-step', tokenIsSet && 'is-done')}>
+            {tokenIsSet ? <span className="sr-only">Done: </span> : null}
             <strong>Create a bot.</strong> In the{' '}
             <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a>{' '}
             choose New Application, open Bot, add a bot and choose Reset Token to reveal the token. Leave Message Content
@@ -200,7 +202,8 @@ function ChatFlow({ kind, doc }: { kind: ChatKind; doc: ConfigDocument }) {
             people it shares a server with.
           </li>
         )}
-        <li>
+        <li className={cx('channel-step', tokenIsSet && token === '' && 'is-done')}>
+          {tokenIsSet && token === '' ? <span className="sr-only">Done: </span> : null}
           <strong>Paste the token.</strong>
           <TokenField
             name={secretName}
@@ -212,7 +215,8 @@ function ChatFlow({ kind, doc }: { kind: ChatKind; doc: ConfigDocument }) {
           />
           {touched && needsToken ? <p className="error-line small" role="alert">Paste the bot token.</p> : null}
         </li>
-        <li>
+        <li className={cx('channel-step', savedIds !== '' && !idError && !dirty && 'is-done')}>
+          {savedIds !== '' && !idError && !dirty ? <span className="sr-only">Done: </span> : null}
           <strong>Enter your user ID.</strong>{' '}
           {telegram ? (
             <>Message <a href="https://t.me/userinfobot" target="_blank" rel="noreferrer">@userinfobot</a> in Telegram; it replies with your numeric ID.</>
@@ -220,21 +224,27 @@ function ChatFlow({ kind, doc }: { kind: ChatKind; doc: ConfigDocument }) {
             <>In Discord turn on Settings → Advanced → Developer Mode, then right-click your name and choose Copy User ID.</>
           )}{' '}
           Only the IDs listed here can talk to onett. Separate several with commas.
-          <Field label={`Your ${name} user ID`} hint={touched ? idError : null}>
+          <Field label={`Your ${name} user ID`} hint={touched && idError ? <span className="field-error">{idError}</span> : null}>
             <input type="text" inputMode="numeric" value={ids} onChange={(event) => setIds(event.target.value)} />
           </Field>
         </li>
-        <li>
+        <li className={cx('channel-step', Boolean(entry) && !dirty && 'is-done')}>
+          {entry && !dirty ? <span className="sr-only">Done: </span> : null}
           <strong>Save &amp; connect.</strong> Writes the channel to the config and starts the bot, with no restart.
           <div>
             <Button variant="primary" disabled={pending} onClick={() => void onSave()}>
               {pending ? 'Saving…' : 'Save & connect'}
             </Button>
-            {saved ? <span className="small" role="status"> Saved. {telegram ? 'Send your bot a message (/start) once so it can message you.' : 'The bot can now message you.'}</span> : null}
+            {saved ? (
+              <span className="st tone-ok" role="status">
+                <span className="st-mark" aria-hidden="true" />
+                Saved. {telegram ? 'Send your bot a message (/start) once so it can message you.' : 'The bot can now message you.'}
+              </span>
+            ) : null}
           </div>
           <Problems problems={problems} message={message} error={error} />
         </li>
-        <li>
+        <li className="channel-step">
           <strong>Send a test message.</strong>
           {entry ? <SendTestButton kind="channels" index={entry.index} disabledReason={testReason} /> : <span className="muted small"> {testReason}</span>}
         </li>
@@ -277,25 +287,28 @@ function NtfyFlow({ doc }: { doc: ConfigDocument }) {
 
   return (
     <section className="config-section setup-flow" aria-label="ntfy setup">
-      <h3 className="config-section-title">ntfy</h3>
+      <h2 className="config-section-title config-section-title--top">ntfy</h2>
       {entry ? <p className="muted small">An ntfy notifier is already configured. Saving updates it.</p> : null}
-      <ol className="setup-steps">
-        <li>
+      <ol className="channel-steps">
+        <li className={cx('channel-step', savedTopic !== '' && topic.trim() === savedTopic && 'is-done')}>
+          {savedTopic !== '' && topic.trim() === savedTopic ? <span className="sr-only">Done: </span> : null}
           <strong>Subscribe to a topic.</strong> Install the ntfy app (or open{' '}
           <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy.sh</a>) and subscribe to the topic below. Anyone
           who knows a topic can read it, so keep the random one suggested here.
-          <Field label="Topic" hint={touched ? topicError : null}>
+          <Field label="Topic" hint={touched && topicError ? <span className="field-error">{topicError}</span> : null}>
             <input type="text" spellCheck={false} value={topic} onChange={(event) => setTopic(event.target.value)} />
           </Field>
           <Button onClick={() => setTopic(randomTopic())}>New random topic</Button>
         </li>
-        <li>
+        <li className={cx('channel-step', Boolean(entry) && server.trim() === savedServer && 'is-done')}>
+          {entry && server.trim() === savedServer ? <span className="sr-only">Done: </span> : null}
           <strong>Server.</strong> Leave blank for ntfy.sh, or enter your own server's address.
-          <Field label="Server (optional)" hint={srvError}>
+          <Field label="Server (optional)" hint={srvError ? <span className="field-error">{srvError}</span> : null}>
             <input type="text" placeholder="https://ntfy.sh" spellCheck={false} value={server} onChange={(event) => setServer(event.target.value)} />
           </Field>
         </li>
-        <li>
+        <li className={cx('channel-step', tokenIsSet && hasTokenEnv && token === '' && 'is-done')}>
+          {tokenIsSet && hasTokenEnv && token === '' ? <span className="sr-only">Done: </span> : null}
           <strong>Access token (optional).</strong> Only for a private or protected topic.
           <TokenField
             name={secretName}
@@ -306,17 +319,23 @@ function NtfyFlow({ doc }: { doc: ConfigDocument }) {
             hint={`Saved as ${secretName}.`}
           />
         </li>
-        <li>
+        <li className={cx('channel-step', Boolean(entry) && !dirty && 'is-done')}>
+          {entry && !dirty ? <span className="sr-only">Done: </span> : null}
           <strong>Save.</strong> Writes the notifier to the config; it takes effect at once.
           <div>
             <Button variant="primary" disabled={pending} onClick={() => void onSave()}>
               {pending ? 'Saving…' : 'Save'}
             </Button>
-            {saved ? <span className="small" role="status"> Saved.</span> : null}
+            {saved ? (
+              <span className="st tone-ok" role="status">
+                <span className="st-mark" aria-hidden="true" />
+                Saved.
+              </span>
+            ) : null}
           </div>
           <Problems problems={problems} message={message} error={error} />
         </li>
-        <li>
+        <li className="channel-step">
           <strong>Send a test notification.</strong>
           {entry ? <SendTestButton kind="notify" index={entry.index} disabledReason={testReason} /> : <span className="muted small"> {testReason}</span>}
         </li>

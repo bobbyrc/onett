@@ -96,7 +96,7 @@ for (const viewport of [
 
       const homeLab = page.locator('.project-entry').filter({ hasText: 'bobbyrc/home-lab' });
       await homeLab.getByRole('button', { name: 'Remove', exact: true }).click();
-      await homeLab.getByRole('button', { name: 'Yes', exact: true }).click();
+      await homeLab.getByRole('button', { name: 'Remove', exact: true }).click();
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.locator('.project-entry')).toHaveCount(1);
       await expect(page.locator('.project-entry')).not.toContainText('home-lab');

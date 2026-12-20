@@ -39,6 +39,8 @@ export interface EditContext {
   saved?: unknown;
   /** A top-level map entry to bring into view (?entry=onett), so a link can open one project. */
   focusEntry?: string;
+  /** Dotted paths of the rows and headings the search matched; absent or empty when no search is on. */
+  found?: Set<string>;
 }
 
 /** Messages for one path, from the last refused save. */
@@ -141,6 +143,11 @@ function VariantEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx:
   );
 }
 
+/** The "Match" mark on a row or heading the search found: a word, so it is not colour alone. */
+function MatchFlag() {
+  return <span className="config-found-flag">Match</span>;
+}
+
 /** A heading with its help text and any problems on the block itself. */
 function BlockHead({
   node,
@@ -153,9 +160,14 @@ function BlockHead({
   ctx: EditContext;
   label: string;
 }) {
+  const found = ctx.found?.has(dotted(path)) ?? false;
   return (
     <>
-      <h3 className="config-section-title">{label}</h3>
+      {path.length === 1 ? (
+        <h2 className="config-section-title config-section-title--top">{label}{found ? <MatchFlag /> : null}</h2>
+      ) : (
+        <h3 className="config-section-title">{label}{found ? <MatchFlag /> : null}</h3>
+      )}
       {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
       <Issues messages={issuesAt(ctx, path)} />
     </>
@@ -231,21 +243,28 @@ function FieldRow({
     if (dropped.length === 0) switchVariant(next, dropped, kept);
     else setPending({ next: next ?? '', dropped });
   };
+  const unsaved = isUnsaved(ctx, path, value);
+  const found = ctx.found?.has(dotted(path)) ?? false;
   return (
-    <div className="config-field">
-      <div className="config-field-head">
-        {node.type === 'bool' ? (
-          <span id={labelId} className="config-field-label">
-            {humanizeKey(node.key)}
-          </span>
-        ) : (
-          <label htmlFor={id} className="config-field-label">
-            {humanizeKey(node.key)}
-          </label>
-        )}
+    <div className={cx('config-field', unsaved && 'config-field--unsaved', found && 'config-field--found', issues.length > 0 && 'config-field--invalid')} data-path={dotted(path)}>
+      <div className="config-field-text">
+        <div className="config-field-head">
+          {node.type === 'bool' ? (
+            <span id={labelId} className="config-field-label">
+              {humanizeKey(node.key)}
+            </span>
+          ) : (
+            <label htmlFor={id} className="config-field-label">
+              {humanizeKey(node.key)}
+            </label>
+          )}
+          <UnsavedFlag show={unsaved} />
+          {found ? <MatchFlag /> : null}
+        </div>
+        {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
         <span className="config-field-path mono">{dotted(path)}</span>
       </div>
-      {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
+      <div className="config-field-control">
       <div className="config-field-input">
         {node.secret_env && node.type === 'string' ? (
           <SecretPicker
@@ -319,23 +338,43 @@ function FieldRow({
         </p>
       ) : null}
       <Issues messages={issues} />
+      </div>
     </div>
   );
+}
+
+/** True when the draft's value at `path` differs from the file's. Two unset values are equal. */
+function isUnsaved(ctx: EditContext, path: Path, value: unknown): boolean {
+  return 'saved' in ctx && JSON.stringify(value) !== JSON.stringify(getAt(ctx.saved, path));
+}
+
+/** The "Unsaved" mark beside a field's label: a shape and a word, so it is not colour alone. */
+function UnsavedFlag({ show }: { show: boolean }) {
+  return show ? (
+    <span className="st tone-warn config-field-flag"><span className="st-mark" aria-hidden="true" />Unsaved</span>
+  ) : null;
 }
 
 function AnyEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: EditContext }) {
   const id = useId();
   const value = getAt(ctx.draft, path);
   const issues = issuesAt(ctx, path);
+  const unsaved = isUnsaved(ctx, path, value);
+  const found = ctx.found?.has(dotted(path)) ?? false;
   return (
-    <div className="config-field">
-      <div className="config-field-head">
-        <label htmlFor={id} className="config-field-label">
-          {humanizeKey(node.key)} (JSON)
-        </label>
+    <div className={cx('config-field', unsaved && 'config-field--unsaved', found && 'config-field--found', issues.length > 0 && 'config-field--invalid')} data-path={dotted(path)}>
+      <div className="config-field-text">
+        <div className="config-field-head">
+          <label htmlFor={id} className="config-field-label">
+            {humanizeKey(node.key)} (JSON)
+          </label>
+          <UnsavedFlag show={unsaved} />
+          {found ? <MatchFlag /> : null}
+        </div>
+        {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
         <span className="config-field-path mono">{dotted(path)}</span>
       </div>
-      {node.help ? <p className="config-field-help"><HelpText text={node.help} /></p> : null}
+      <div className="config-field-control">
       <AnyInput
         id={id}
         value={value}
@@ -346,6 +385,7 @@ function AnyEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
         }}
       />
       <Issues messages={issues} />
+      </div>
     </div>
   );
 }
@@ -433,6 +473,9 @@ function ProjectMapEditor({
   const problemKeys = [...ctx.problems.keys()];
   const hasProblems = (name: string, keys: string[]) =>
     keys.some((key) => hasProblemUnder(problemKeys, [...projectPath(name), key]));
+  const foundKeys = ctx.found ?? [];
+  const hasMatches = (name: string, keys: string[]) =>
+    keys.some((key) => hasProblemUnder(foundKeys, [...projectPath(name), key]));
   const renderField = (name: string, key: string, multiline = false, help?: string) => {
     const node = field(key);
     if (!node) return null;
@@ -473,6 +516,7 @@ function ProjectMapEditor({
       summary,
       content,
       hasProblem: hasProblems(name, keys),
+      hasMatch: hasMatches(name, keys),
     });
     const groups = [
       byId('basics', 'Basics', ['repo', 'default_branch', 'policy', 'instructions', 'paused'], '', <>
@@ -525,11 +569,11 @@ function ProjectMapEditor({
         const { rowSummary, sections } = summaries(name);
         const actions = openAction === 'remove' ? <>
           <span>Remove {name}?</span>
-          <button type="button" className="link-button" onClick={() => { ctx.clearValue(projectPath(name)); setAction(null); }}>Yes</button>
-          <button type="button" className="link-button" onClick={() => setAction(null)}>No</button>
+          <button type="button" className="link-button config-remove" onClick={() => { ctx.clearValue(projectPath(name)); setAction(null); }}>Remove</button>
+          <button type="button" className="link-button" onClick={() => setAction(null)}>Keep</button>
         </> : <>
           <button type="button" className="link-button" onClick={() => { setAction({ op: 'rename', name }); setRenameTo(name); setRenameError(null); }}>Rename</button>
-          <button type="button" className="link-button" onClick={() => setAction({ op: 'remove', name })}>Remove</button>
+          <button type="button" className="link-button config-remove" onClick={() => setAction({ op: 'remove', name })}>Remove</button>
         </>;
         return <div key={name}>
           <ProjectEntry name={name} summary={rowSummary} focused={focused === name} actions={actions} sections={sections} />
@@ -645,7 +689,7 @@ function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
                     <Issues messages={issues} />
                   </td>
                   <td>
-                    <button type="button" className="link-button" onClick={() => ctx.clearValue(entryPath)}>
+                    <button type="button" className="link-button config-remove" onClick={() => ctx.clearValue(entryPath)}>
                       Remove
                     </button>
                   </td>
@@ -681,16 +725,16 @@ function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
                     <span>Remove {name}?</span>
                     <button
                       type="button"
-                      className="link-button"
+                      className="link-button config-remove"
                       onClick={() => {
                         ctx.clearValue(entryPath);
                         setAction(null);
                       }}
                     >
-                      Yes
+                      Remove
                     </button>
                     <button type="button" className="link-button" onClick={() => setAction(null)}>
-                      No
+                      Keep
                     </button>
                   </>
                 ) : (
@@ -708,7 +752,7 @@ function MapEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Edi
                     </button>
                     <button
                       type="button"
-                      className="link-button"
+                      className="link-button config-remove"
                       onClick={() => setAction({ op: 'remove', name })}
                     >
                       Remove
@@ -822,7 +866,7 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
                 />
                 <Issues messages={issues} />
               </div>
-              <button type="button" className="link-button" onClick={() => removeAt(index)}>
+              <button type="button" className="link-button config-remove" onClick={() => removeAt(index)}>
                 Remove
               </button>
             </div>
@@ -838,7 +882,7 @@ function ListEditor({ node, path, ctx }: { node: SchemaNode; path: Path; ctx: Ed
               <span className="config-entry-name">{title}</span>
               <span className="row-actions">
                 <EntryTest path={elementPath} ctx={ctx} />
-                <button type="button" className="link-button" onClick={() => removeAt(index)}>
+                <button type="button" className="link-button config-remove" onClick={() => removeAt(index)}>
                   Remove
                 </button>
               </span>

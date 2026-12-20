@@ -6,6 +6,8 @@ export interface ProjectSectionView {
   summary: string;
   content: ReactNode;
   hasProblem: boolean;
+  /** A setting in this subsection matched the search. */
+  hasMatch?: boolean;
 }
 
 /** A compact project row whose draft fields are shown only when a subsection is opened. */
@@ -32,6 +34,15 @@ export function ProjectEntry({
       setOpen((current) => [...new Set([...current, ...problemSections.split('|')])]);
     }
   }, [problemSections]);
+  // A search match opens its subsection so the row can be seen. It only opens: clearing the
+  // search closes nothing.
+  const matchSections = sections.filter((section) => section.hasMatch).map((section) => section.id).join('|');
+  useEffect(() => {
+    if (matchSections) {
+      setOpened(true);
+      setOpen((current) => [...new Set([...current, ...matchSections.split('|')])]);
+    }
+  }, [matchSections]);
   useEffect(() => {
     if (!focused) return;
     const entry = document.getElementById(`config-entry-${name}`);
@@ -78,7 +89,7 @@ export function ProjectEntry({
                   onClick={() => toggle(section.id)}
                 >
                   <span>{label}</span>
-                  {section.hasProblem ? <span className="config-lamp lamp-stop" aria-label="has problems" /> : null}
+                  {section.hasProblem ? <span className="st tone-danger"><span className="st-mark" aria-hidden="true" /><span className="sr-only"> has problems</span></span> : null}
                 </button>
               </h3>
               {expanded ? <div className="project-subsection-content">{section.content}</div> : null}

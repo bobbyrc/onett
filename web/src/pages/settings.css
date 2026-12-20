@@ -1,0 +1,127 @@
+/* Pieces the Settings pages share (Agents, Config, Users, sign-in). Tokens only; the tone classes
+   (.tone-ok, .tone-warn, .tone-danger, .tone-muted, .tone-info) come from styles.css and set --tone. */
+
+/* A state as a shape and words, with no pill around it: <span class="st tone-ok"><span
+   class="st-mark"></span>Command found</span>. The shape carries the colour; the words stay ink
+   unless the state waits on the owner or has stopped. */
+.st {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-sm);
+}
+
+.st.tone-ok,
+.st.tone-muted,
+.st.tone-info {
+  color: var(--text);
+}
+
+.st.tone-warn,
+.st.tone-danger {
+  font-weight: 600;
+}
+
+.st-mark {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+.tone-muted > .st-mark {
+  background: none;
+  border: 2px solid var(--tone);
+}
+
+.tone-ok > .st-mark {
+  border-radius: 0;
+  clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%);
+}
+
+.tone-warn > .st-mark {
+  border-radius: 0;
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
+.tone-danger > .st-mark {
+  border-radius: 2px;
+}
+
+/* A caption that says what just happened ("Saved"), then leaves by itself. */
+.st-say {
+  animation:
+    enter var(--d-enter) var(--e-out),
+    fade-out var(--d-exit) linear var(--d-say) forwards;
+}
+
+/* A grey block in the shape of content that is still loading. Nothing moves. */
+.skel {
+  display: block;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+/* A failed request with its way out: the error line and "Try again" on one row. */
+.retry-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s4);
+}
+
+.retry-row .error-line {
+  margin: 0;
+}
+
+/* Why a control is missing, said where the control would be. */
+.why {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: normal;
+}
+
+/* The buttons that end a form or a confirmation: at its foot, the main one rightmost. */
+.form-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+
+/* A message about one field, beside it: a square and words, so it is not colour alone. */
+.field-error {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  margin: 0;
+  color: var(--bad);
+  font-size: var(--text-sm);
+}
+
+.field-error::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .st-say {
+    animation:
+      fade-in var(--d-exit) linear,
+      fade-out var(--d-exit) linear var(--d-say) forwards;
+  }
+}
