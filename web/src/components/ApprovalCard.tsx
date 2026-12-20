@@ -19,6 +19,8 @@ import { Shape } from './Shape';
 import { StatusPill } from './StatusPill';
 import './ApprovalCard.css';
 
+const NEWER = 'The pull request has a newer commit than this approval covers, so its files and checks are not shown here.';
+
 const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
@@ -49,8 +51,10 @@ export function ApprovalCard({
   const review = latestDoneReview(detail.data?.children);
   const change = useTaskChange(approval.task_id, pending && merge);
   const data = change.isError ? undefined : change.data;
-  const files = filesView(data);
-  const checks = checksView(data);
+  // Files and checks are those of the PR's newest commit: not evidence for a different approved one.
+  const newer = !!data?.head_sha && !!approval.head_sha && data.head_sha !== approval.head_sha;
+  const files = filesView(newer ? undefined : data);
+  const checks = checksView(newer ? undefined : data);
   const tone: Tone = pending ? 'accent' : approval.status === 'approved' ? 'ok' : 'danger';
   const prHref = safeHref(task?.pr_url);
   const key = (letter: string) => (hotkeys ? { 'data-key': letter, 'aria-keyshortcuts': letter.toUpperCase() } : {});
@@ -102,7 +106,13 @@ export function ApprovalCard({
   const reviewSection = (
     <section className="ev">
       <h4>Review</h4>
-      {review?.summary ? <ClampedMarkdown text={review.summary} lines={3} /> : detail.isSuccess ? <p className="ev-none">No review yet</p> : null}
+      {review?.summary ? (
+        <ClampedMarkdown text={review.summary} lines={3} />
+      ) : detail.isError ? (
+        <p className="ev-none">not available</p>
+      ) : detail.isSuccess ? (
+        <p className="ev-none">No review yet</p>
+      ) : null}
     </section>
   );
 
@@ -132,6 +142,7 @@ export function ApprovalCard({
         <section className="ev">
           <h4>What changed{filesHeading}</h4>
           {task?.summary ? <ClampedMarkdown text={task.summary} lines={3} /> : null}
+          {pending && newer ? <p className="ev-none">{NEWER}</p> : null}
           {pending ? <ChangeFiles view={files} /> : null}
         </section>
       ) : null}

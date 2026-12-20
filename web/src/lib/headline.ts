@@ -93,6 +93,7 @@ export function headlineFor(input: HeadlineInput): Headline {
   }
 
   const quiet = !live;
+  const stale = 'Onett is not answering right now, so this may be out of date.';
   if (needs.length > 0) {
     const n = needs.length;
     let sub = '';
@@ -101,18 +102,19 @@ export function headlineFor(input: HeadlineInput): Headline {
     const tone: Tone = needs.some((need) => need.kind === 'problem') ? 'danger' : 'warn';
     return {
       tone: quiet ? 'muted' : tone,
+      sub: quiet ? stale : sub,
       text: `${NUM[n] ?? n} ${n === 1 ? 'thing needs' : 'things need'} you`,
-      sub,
       line,
       facts,
     };
   }
 
+  if (quiet) return { tone: 'muted', text: 'Nothing needed you at last contact', sub: stale, line, facts };
   let sub: string;
   if (paused === true) sub = 'Nothing needs you. The line is paused: no new runs start.';
   else if (overBudget) sub = 'Nothing needs you. The daily budget is spent: no new runs start today.';
   else if (moving > 0) sub = 'Nothing needs you. Work is moving by itself.';
   else sub = 'Nothing needs you and nothing is running.';
   const tone: Tone = paused === true ? 'muted' : 'ok';
-  return { tone: quiet ? 'muted' : tone, text: 'All clear', sub, line, facts };
+  return { tone, text: 'All clear', sub, line, facts };
 }

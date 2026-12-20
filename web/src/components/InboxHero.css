@@ -1,4 +1,7 @@
 .hero-h {
+  --mark-ring: 5px;
+  --pop-rise: 10px;
+  --tracking: -0.02em;
   display: flex;
   align-items: center;
   gap: var(--s4);
@@ -8,7 +11,7 @@
   font-size: var(--text-hero);
   font-weight: 600;
   line-height: 1.05;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--tracking);
   overflow-wrap: anywhere;
 }
 
@@ -17,7 +20,7 @@
 }
 
 .hero-h .hero-mark[data-shape='ring'] {
-  border-width: 5px;
+  border-width: var(--mark-ring);
 }
 
 .hero-text {
@@ -55,14 +58,15 @@
 }
 
 .hero-note {
-  max-width: 60ch;
+  --note-w: 60ch;
+  max-width: var(--note-w);
   margin: var(--s2) 0 0;
   color: var(--muted);
   font-size: var(--text-sm);
 }
 
 @keyframes hero-pop {
-  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  from { opacity: 0; transform: translateY(var(--pop-rise)) scale(0.96); }
 }
 
 @media (max-width: 759px) {

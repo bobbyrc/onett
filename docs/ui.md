@@ -248,7 +248,10 @@ time on a phone. The tab title is "Inbox · onett".
   front of it (a shape and a colour, so the meaning never rests on colour alone), and under it the
   line's state and the day's facts. The sentence says how many things need you ("Five things need
   you"; the mark is red when any of them is a problem, yellow when all are approvals), "All clear"
-  when nothing does, "Onett is ready" with no project ("No project yet. Add one and give it a
+  when nothing does, "Nothing needed you at last contact" instead when the connection is lost or
+  onett has stopped answering (the sentence is grey and says "Onett is not answering right now, so
+  this may be out of date."; a count of things that need you keeps its words, grey, with the same
+  note), "Onett is ready" with no project ("No project yet. Add one and give it a
   first task."), "Cannot tell what needs you" when a list did not load, and "Cannot reach onett"
   when onett does not answer at all (the page then shows only this sentence). Under the sentence
   a note says why the line is not taking new work, when that is so ("The line is paused: no new
@@ -257,7 +260,7 @@ time on a phone. The tab title is "Inbox · onett".
   "Line ready" (running, but no project yet) and "Disconnected" (the live stream is down, or onett
   does not answer). Until `/control` loads it is just "Line". The facts follow: "17 in flight",
   "9 queued", "3 shipped today" (with "+" when the list of finished tasks was cut at its limit),
-  and the cost today, with "(86% of the daily budget)" from 80%. A quiet stream greys the mark.
+  and the cost today, with "(86% of the daily budget)" from 80%. A lost connection (the stream down for 5 seconds, counted from page load when it never connected) or a failed refresh greys the mark.
 - **The new-work bar** (`NewWork`; shown only to someone who may operate): a field "What should
   onett do?", a switch between **Task**, **Goal** and **Ask**, a project picker (not for Ask) and
   a button. Task creates one task on the chosen project ("Start task"): one change on one project,

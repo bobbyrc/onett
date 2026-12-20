@@ -41,9 +41,13 @@ export function DecisionPane({
       ) : null}
       <div className="pane-body fx-enter" key={need?.key ?? 'none'}>
         {need?.kind === 'approval' ? (
-          <ApprovalCard approval={need.approval} hotkeys heading="h2" onDecided={onDecided} />
+          <div inert={decided ? true : undefined}>
+            <ApprovalCard approval={need.approval} hotkeys heading="h2" onDecided={onDecided} />
+          </div>
         ) : need?.kind === 'problem' ? (
-          <ProblemCard problem={need.problem} now={now} hotkeys heading="h2" onDecided={onDecided} />
+          <div inert={decided ? true : undefined}>
+            <ProblemCard problem={need.problem} now={now} hotkeys heading="h2" onDecided={onDecided} />
+          </div>
         ) : loading ? (
           <div className="pane-skeleton" aria-busy="true">
             <span className="sr-only">Loading what needs you</span>

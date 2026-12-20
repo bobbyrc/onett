@@ -1,4 +1,6 @@
 .mv {
+  --row-h: 32px;
+  --hit: 44px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s2);
@@ -17,7 +19,7 @@
 .mv .count {
   display: inline-grid;
   place-items: center;
-  min-width: 24px;
+  min-width: var(--s5);
   padding: 0 var(--s2);
   background: var(--surface-2);
   border: 1px solid var(--line);
@@ -63,7 +65,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: var(--s2);
   align-items: center;
-  min-height: 32px;
+  min-height: var(--row-h);
   margin: 0 calc(-1 * var(--s2));
   padding: 0 var(--s2);
   border-radius: var(--r-sm);
@@ -148,7 +150,7 @@
 
 @media (max-width: 759px) {
   .mv-row {
-    min-height: 44px;
+    min-height: var(--hit);
   }
 }
 

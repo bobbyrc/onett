@@ -46,11 +46,12 @@ const ICON: Record<StageKey, ReactNode> = {
 };
 
 /** What just happened on the line, for the motion. One store per mount, fed after each render. */
-function useLineEvents(tokens: LineToken[]) {
+function useLineEvents(tokens: LineToken[], ready: boolean) {
   const [store] = useState(() => new LineEvents());
+  // Until the lists have answered, an empty token list would use up the store's silent first update.
   useEffect(() => {
-    store.update(tokens);
-  }, [store, tokens]);
+    if (ready) store.update(tokens);
+  }, [store, tokens, ready]);
   useEffect(() => () => store.dispose(), [store]);
   return useSyncExternalStore(store.subscribe, store.getState);
 }
@@ -80,6 +81,7 @@ export function LineStrip({
   teaching,
   paused,
   stale,
+  ready,
 }: {
   tokens: LineToken[];
   shipped: { count: number; capped: boolean } | undefined;
@@ -90,8 +92,9 @@ export function LineStrip({
   teaching: boolean;
   paused: boolean;
   stale: boolean;
+  ready: boolean;
 }) {
-  const events = useLineEvents(tokens);
+  const events = useLineEvents(tokens, ready);
   const counts = stageCounts(tokens);
   const tone = stale || paused ? 'muted' : counts.some((c) => c.stopped > 0) ? 'danger' : counts.some((c) => c.waiting > 0) ? 'warn' : 'info';
   const several = new Set(tokens.map((t) => t.project)).size > 1;

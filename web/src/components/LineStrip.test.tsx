@@ -11,7 +11,7 @@ const token = (id: string, patch: Partial<LineToken> = {}): LineToken => ({
   id, title: `Task ${id}`, project: 'alpha', stage: 'ci', state: 'moving', tone: 'info', words: 'Checks running', since: '2026-01-01T00:00:00Z', ...patch,
 });
 
-const props = { tokens: [] as LineToken[], shipped: { count: 0, capped: false } as { count: number; capped: boolean } | undefined, stage: '', onStage: () => {}, open: false, onOpen: () => {}, teaching: false, paused: false, stale: false };
+const props = { tokens: [] as LineToken[], shipped: { count: 0, capped: false } as { count: number; capped: boolean } | undefined, stage: '', onStage: () => {}, open: false, onOpen: () => {}, teaching: false, paused: false, stale: false, ready: true };
 const show = (over: Partial<typeof props> = {}) =>
   render(
     <MemoryRouter>
@@ -85,5 +85,18 @@ describe('LineStrip', () => {
     show({ teaching: true });
     expect(screen.getByText('Waiting for a free agent')).toBeTruthy();
     expect(document.querySelector('.line')!.className).toContain('is-teaching');
+  });
+
+  it('raises no caption for tokens that arrive after an empty, not-ready render', () => {
+    const view = show({ ready: false });
+    const again = (over: Partial<typeof props>) =>
+      view.rerender(
+        <MemoryRouter>
+          <LineStrip {...props} {...over} />
+        </MemoryRouter>,
+      );
+    again({ ready: true, tokens: [token('a', { stage: 'merge', state: 'waiting', tone: 'accent' })] });
+    expect(document.querySelector('.line-cap.is-say')).toBeNull();
+    expect(document.querySelector('.line-n.is-bump')).toBeNull();
   });
 });

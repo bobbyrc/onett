@@ -5,6 +5,9 @@
   --bar-w: 88px;
   --field-max: 28rem;
   --cmd-max: 12rem;
+  --file-row-h: 26px;
+  --nudge: 2px;
+  --bar-h: 8px;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -12,7 +15,7 @@
   padding: var(--s5);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-top: 4px solid var(--tone);
+  border-top: var(--s1) solid var(--tone);
   border-radius: var(--r-lg);
   color: var(--text);
   overflow-wrap: anywhere;
@@ -121,7 +124,7 @@
   grid-template-columns: minmax(0, 1fr) auto var(--bar-w);
   gap: var(--s3);
   align-items: center;
-  min-height: 26px;
+  min-height: var(--file-row-h);
 }
 
 .ev-files code {
@@ -151,14 +154,14 @@
 
 .ev-bar {
   display: flex;
-  gap: 2px;
-  height: 8px;
+  gap: var(--nudge);
+  height: var(--bar-h);
 }
 
 .ev-bar i {
   width: calc(var(--w) * 1%);
   height: 100%;
-  border-radius: 2px;
+  border-radius: var(--nudge);
   transform-origin: left;
   animation: ev-grow var(--d-enter) var(--e-out) backwards;
 }
@@ -252,7 +255,7 @@
 }
 
 .dec-details > summary {
-  min-height: 24px;
+  min-height: var(--s5);
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;

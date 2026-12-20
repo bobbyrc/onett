@@ -1,5 +1,12 @@
 .nw {
   --nw-h: 40px;
+  --hit: 44px;
+  --stroke: 2px;
+  --shake-far: 5px;
+  --shake-near: 3px;
+  --project-max: 9rem;
+  --note-h: 1.5em;
+  --input-font: 16px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto auto;
   gap: var(--s2);
@@ -12,8 +19,8 @@
 }
 
 .nw:focus-within {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: var(--stroke) solid var(--focus);
+  outline-offset: var(--stroke);
 }
 
 .nw.is-nope {
@@ -41,13 +48,13 @@
 
 .nw .nw-project {
   height: calc(var(--nw-h) - var(--s1));
-  max-width: 9rem;
+  max-width: var(--project-max);
   border-radius: var(--r-pill);
 }
 
 .nw-note {
   grid-column: 1 / -1;
-  min-height: 1.5em;
+  min-height: var(--note-h);
   margin: 0;
   padding: 0 var(--s3);
   color: var(--muted);
@@ -80,10 +87,10 @@
 }
 
 @keyframes nw-shake {
-  20% { transform: translateX(-5px); }
-  40% { transform: translateX(5px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(3px); }
+  20% { transform: translateX(calc(-1 * var(--shake-far))); }
+  40% { transform: translateX(var(--shake-far)); }
+  60% { transform: translateX(calc(-1 * var(--shake-near))); }
+  80% { transform: translateX(var(--shake-near)); }
 }
 
 @media (max-width: 759px) {
@@ -94,7 +101,7 @@
 
   .nw .nw-input {
     grid-column: 1 / -1;
-    font-size: 16px;
+    font-size: var(--input-font);
   }
 
   .nw-kind {
@@ -104,7 +111,7 @@
 
   .nw .nw-project {
     max-width: none;
-    height: 44px;
+    height: var(--hit);
   }
 }
 

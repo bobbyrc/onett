@@ -76,8 +76,12 @@ describe('headlineFor: the needs sentence', () => {
     expect(h.sub).toBe('The daily budget is spent: no new runs start today.');
   });
 
-  it('is muted, not warn or danger, when the data is old', () => {
-    expect(headlineFor({ ...base, live: false, needs: needsOf(1) }).tone).toBe('muted');
+  it('is muted, not warn or danger, and says it may be out of date, when the data is old', () => {
+    expect(headlineFor({ ...base, live: false, needs: needsOf(1) })).toMatchObject({
+      tone: 'muted',
+      text: 'One thing needs you',
+      sub: 'Onett is not answering right now, so this may be out of date.',
+    });
   });
 });
 
@@ -98,8 +102,12 @@ describe('headlineFor: all clear', () => {
     expect(headlineFor({ ...base, costToday: 30, budget: 25 }).sub).toBe('Nothing needs you. The daily budget is spent: no new runs start today.');
   });
 
-  it('is muted when not live', () => {
-    expect(headlineFor({ ...base, live: false }).tone).toBe('muted');
+  it('does not say all clear when not live', () => {
+    expect(headlineFor({ ...base, live: false })).toMatchObject({
+      tone: 'muted',
+      text: 'Nothing needed you at last contact',
+      sub: 'Onett is not answering right now, so this may be out of date.',
+    });
   });
 });
 

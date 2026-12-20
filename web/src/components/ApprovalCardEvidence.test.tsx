@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -47,9 +47,9 @@ const change: TaskChange = {
   ],
 };
 
-function show(card: Approval, seed?: { change?: TaskChange }, props: Partial<Parameters<typeof ApprovalCard>[0]> = {}) {
+function show(card: Approval, seed?: { change?: TaskChange; noDetail?: boolean }, props: Partial<Parameters<typeof ApprovalCard>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(keys.task('t1'), detail);
+  if (!seed?.noDetail) client.setQueryData(keys.task('t1'), detail);
   if (seed?.change) client.setQueryData(keys.taskChange('t1'), seed.change);
   return render(
     <QueryClientProvider client={client}>
@@ -129,5 +129,25 @@ describe('ApprovalCard evidence', () => {
     show(approval({ kind: 'command' }));
     expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
     expect(screen.getByText('Approve a command')).toBeTruthy();
+  });
+
+  it('says not available for the review when the task did not load', async () => {
+    show(approval(), { noDetail: true });
+    const review = (await screen.findByText('Review')).closest('section') as HTMLElement;
+    expect(await within(review).findByText('not available')).toBeTruthy();
+  });
+
+  it('shows no files or checks when the pull request moved past the approved commit', () => {
+    show(approval(), { change: { ...change, head_sha: 'fffffff1234567890' } });
+    expect(screen.getByText('The pull request has a newer commit than this approval covers, so its files and checks are not shown here.')).toBeTruthy();
+    expect(screen.getByText('Files: not available')).toBeTruthy();
+    expect(screen.getByText('Checks: not available')).toBeTruthy();
+    expect(screen.queryByText('a.go')).toBeNull();
+  });
+
+  it('shows the evidence when the pull request is still at the approved commit', () => {
+    show(approval(), { change: { ...change, head_sha: 'abcdef1234567890' } });
+    expect(screen.getByText('a.go')).toBeTruthy();
+    expect(screen.queryByText(/newer commit/)).toBeNull();
   });
 });

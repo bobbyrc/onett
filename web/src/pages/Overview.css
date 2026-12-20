@@ -4,6 +4,13 @@
   --q-w: 400px;
   --pane-top: calc(var(--shell-top) + var(--s4));
   --status-w: 620px;
+  --stale-dim: 0.8;
+  --count-h: var(--s5);
+  --shift: 2px;
+  --shift-on: 6px;
+  --stamp-ring: 3px;
+  --calm-stroke: 2.5;
+  --setup-min: 200px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s5);
@@ -60,8 +67,8 @@
 .count {
   display: inline-grid;
   place-items: center;
-  min-width: 24px;
-  height: 24px;
+  min-width: var(--count-h);
+  height: var(--count-h);
   padding: 0 var(--s1);
   vertical-align: middle;
   background: var(--surface-2);
@@ -101,13 +108,13 @@
 
 .q-row:hover {
   text-decoration: none;
-  transform: translateX(2px);
+  transform: translateX(var(--shift));
 }
 
 .q-row[aria-current] {
   background: var(--surface);
   border-color: var(--tone);
-  transform: translateX(6px);
+  transform: translateX(var(--shift-on));
 }
 
 .q-kind {
@@ -166,7 +173,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 24px;
+  min-height: var(--s5);
   margin: 0;
 }
 
@@ -206,7 +213,7 @@
 
 .stamp b {
   padding: var(--s2) var(--s5);
-  border: 3px solid var(--tone);
+  border: var(--stamp-ring) solid var(--tone);
   border-radius: var(--r-md);
   background: var(--surface);
   color: var(--tone);
@@ -233,7 +240,7 @@
   height: var(--calm-icon);
   fill: none;
   stroke: var(--good);
-  stroke-width: 2.5;
+  stroke-width: var(--calm-stroke);
   stroke-linecap: round;
   stroke-linejoin: round;
 }
@@ -255,7 +262,8 @@
 }
 
 .calm p {
-  max-width: 44ch;
+  --calm-w: 44ch;
+  max-width: var(--calm-w);
   margin: 0;
   color: var(--muted);
 }
@@ -274,6 +282,16 @@
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
+}
+
+/* The checklist's heading and its first step sit one step apart. */
+.pane-first > section {
+  display: grid;
+  gap: var(--s3);
+}
+
+.pane-first h2 {
+  margin: 0;
 }
 
 /* ---- first run: the setup steps, and the strip once a project exists ---- */
@@ -298,7 +316,7 @@
 .ov-station.is-next {
   border-color: var(--go);
   color: var(--text);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--go) 18%, transparent);
+  box-shadow: 0 0 0 var(--stamp-ring) color-mix(in srgb, var(--go) 18%, transparent);
 }
 
 .ov-station-n {
@@ -344,7 +362,7 @@
 
 .ov-setup-left {
   flex: 1;
-  min-width: 200px;
+  min-width: var(--setup-min);
   font-size: var(--text-sm);
   color: var(--muted);
 }
@@ -444,7 +462,7 @@
 
 .is-stale .inbox-split,
 .is-stale .inbox-foot {
-  opacity: 0.6;
+  opacity: var(--stale-dim);
   transition: opacity var(--d-mood);
 }
 

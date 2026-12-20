@@ -53,14 +53,14 @@ const SAY_MS = 2400;
 type Decided = { need: Need; index: number; word: string; tone: Tone };
 
 /**
- * Whether the live stream is lost (down for more than LOST_MS), came back just now, or was ever
- * live on this page. The state is only set from timer callbacks, never in the effect body.
+ * Whether the live stream is lost (down for more than LOST_MS, counted from mount when it never
+ * connected) or came back just now. The state is only set from timer callbacks, never in the effect body.
  */
 function useConnection(live: boolean) {
-  const [s, setS] = useState({ everLive: live, lost: false, back: false });
+  const [s, setS] = useState({ lost: false, back: false });
   useEffect(() => {
     if (live) {
-      const settle = setTimeout(() => setS((p) => (p.everLive && !p.lost ? p : { everLive: true, lost: false, back: p.lost })), 0);
+      const settle = setTimeout(() => setS((p) => (p.lost ? { lost: false, back: true } : p)), 0);
       const quiet = setTimeout(() => setS((p) => (p.back ? { ...p, back: false } : p)), SAY_MS);
       return () => {
         clearTimeout(settle);
@@ -144,7 +144,7 @@ export function Overview() {
     costToday: stats.data?.cost_today_usd,
     budget: stats.data?.daily_budget_usd,
     paused: control.data?.paused,
-    live: live || !connection.everLive,
+    live: !(lost || stale),
     failed: (projects.isError && count === 0) || (problems.isError && !problems.data) || (approvals.isError && !approvals.data),
     unreachable,
   });
@@ -201,9 +201,9 @@ export function Overview() {
   }, [hash, needParam, setNeed]);
 
   // The keys read what the page shows now through a ref, so the listener is added only once.
-  const latest = useRef({ needs, selected, setNeed });
+  const latest = useRef({ needs, selected, setNeed, stamped: false });
   useEffect(() => {
-    latest.current = { needs, selected, setNeed };
+    latest.current = { needs, selected, setNeed, stamped: decided !== null };
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -212,7 +212,9 @@ export function Overview() {
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (document.querySelector('.modal-backdrop')) return;
       const key = event.key.toLowerCase();
-      const { needs: list, selected: current, setNeed: select } = latest.current;
+      const { needs: list, selected: current, setNeed: select, stamped } = latest.current;
+      // The stamped card still shows live buttons for a moment: no key makes a second decision.
+      if (stamped) return;
       if (key === 'j' || key === 'k') {
         if (list.length === 0) return;
         const at = current ? list.findIndex((n) => n.key === current.key) : -1;
@@ -303,6 +305,7 @@ export function Overview() {
         teaching={count === 0}
         paused={control.data?.paused ?? false}
         stale={stale || lost}
+        ready={active.data !== undefined && deployments.data !== undefined}
       />
       <div className="inbox-split">
         <div className="inbox-queue">
