@@ -1,7 +1,9 @@
-/* Tool runs and tool lines: docs/design/chat-visual.md, "Tool runs and tool lines". */
+/* Tool calls (docs/design/redesign.md, "Agent streaming, tool call"). One row per call, or per
+   group of calls: a mark that says how it went, what ran, and how long it took. Open, it shows
+   the input and the output. */
 .tl {
   min-width: 0;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
 }
 
 .tl-row {
@@ -9,27 +11,41 @@
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--chat-space-2);
+  box-sizing: border-box;
   width: 100%;
-  min-height: 26px;
-  border: 0;
-  background: none;
-  padding: 0 var(--chat-space-1);
+  min-height: 36px;
+  border: 1px solid var(--chat-border);
+  border-radius: var(--r-sm);
+  background: var(--chat-surface);
+  padding: 0 var(--chat-space-3);
   font: inherit;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   color: var(--chat-fg-faint);
   text-align: left;
   cursor: pointer;
+  transition:
+    border-color var(--d-enter) var(--e-out),
+    background-color var(--d-press) var(--e-out);
 }
 
 .tl-row:hover {
+  background: var(--surface-2);
   color: var(--chat-fg);
+}
+
+/* A call that is running has the blue edge of work that moves by itself; a failed one keeps a red one. */
+.tl-row:has(> .tl-lamp-live) {
+  border-color: var(--chat-accent);
+}
+
+.tl-row:has(> .tl-lamp-failed) {
+  border-color: color-mix(in srgb, var(--chat-danger) 55%, var(--chat-surface));
 }
 
 /* Inset, so a scroll container never clips the ring. */
 .tl-row:focus-visible {
   outline: 2px solid var(--chat-focus-ring);
   outline-offset: -2px;
-  border-radius: var(--chat-radius-sm);
 }
 
 /* The pointer is not precise on touch: the row grows to a 44px target there. */
@@ -48,6 +64,7 @@
   border-right: 1.5px solid currentColor;
   border-bottom: 1.5px solid currentColor;
   transform: rotate(-45deg);
+  transition: transform var(--d-press) var(--e-out);
 }
 
 .tl-chev.open {
@@ -55,7 +72,7 @@
 }
 
 .tl-text {
-  /* Leaves room for the lamp and chevron on the same line; the metadata wraps instead. */
+  /* Leaves room for the mark and chevron on the same line; the metadata wraps instead. */
   max-width: calc(100% - 3rem);
   display: inline-flex;
   gap: var(--chat-space-2);
@@ -67,7 +84,8 @@
 
 .tl-name {
   flex: none;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--chat-fg-strong);
 }
 
 .tl-arg {
@@ -75,7 +93,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-family: var(--chat-font-mono);
-  font-size: var(--chat-text-code);
+  font-size: var(--text-sm);
 }
 
 .tl-summary {
@@ -85,10 +103,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  color: var(--chat-fg);
 }
 
 .tl-summary.live {
-  color: var(--chat-fg);
+  color: var(--chat-fg-strong);
+  font-weight: 500;
 }
 
 /* Right-aligned and faint: "completed · 1m 44s". It wraps under the label on a narrow screen, and
@@ -96,54 +116,92 @@
 .tl-meta {
   flex: none;
   margin-left: auto;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .tl-meta-danger {
   color: var(--chat-danger);
+  font-weight: 600;
 }
 
 @media (max-width: 480px) {
   .tl-meta-more {
     display: none;
   }
+
+  /* Leave the status word its place on the row, so a plain call stays one line on a phone. */
+  .tl-text,
+  .tl-summary {
+    max-width: calc(100% - 8.5rem);
+  }
 }
 
-/* onett's lamp: a small square that switches rather than fades. The state is also in the words. */
+/* The mark, in the app's shapes: a spinner while the call runs, then a tick, or a red square if
+   it failed; a ring when there is no result to show. The words in the metadata say the same. */
 .tl-lamp {
   flex: none;
-  width: 8px;
-  height: 8px;
-  background: var(--chat-accent);
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
 }
 
 .tl-lamp-live {
-  animation: tl-lamp 1.2s steps(1, end) infinite;
+  border: 2px solid var(--chat-accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: chat-spin var(--d-mood) linear infinite;
 }
 
 .tl-lamp-done {
-  background: var(--lamp-done);
+  background: var(--good);
+  clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%);
 }
 
 .tl-lamp-failed {
+  border-radius: 2px;
   background: var(--chat-danger);
 }
 
 .tl-lamp-off {
-  background: var(--lamp-off-light);
+  border: 2px solid var(--idle);
+  border-radius: 50%;
 }
 
-@keyframes tl-lamp {
-  50% {
-    opacity: 0.3;
+/* The moment a call you watched run ends: its mark lands with a small overshoot. */
+.tl-lamp-settled {
+  animation: chat-pop var(--d-enter) var(--e-spring);
+}
+
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes chat-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Still: a filled dot, the shape of work that is moving. "running" is in the row's words. */
   .tl-lamp-live {
+    border: 0;
+    background: var(--chat-accent);
     animation: none;
+  }
+
+  .tl-lamp-settled {
+    animation: none;
+  }
+
+  .tl-row,
+  .tl-chev {
+    transition: none;
   }
 }
 
@@ -157,7 +215,8 @@
 .tl-diff {
   flex: none;
   font-family: var(--chat-font-mono);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -170,26 +229,49 @@
 }
 
 .tl-files {
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-xs);
 }
 
+/* An opened group: its calls hang from a hairline under the group's row, as quiet lines (no box
+   inside a box). */
 .tl-calls {
-  margin-left: var(--chat-space-6);
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  margin: var(--chat-space-1) 0 var(--chat-space-1) var(--chat-space-4);
+  padding-left: var(--chat-space-2);
+  border-left: 1px solid var(--chat-border);
+}
+
+.tl-calls .tl-row {
+  min-height: 28px;
+  border-color: transparent;
+  background: none;
+  padding: 0 var(--chat-space-2);
+}
+
+.tl-calls .tl-row:hover {
+  background: var(--surface-2);
+}
+
+@media (pointer: coarse) {
+  .tl-calls .tl-row {
+    min-height: 44px;
+  }
 }
 
 .tl-changed {
   list-style: none;
   margin: 0 0 var(--chat-space-1);
-  padding: 0 var(--chat-space-1);
-  font-size: var(--chat-text-sm);
+  padding: var(--chat-space-1) var(--chat-space-2);
+  font-size: var(--text-xs);
   color: var(--chat-fg-faint);
 }
 
 .tl-changed li {
   display: flex;
   gap: var(--chat-space-2);
-  min-height: 22px;
+  min-height: 24px;
   align-items: center;
 }
 
@@ -202,30 +284,40 @@
   font-family: var(--chat-font-mono);
 }
 
-/* Expanded detail: one radius-lg surface with a hairline; the input and result share it. */
+/* Expanded detail: one inset surface with a hairline; the input and the output are two labelled
+   panes of it. */
 .tl-body {
   margin: var(--chat-space-1) 0 var(--chat-space-2);
   min-width: 0;
   background: var(--chat-code-bg);
   border: 1px solid var(--chat-border);
-  border-radius: var(--chat-radius-lg);
+  border-radius: var(--r-sm);
   overflow: hidden;
+  animation: fade-in var(--d-exit) linear;
+}
+
+.tl-pane + .tl-pane {
+  border-top: 1px solid var(--chat-border);
+}
+
+.tl-pane-label {
+  padding: var(--chat-space-2) var(--chat-space-3) 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--chat-fg-faint);
 }
 
 .tl-body pre {
   margin: 0;
   background: none;
+  border: 0;
   color: var(--chat-fg);
-  padding: var(--chat-space-2) var(--chat-space-3);
-  font: var(--chat-text-code) / 1.45 var(--chat-font-mono);
+  padding: var(--chat-space-1) var(--chat-space-3) var(--chat-space-2);
+  font: var(--text-sm) / 1.5 var(--chat-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   max-height: 16rem;
   overflow: auto;
-}
-
-.tl-body pre + pre {
-  border-top: 1px solid var(--chat-border);
 }
 
 .tl-body pre:focus-visible {
@@ -235,4 +327,14 @@
 
 .tl-body pre.tl-result-error {
   color: var(--chat-danger);
+}
+
+.tl-body pre.tl-pending {
+  color: var(--chat-fg-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-body {
+    animation: none;
+  }
 }

@@ -1,5 +1,5 @@
-/* The chat composer (docs/design/chat-visual.md, "Composer"). Rules sit under .chat-page so they
-   outrank the older .composer rules in styles.css. */
+/* The chat composer (docs/design/redesign.md). One raised card: what the agent is doing (while it
+   works), the files, the field, then a footer of controls ending in Send. */
 
 /* The dock pins the composer to the bottom of the screen and carries the Jump to latest pill, which
    floats just above it whatever height the composer has. */
@@ -13,14 +13,13 @@
   width: 100%;
   max-width: var(--chat-max-width);
   margin: 0 auto;
-  padding-bottom: var(--chat-space-2);
+  padding-bottom: var(--chat-space-3);
   background: var(--chat-bg);
-  box-shadow: var(--chat-shadow-composer);
 }
 
-/* One rounded card: chips and field at the top, the footer row below, no shadow. */
+/* One rounded card, raised a little off the page: it is where the owner acts. */
 .chat-page .composer {
-  position: static;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -29,7 +28,9 @@
   padding: 0;
   background: var(--chat-surface);
   border: 1px solid var(--chat-composer-border);
-  border-radius: var(--chat-radius-xl);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  transition: border-color var(--d-enter) var(--e-out);
 }
 
 /* Typing focus is quiet: the 1px edge steps up to muted ink, no ring. A ring is for a control the
@@ -37,6 +38,46 @@
    minutes. */
 .chat-page .composer:focus-within {
   border-color: var(--chat-composer-border-focus);
+}
+
+/* While a turn runs the card's edge is the blue of work that moves by itself, and its first line
+   says who is working and what sending now does. */
+.chat-page .composer.is-working,
+.chat-page .composer.is-working:focus-within {
+  border-color: var(--chat-accent);
+}
+
+.chat-page .composer-state {
+  display: flex;
+  align-items: center;
+  gap: var(--chat-space-2);
+  margin: 0;
+  padding: var(--chat-space-3) var(--chat-space-4) 0;
+  font-size: var(--text-xs);
+  color: var(--chat-fg-faint);
+  animation: fade-in var(--d-enter) linear;
+}
+
+.chat-page .composer-state-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chat-accent);
+}
+
+/* Why there is no composer: a viewer, or a conversation that cannot take messages. */
+.chat-page .composer-off {
+  flex: none;
+  width: 100%;
+  max-width: var(--chat-max-width);
+  box-sizing: border-box;
+  margin: var(--chat-space-3) auto var(--chat-space-2);
+  padding: var(--chat-space-3) var(--chat-space-4);
+  border: 1px dashed var(--chat-field-border);
+  border-radius: var(--r-md);
+  color: var(--chat-fg-faint);
+  font-size: var(--text-sm);
 }
 
 .chat-page .composer textarea {
@@ -55,9 +96,10 @@
   background: transparent;
   color: var(--chat-fg-strong);
   font: inherit;
-  font-size: var(--chat-text-md);
+  font-size: var(--text-md);
   line-height: 1.5;
   resize: none;
+  box-shadow: none;
   overflow-y: auto;
   outline: none;
 }
@@ -76,8 +118,11 @@
 .chat-page .composer-hint {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--chat-fg-faint);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
 }
 
 .chat-page .composer-model {
@@ -87,29 +132,48 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--chat-fg-faint);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
 }
 
-/* Send and Stop: one round 32px button filled with the strong text colour; the icon says which,
-   and aria-label carries the word. */
+/* Send and Stop: one pill at the end of the footer. Send is the page's primary action, filled
+   blue. Stop is outlined red with a square; the word says which, and a phone shows the icon only
+   (aria-label carries the word there). */
 .chat-page .composer-send {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--chat-space-1);
   flex: none;
   margin-left: auto;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--chat-fg-strong);
-  color: var(--chat-surface);
+  box-sizing: border-box;
+  height: 36px;
+  min-width: 36px;
+  padding: 0 var(--chat-space-4) 0 var(--chat-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: var(--chat-accent);
+  color: var(--on-go);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    transform var(--d-press) var(--e-out),
+    opacity var(--d-press) var(--e-out);
+}
+
+.chat-page .composer-send.is-stop {
+  background: var(--chat-surface);
+  border-color: var(--chat-danger);
+  color: var(--chat-danger);
+}
+
+.chat-page .composer-send:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .chat-page .composer-send:disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 
@@ -145,10 +209,11 @@
   background: transparent;
   color: var(--chat-fg-faint);
   cursor: pointer;
+  transition: background-color var(--d-press) var(--e-out);
 }
 
 .chat-page .composer .icon-btn:hover {
-  background: var(--chat-user-bg);
+  background: var(--surface-2);
   color: var(--chat-fg-strong);
 }
 
@@ -159,7 +224,7 @@
 
 .chat-page .composer .att-chip {
   border: 1px solid var(--chat-composer-border);
-  border-radius: var(--chat-radius-md);
+  border-radius: var(--r-sm);
   background: var(--chat-user-bg);
 }
 
@@ -168,7 +233,7 @@
 }
 
 .chat-page .composer .att-thumb {
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
 }
 
 .chat-page .composer .att-remove {
@@ -182,7 +247,7 @@
   padding: 0;
   border-radius: 50%;
   color: var(--chat-fg-faint);
-  font-size: 18px;
+  font-size: var(--text-lg);
   line-height: 1;
 }
 
@@ -193,6 +258,7 @@
 
 .chat-page .composer.is-dragging {
   border-style: dashed;
+  border-color: var(--chat-accent);
 }
 
 .chat-page .composer-drop {
@@ -202,33 +268,12 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--chat-radius-xl);
+  border-radius: var(--r-lg);
   background: var(--chat-surface);
   opacity: 0.94;
+  color: var(--chat-accent);
   font-weight: 600;
   pointer-events: none;
-}
-
-/* Jump to latest: a small pill centred just above the card. It is positioned against the dock, so
-   it follows the composer however tall the card grows. Rules here outrank the base ones in Chat.css. */
-.chat-page .composer-dock .jump-latest {
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 var(--chat-space-3) 0 10px;
-  border: 1px solid var(--chat-composer-border);
-  border-radius: 999px;
-  background: var(--chat-surface);
-  color: var(--chat-fg-faint);
-  font-size: var(--chat-text-sm);
-  box-shadow: 0 1px 2px var(--chat-composer-border);
-}
-
-.chat-page .composer-dock .jump-latest:hover {
-  color: var(--chat-fg-strong);
-}
-
-.chat-page .composer-dock .jump-latest .jump-count {
-  color: var(--chat-fg-strong);
 }
 
 @media (max-width: 759px) {
@@ -244,6 +289,17 @@
     display: none;
   }
 
+  /* No room for the word: a round button a finger can hit. */
+  .chat-page .composer-send {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .chat-page .composer-send-label {
+    display: none;
+  }
+
   /* Small side margins so the card does not touch the screen edge. */
   .chat-page .composer-dock {
     padding-inline: var(--chat-space-2);
@@ -251,8 +307,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-page .composer-send {
+  .chat-page .composer,
+  .chat-page .composer-send,
+  .chat-page .composer .icon-btn {
     transition: none;
+  }
+
+  .chat-page .composer-state {
+    animation: none;
   }
 }
 
@@ -274,22 +336,22 @@
 .chat-page .menu-pop-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--chat-space-2);
   min-height: 32px;
   max-width: 100%;
   padding: 0 var(--chat-space-2);
   border: 0;
-  border-radius: var(--chat-radius-md);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--chat-fg-faint);
   font: inherit;
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
 .chat-page .menu-pop-trigger:hover,
 .chat-page .menu-pop-trigger[aria-expanded='true'] {
-  background: var(--chat-user-bg);
+  background: var(--surface-2);
   color: var(--chat-fg-strong);
 }
 
@@ -297,6 +359,13 @@
 .chat-page .menu-pop-item:focus-visible {
   outline: 2px solid var(--chat-focus-ring);
   outline-offset: 2px;
+}
+
+/* The icons keep their size when the footer is tight; only the label gives way. */
+.chat-page .menu-pop-trigger svg,
+.chat-page .composer-permission,
+.chat-page .context-ring {
+  flex: none;
 }
 
 .chat-page .menu-pop-label {
@@ -308,16 +377,17 @@
 /* Opens upward: the composer sits at the bottom of the page. */
 .chat-page .menu-pop-panel {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + var(--chat-space-2));
   left: 0;
-  z-index: 5;
+  z-index: var(--z-menu);
   min-width: 220px;
   max-width: min(320px, calc(100vw - 24px));
   padding: var(--chat-space-1);
-  border: 1px solid var(--chat-composer-border);
-  border-radius: var(--chat-radius-lg, var(--chat-radius-md));
+  border: 1px solid var(--chat-border);
+  border-radius: var(--r-md);
   background: var(--chat-surface);
-  box-shadow: var(--chat-shadow-composer);
+  box-shadow: var(--shadow-overlay);
+  animation: enter var(--d-enter) var(--e-out);
 }
 
 .chat-page .composer-right .menu-pop-panel {
@@ -328,7 +398,7 @@
 .chat-page .menu-pop-title {
   padding: var(--chat-space-1) var(--chat-space-2);
   color: var(--chat-fg-faint);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -338,9 +408,9 @@
   gap: var(--chat-space-2);
   width: 100%;
   min-height: 32px;
-  padding: 6px var(--chat-space-2);
+  padding: var(--chat-space-2);
   border: 0;
-  border-radius: var(--chat-radius-sm);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--chat-fg-strong);
   font: inherit;
@@ -349,7 +419,7 @@
 }
 
 .chat-page .menu-pop-item:hover {
-  background: var(--chat-user-bg);
+  background: var(--surface-2);
 }
 
 .chat-page .menu-pop-check {
@@ -360,12 +430,12 @@
 .chat-page .menu-pop-reset {
   margin-top: var(--chat-space-1);
   border-top: 1px solid var(--chat-composer-border);
-  border-radius: 0 0 var(--chat-radius-sm) var(--chat-radius-sm);
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
 }
 
 .chat-page .menu-pop-confirm {
   padding: var(--chat-space-2);
-  font-size: var(--chat-text-sm);
+  font-size: var(--text-sm);
 }
 
 .chat-page .menu-pop-actions {
@@ -419,5 +489,12 @@
 
   .chat-page .composer-right .menu-pop-panel {
     left: var(--chat-space-2);
+  }
+}
+
+/* Last, so it outranks the menu's own rule above: with reduced motion the menu fades and does not rise. */
+@media (prefers-reduced-motion: reduce) {
+  .chat-page .menu-pop-panel {
+    animation: fade-in var(--d-exit) linear;
   }
 }

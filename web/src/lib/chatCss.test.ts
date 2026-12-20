@@ -2,9 +2,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-// Chat surfaces read --chat-* tokens (and --lamp-* fills, which are app identity, and the layout-only
-// --composer-inset the page sets from JS) only, so contrast is
-// measured once in chat-tokens.css. The Terminal view keeps the andon-board look and is cut out by markers.
+// Chat surfaces read the app's settled tokens (docs/design/redesign.md, "Tokens") or their --chat-*
+// aliases, never a raw colour and never a name from before the redesign, so contrast is measured in
+// one place (chatContrast.test.ts) and Chat cannot drift into a second visual system.
+// The Terminal view is cut out by markers.
 const files = [
   '../pages/Chat.css',
   '../components/Transcript.css',
@@ -14,7 +15,20 @@ const files = [
   '../components/ChatState.css',
   '../components/CodeBlock.css',
   '../components/Composer.css',
+  '../components/MessageRail.css',
 ];
+
+// docs/design/redesign.md, "Names from before the redesign": new CSS does not use these.
+const LEGACY = [
+  'panel', 'panel-2', 'input', 'border', 'rule', 'board', 'board-2', 'board-3', 'board-text', 'board-muted', 'board-rule',
+  'lamp-run', 'lamp-call', 'lamp-stop', 'lamp-done', 'lamp-off', 'lamp-off-light', 'ok', 'run', 'call', 'danger', 'info',
+  'review', 'accent', 'accent-ink', 'link', 'font-cond', 'radius-card', 'radius-control', 'radius-pill', 'switch', 'topbar-h',
+];
+// The settled tokens, plus the two custom properties chat sets itself (--tone comes from the .tone-* classes).
+const SETTLED =
+  /^(chat-[\w-]+|composer-inset|sheet-bg|tone|bg|surface|surface-2|line|field|strong|text|muted|go|good|warn|bad|idle|on-go|focus|scrim|font|mono|text-(xs|sm|md|lg|xl)|s[1-7]|r-(sm|md|lg|pill)|shadow|shadow-overlay|z-(sticky|top|menu|modal)|d-(press|exit|enter|move|say|mood)|e-(out|spring|travel))$/;
+// Files this stream restyled: they also hold no raw text size and no raw duration.
+const RESTYLED = new Set(['Chat.css', 'Transcript.css', 'ToolRun.css', 'ActivityLine.css', 'ChatState.css', 'Composer.css', 'MessageRail.css']);
 
 const strip = (src: string): string =>
   src
@@ -29,12 +43,21 @@ describe('chat CSS token guard', () => {
     expect(css.indexOf('terminal-view:start')).toBeLessThan(css.indexOf('terminal-view:end'));
   });
   for (const f of files) {
-    it(`${f.split('/').pop()} has no hex colours and reads only --chat-*, --lamp-* and --composer-inset variables`, () => {
+    const name = f.split('/').pop() as string;
+    it(`${name} has no raw colour and reads only settled tokens`, () => {
       const css = strip(readFileSync(new URL(f, import.meta.url), 'utf8'));
       expect(css.match(/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/g) ?? []).toEqual([]);
-      expect(css.match(/var\(--(?!chat-|lamp-|composer-inset\b)[\w-]+/g) ?? []).toEqual([]);
-      expect(css.match(/--font-cond/g) ?? []).toEqual([]);
+      const used = [...css.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]);
+      expect(used.filter((v) => LEGACY.includes(v))).toEqual([]);
+      expect(used.filter((v) => !SETTLED.test(v))).toEqual([]);
     });
+    if (RESTYLED.has(name)) {
+      it(`${name} takes text sizes and durations from tokens`, () => {
+        const css = strip(readFileSync(new URL(f, import.meta.url), 'utf8'));
+        expect(css.match(/font-size:\s*[\d.]+(px|rem|em)/g) ?? []).toEqual([]);
+        expect(css.match(/(?<![\w.-])\d*\.?\d+m?s\b/g) ?? []).toEqual([]);
+      });
+    }
   }
 
   describe('chat-tokens.css contract', () => {

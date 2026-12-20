@@ -4,6 +4,7 @@ import { cx } from '../lib/format';
 import type { ReactNode } from 'react';
 import type { composerState } from '../lib/chatState';
 import type { StickToBottom } from '../lib/useStickToBottom';
+import { useLostContact } from './ActivityLine';
 import { JumpToLatest } from './JumpToLatest';
 import { PendingChips, type AttachmentUploads } from './ComposerAttachments';
 
@@ -31,6 +32,8 @@ export interface ComposerProps {
   autoFocus?: boolean;
   /** Files for this message; without it the composer takes text only. */
   attach?: AttachmentUploads;
+  /** Shown at the top of the card while a turn runs: who is working and what sending now does. */
+  workingNote?: string;
 }
 
 function PlusIcon() {
@@ -84,6 +87,7 @@ export function Composer({
   rightControls,
   autoFocus = false,
   attach,
+  workingNote,
 }: ComposerProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
@@ -112,7 +116,7 @@ export function Composer({
 
   return (
     <form
-      className={cx('composer', dragging && 'is-dragging')}
+      className={cx('composer', dragging && 'is-dragging', !!onStop && 'is-working')}
       onSubmit={(event) => {
         event.preventDefault();
         if (!stops) onSend();
@@ -149,6 +153,12 @@ export function Composer({
       }
     >
       {dragging ? <div className="composer-drop" aria-hidden="true">Drop files to attach</div> : null}
+      {workingNote ? (
+        <p className="composer-state">
+          <span className="composer-state-mark fx-live" aria-hidden="true" />
+          {workingNote}
+        </p>
+      ) : null}
       {attach ? <PendingChips uploads={attach} /> : null}
       <label className="sr-only" htmlFor="composer">
         {label}
@@ -219,10 +229,12 @@ export function Composer({
             onClick={() => onStop?.()}
           >
             <StopIcon />
+            <span className="composer-send-label">{buttonLabel}</span>
           </button>
         ) : (
           <button type="submit" className="composer-send" aria-label="Send" disabled={sendDisabled}>
             <SendIcon />
+            <span className="composer-send-label">Send</span>
           </button>
         )}
       </div>
@@ -247,11 +259,15 @@ export function ComposerArea(props: {
   leftControls?: ReactNode;
   rightControls?: ReactNode;
   attach?: AttachmentUploads;
+  /** Who answers, capitalised: "Orchestrator", or a task agent's role such as "Implementer". */
+  who: string;
   /** The reader's position in the transcript, for the Jump to latest pill. */
   stick?: StickToBottom;
 }) {
   const { state } = props;
-  if (!state.enabled) return state.note ? <p className="muted small">{state.note}</p> : null;
+  // While contact is lost the cached "working" may be stale, so the card does not claim it.
+  const lost = useLostContact();
+  if (!state.enabled) return state.note ? <p className="composer-off">{state.note}</p> : null;
   return (
     <div className="composer-dock">
       {props.stick && !props.stick.atBottom ? (
@@ -274,6 +290,7 @@ export function ComposerArea(props: {
         rightControls={props.rightControls}
         onStop={props.working ? props.onStop : undefined}
         stopping={props.stopping}
+        workingNote={props.working && !lost ? `${props.who} is working. A message you send now waits for its turn.` : undefined}
         hint={
           props.working
             ? 'Enter to send · Shift+Enter for a new line · Esc stops the current turn'
