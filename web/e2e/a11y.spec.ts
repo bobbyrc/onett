@@ -92,7 +92,7 @@ test.describe('keyboard, desktop', () => {
     await page.goto('/deploys');
     await expect(page.getByText('You don’t have access to deploys.')).toBeVisible();
     await page.locator('.filter-bar select').selectOption('onett');
-    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('healthy', { exact: true })).toBeVisible();
     await expect(page.getByText('You don’t have access to deploys.')).toHaveCount(0);
 
     await page.context().setOffline(true);
@@ -160,7 +160,7 @@ test.describe('keyboard, desktop', () => {
     await retry.focus();
     await expect(retry).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByText('healthy')).toBeVisible();
+    await expect(page.getByText('healthy', { exact: true })).toBeVisible();
     await expect(page.getByText('Could not load deploys.')).toHaveCount(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflow).toBe(false);

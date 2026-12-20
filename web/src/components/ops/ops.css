@@ -1,0 +1,480 @@
+/* The Operations pages' shared pieces (Deploys, Signals, Friction, Loops, Triggers): the page's
+   one-sentence verdict, filters with counts, the loading skeleton, the load-problem note, the
+   journey track, and the small parts of a dense table cell. Tokens only (docs/design/redesign.md). */
+
+/* ---- the shape of a tone, outside a pill ---- */
+
+/* The same five shapes the status pill draws (dot, tick, triangle, square, ring), for places a
+   pill does not fit: a track node, the verdict. It carries its own .tone-* class, which sets
+   --tone. Always beside words. */
+.ops-mark {
+  display: inline-block;
+  flex: none;
+  width: var(--s3);
+  height: var(--s3);
+  border-radius: 50%;
+  background: var(--tone, var(--idle));
+}
+
+.ops-mark.tone-muted {
+  background: none;
+  border: 2px solid var(--tone, var(--idle));
+}
+
+.ops-mark.tone-ok {
+  border-radius: 0;
+  clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%);
+}
+
+.ops-mark.tone-warn,
+.ops-mark.tone-accent {
+  border-radius: 0;
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+
+.ops-mark.tone-danger {
+  border-radius: 2px;
+}
+
+/* ---- the verdict: the one sentence that answers "is this all right?" ---- */
+
+/* p.ops-verdict, to outrank the .tone-* class's own colour whatever order the files load in. */
+p.ops-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  margin: 0 0 var(--s4);
+  font-size: var(--text-lg);
+  line-height: 1.3;
+  /* The words stay ink; only the mark and a stopped or waiting sentence take the tone. */
+  color: var(--strong);
+}
+
+.ops-verdict > .ops-mark {
+  align-self: center;
+}
+
+.ops-verdict-main {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ops-verdict.tone-danger .ops-verdict-main,
+.ops-verdict.tone-warn .ops-verdict-main {
+  color: var(--tone);
+}
+
+.ops-verdict-rest {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- filters: the project picker and chips that carry their counts ---- */
+
+.ops-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3) var(--s4);
+  margin-bottom: var(--s4);
+}
+
+.ops-filters > .filter-bar,
+.ops-filters > .chip-row {
+  margin-bottom: 0;
+}
+
+/* A select as wide as its longest project name still fits a phone: the bar never outgrows the row. */
+.ops-filters > .filter-bar {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Chips sit on the same line as a 36px select, centred on it. */
+.ops-filters > .chip-row,
+.ops-filters > .segmented {
+  align-self: flex-end;
+}
+
+.ops-filters .chip {
+  min-height: var(--s6);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.ops-chip-n {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.segmented .ops-chip-n {
+  margin-left: var(--s1);
+}
+
+/* ---- loading: a skeleton in the shape of a table ---- */
+
+.ops-skel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+/* The line a loaded page's verdict takes, and under it the line of a row of filters. */
+.ops-skel-say {
+  display: flex;
+  align-items: center;
+  height: calc(var(--text-lg) * 1.3);
+  margin-bottom: var(--s4);
+}
+
+.ops-skel-say + .ops-skel-say {
+  height: var(--s6);
+}
+
+.ops-skel-say > .ops-skel-bar {
+  width: 16rem;
+  max-width: 60%;
+}
+
+.ops-skel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: center;
+  /* One table row: 9px padding and a 15px line at 1.5, twice for a two-line cell. */
+  min-height: calc(var(--s7) + var(--s3));
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+.ops-skel-row:last-child {
+  border-bottom: 0;
+}
+
+.ops-skel-bar {
+  height: var(--s3);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  animation: ops-skel var(--d-mood) ease-in-out infinite alternate;
+}
+
+.ops-skel-row > .ops-skel-bar:nth-child(2) {
+  width: 60%;
+}
+
+.ops-skel-row > .ops-skel-bar:nth-child(3) {
+  width: 80%;
+}
+
+@keyframes ops-skel {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* ---- a load problem, and how old the data on screen is ---- */
+
+.ops-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 0 var(--s4);
+}
+
+.ops-problem p {
+  margin: 0;
+}
+
+.ops-problem-words {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.ops-problem-words > :first-child {
+  color: var(--strong);
+  font-weight: 600;
+}
+
+.ops-stale {
+  margin: 0 0 var(--s3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+/* ---- the journey track: a release's stages, left to right ---- */
+
+.ops-track {
+  --node: var(--s6);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-track-sm {
+  --node: var(--s5);
+  max-width: 22rem;
+}
+
+.ops-track-step {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--s1);
+  min-width: 0;
+  text-align: center;
+}
+
+.ops-track-node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--node);
+  height: var(--node);
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.ops-track-label {
+  max-width: 100%;
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* The stage the release is at, or stopped at, is the one in ink. */
+.ops-track-step[data-state='now'] .ops-track-label,
+.ops-track-step[data-state='stopped'] .ops-track-label {
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.ops-track-step[data-state='done'] .ops-track-node {
+  border-color: color-mix(in srgb, var(--good) 55%, var(--line));
+}
+
+.ops-track-step[data-state='now'] .ops-track-node {
+  border-color: var(--go);
+  box-shadow: 0 0 0 var(--s1) color-mix(in srgb, var(--go) 18%, transparent);
+}
+
+.ops-track-step[data-state='stopped'] .ops-track-node {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 var(--s1) color-mix(in srgb, var(--bad) 18%, transparent);
+}
+
+/* The belt runs from this node's edge to the next node's edge. */
+.ops-track-belt {
+  position: absolute;
+  top: calc(var(--node) / 2 - var(--s1) / 2);
+  left: calc(50% + var(--node) / 2);
+  width: calc(100% - var(--node));
+  height: var(--s1);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ops-track-belt i {
+  display: block;
+  height: 100%;
+}
+
+.ops-track-belt[data-belt='done'] i {
+  background: color-mix(in srgb, var(--good) 55%, var(--line));
+}
+
+/* Work is passing along this stretch right now: dashes travel towards the next stage. */
+.ops-track-belt[data-belt='moving'] i {
+  width: calc(100% + var(--s5));
+  margin-left: calc(-1 * var(--s5));
+  background: repeating-linear-gradient(90deg, transparent 0 var(--s4), var(--go) var(--s4) var(--s5));
+  animation: ops-belt var(--d-move) linear infinite;
+}
+
+@keyframes ops-belt {
+  to {
+    transform: translateX(var(--s5));
+  }
+}
+
+/* ---- parts of a dense table cell ---- */
+
+/* A second, quieter line under a cell's value. */
+/* `.table tbody td` in front outranks the shared rule that keeps mono text in a cell on one line. */
+.ops-sub,
+.table tbody td .ops-sub {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ops-name {
+  display: block;
+  font-weight: 600;
+  color: var(--strong);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A number in a column: right-aligned in tabular figures, so magnitude reads by length. */
+.table th.ops-num,
+.table td.ops-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A cell that stacks several lines (a state with its reason and links). */
+.ops-stack {
+  display: grid;
+  justify-items: start;
+  gap: var(--s2);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ops-stack p {
+  margin: 0;
+}
+
+.ops-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+
+/* Long text an agent or a command wrote: its own line breaks kept, clamped by the Clamped
+   component (.is-clamped), opened with its toggle. */
+.ops-long {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+.ops-long.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.ops-long.ops-long-bad {
+  color: var(--bad);
+}
+
+/* How far through its interval something is: a thin bar that fills until the next run is due. */
+.ops-cadence {
+  display: block;
+  width: calc(var(--s7) * 2);
+  max-width: 100%;
+  height: var(--s1);
+  margin-top: var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ops-cadence i {
+  display: block;
+  height: 100%;
+  background: var(--tone, var(--idle));
+  transform-origin: left;
+  transform: scaleX(var(--fill, 0));
+  transition: transform var(--d-move) var(--e-out);
+}
+
+/* Wraps a status pill whose state just changed, so .fx-attention's ring follows the pill's shape. */
+.ops-attn {
+  display: inline-flex;
+  border-radius: var(--r-pill);
+}
+
+/* The way back from a detail page to its list. */
+.ops-back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--s5);
+  margin-bottom: var(--s2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.ops-back:hover {
+  color: var(--strong);
+}
+
+/* Why a control is not offered to this person. */
+.ops-why {
+  margin: 0 0 var(--s4);
+  font-size: var(--text-sm);
+}
+
+/* What an action just did, said once in a line. */
+.ops-said {
+  margin: 0 0 var(--s3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ops-skel-bar,
+  .ops-track-belt[data-belt='moving'] i {
+    animation: none;
+  }
+
+  .ops-cadence i {
+    transition: none;
+  }
+}
+
+@media (max-width: 759px) {
+  /* In a stacked card a number sits at the right of its label like every other value. */
+  .table td.ops-num {
+    text-align: left;
+  }
+
+  /* A cell that stacks lines keeps its label in a fixed column and its lines beside it. */
+  .table td.ops-cell-stack {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: start;
+    justify-content: initial;
+  }
+
+  .ops-skel-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .ops-skel-row > .ops-skel-bar:nth-child(n + 3) {
+    display: none;
+  }
+
+  .ops-links {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
