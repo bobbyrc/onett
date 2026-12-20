@@ -105,6 +105,8 @@ export function WorkedToggle({
  * 1m 02s". A turn that succeeded shows no line here: the transcript shows its WorkedToggle, which
  * collapses that turn's work. One polite live region whose text changes only at
  * those transitions: the ticking numbers sit in aria-hidden spans and the spoken text is coarse.
+ * Three dots move at the end of the working line while output is arriving, and stop once the run
+ * has been quiet for STALL_HINT_MS.
  */
 export function ActivityLine({
   run,
@@ -183,7 +185,7 @@ export function ActivityLine({
       role="status"
       aria-live="polite"
     >
-      <span className="activity-lamp" aria-hidden="true" />
+      <span className="activity-lamp fx-live" aria-hidden="true" />
       <span className="activity-text">
         {started ? 'Working' : `${label} is working`}
         {started ? <span aria-hidden="true"> · {formatDuration(now - started.getTime())}</span> : null}
@@ -203,6 +205,13 @@ export function ActivityLine({
           </span>
         ) : null}
       </span>
+      {stalled ? null : (
+        <span className="activity-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
     </p>
   );
 }
