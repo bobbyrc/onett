@@ -69,7 +69,8 @@ export function AgentEditor({
   version: string;
   /** What each harness type offers for model, effort and permission mode, keyed by type. */
   harnessChoices?: Record<string, HarnessChoices>;
-  onDone: () => void;
+  /** Called after a successful save with the saved agent's name. */
+  onDone: (name: string) => void;
   onCancel: () => void;
   /** Called when a save is refused, so the owner of `version` can reload the document. */
   onSaveError: () => void;
@@ -102,6 +103,14 @@ export function AgentEditor({
 
   const update = (patch: Partial<AgentForm>) => setForm((prev) => ({ ...prev, ...patch }));
 
+  /** The reason a new agent's name cannot be used, or null. Shared by blur and submit. */
+  const nameProblem = (raw: string): string | null => {
+    const name = raw.trim();
+    if (!name) return 'A name is required.';
+    if (existing.some((a) => a.name === name)) return `An agent named "${name}" already exists.`;
+    return null;
+  };
+
   const chooseStart = (name: string) => {
     setStartFrom(name);
     const source = existing.find((a) => a.name === name);
@@ -114,12 +123,19 @@ export function AgentEditor({
     setForm({ ...start, name: form.name });
   };
 
+  const cancel = () => {
+    // Unsaved typing is only dropped after the owner says so.
+    const changed = JSON.stringify(form) !== JSON.stringify(initial);
+    if (changed && !window.confirm('Discard your changes to this agent?')) return;
+    onCancel();
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const name = form.name.trim();
     if (mode === 'new') {
-      if (!name) return setNameError('A name is required.');
-      if (existing.some((a) => a.name === name)) return setNameError(`An agent named "${name}" already exists.`);
+      const problem = nameProblem(form.name);
+      if (problem) return setNameError(problem);
     }
     setNameError(null);
     setFailure(null);
@@ -127,7 +143,7 @@ export function AgentEditor({
     save.mutate(
       { version, changes: saveChanges({ ...form, name, args }) },
       {
-        onSuccess: onDone,
+        onSuccess: () => onDone(name),
         onError: (err) => {
           setFailure(err);
           onSaveError();
@@ -137,128 +153,147 @@ export function AgentEditor({
   };
 
   return (
-    <form ref={formRef} className="card agent-editor" onSubmit={submit} aria-label={mode === 'new' ? 'New agent' : `Edit ${form.name}`}>
+    <form ref={formRef} className="card agent-editor fx-enter" onSubmit={submit} aria-label={mode === 'new' ? 'New agent' : `Edit ${form.name}`}>
       <h2 className="agent-editor-title">{mode === 'new' ? 'New agent' : <>Edit <span className="mono">{form.name}</span></>}</h2>
 
-      {mode === 'new' ? (
+      <fieldset className="agent-editor-group">
+        <legend>Who it is</legend>
+        {mode === 'new' ? (
+          <div className="agent-editor-row">
+            <Field
+              label="Name"
+              hint={nameError ? <span className="field-error">{nameError}</span> : 'The role name that tasks are routed to.'}
+            >
+              <input
+                type="text"
+                name="name"
+                autoComplete="off"
+                autoFocus
+                required
+                aria-invalid={nameError !== null}
+                value={form.name}
+                onChange={(event) => {
+                  update({ name: event.target.value });
+                  if (nameError) setNameError(null);
+                }}
+                onBlur={() => setNameError(nameProblem(form.name))}
+              />
+            </Field>
+            <Field label="Start from" hint="Copies another agent's settings and prompt.">
+              <select value={startFrom} onChange={(event) => chooseStart(event.target.value)}>
+                <option value="">Blank</option>
+                {existing.map((a) => (
+                  <option key={a.name} value={a.name}>
+                    {agentLabel(a)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        ) : null}
+
+        <Field label="Title" hint="A readable name for the role, shown above the key. Optional.">
+          <input type="text" value={form.title} onChange={(event) => update({ title: event.target.value })} />
+        </Field>
+
+        <Field label="Description">
+          <input type="text" value={form.description} onChange={(event) => update({ description: event.target.value })} />
+        </Field>
+      </fieldset>
+
+      <fieldset className="agent-editor-group">
+        <legend>What it runs on</legend>
         <div className="agent-editor-row">
-          <Field label="Name" hint={nameError ?? 'The role name that tasks are routed to.'}>
-            <input
-              type="text"
-              name="name"
-              autoComplete="off"
-              autoFocus
-              required
-              aria-invalid={nameError !== null}
-              value={form.name}
-              onChange={(event) => update({ name: event.target.value })}
-            />
-          </Field>
-          <Field label="Start from" hint="Copies another agent's settings and prompt.">
-            <select value={startFrom} onChange={(event) => chooseStart(event.target.value)}>
-              <option value="">Blank</option>
-              {existing.map((a) => (
-                <option key={a.name} value={a.name}>
-                  {agentLabel(a)}
+          <Field label="Harness" hint="Which configured harness runs this agent.">
+            <select required value={form.harness} onChange={(event) => setForm((prev) => switchHarness(prev, event.target.value, typeOf))}>
+              <option value="">Choose a harness</option>
+              {harnessOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>
           </Field>
+          <Field
+            label="Model"
+            hint={choices.models.length > 0 ? "Pick one of the harness's models or type another. Empty for its default." : 'Leave empty for the harness default.'}
+          >
+            <input
+              type="text"
+              autoComplete="off"
+              list={choices.models.length > 0 ? modelListId : undefined}
+              value={form.model}
+              onChange={(event) => update({ model: event.target.value })}
+            />
+          </Field>
+          {choices.models.length > 0 ? (
+            <datalist id={modelListId}>
+              {choices.models.map((c) => (
+                <option key={c.value} value={c.value} label={c.label} />
+              ))}
+            </datalist>
+          ) : null}
+          <Field label="Effort" hint={choices.efforts.length > 0 ? 'Reasoning effort.' : "Reasoning effort, in the harness's words. Empty for its default."}>
+            <ChoiceInput list={choices.efforts} value={form.effort} onChange={(effort) => update({ effort })} />
+          </Field>
+          <Field
+            label="Permission mode"
+            hint={choices.permission_modes.length > 0 ? 'Permission mode or sandbox.' : "Permission mode or sandbox, in the harness's words. Empty for its default."}
+          >
+            <ChoiceInput list={choices.permission_modes} value={form.permissionMode} onChange={(permissionMode) => update({ permissionMode })} />
+          </Field>
         </div>
-      ) : null}
+      </fieldset>
 
-      <Field label="Title" hint="A readable name for the role, shown above the key. Optional.">
-        <input type="text" value={form.title} onChange={(event) => update({ title: event.target.value })} />
-      </Field>
+      <fieldset className="agent-editor-group">
+        <legend>What it reads and may use</legend>
+        <div className="agent-editor-row">
+          <Field label="Context" hint="Files the agent reads, one path per line.">
+            <textarea rows={3} spellCheck={false} className="mono" value={form.context.join('\n')} onChange={(event) => update({ context: event.target.value.split('\n') })} />
+          </Field>
+          <Field label="Tools" hint="Tool rules the agent may use, one per line.">
+            <textarea rows={3} spellCheck={false} className="mono" value={form.tools.join('\n')} onChange={(event) => update({ tools: event.target.value.split('\n') })} />
+          </Field>
+        </div>
 
-      <Field label="Description">
-        <input type="text" value={form.description} onChange={(event) => update({ description: event.target.value })} />
-      </Field>
+        <Field label="Args" hint="One per line.">
+          <textarea rows={3} value={form.args.join('\n')} onChange={(event) => update({ args: event.target.value.split('\n') })} />
+        </Field>
+      </fieldset>
 
-      <div className="agent-editor-row">
-        <Field label="Harness" hint="Which configured harness runs this agent.">
-          <select required value={form.harness} onChange={(event) => setForm((prev) => switchHarness(prev, event.target.value, typeOf))}>
-            <option value="">Choose a harness</option>
-            {harnessOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
+      <fieldset className="agent-editor-group">
+        <legend>Prompt</legend>
+        <Field label="Prompt">
+          <select value={form.promptMode} onChange={(event) => update({ promptMode: event.target.value as AgentForm['promptMode'] })}>
+            <option value="text">Write the prompt here</option>
+            <option value="ref">Use a prompt reference</option>
           </select>
         </Field>
-        <Field
-          label="Model"
-          hint={choices.models.length > 0 ? "Pick one of the harness's models or type another. Empty for its default." : 'Leave empty for the harness default.'}
-        >
-          <input
-            type="text"
-            autoComplete="off"
-            list={choices.models.length > 0 ? modelListId : undefined}
-            value={form.model}
-            onChange={(event) => update({ model: event.target.value })}
-          />
-        </Field>
-        {choices.models.length > 0 ? (
-          <datalist id={modelListId}>
-            {choices.models.map((c) => (
-              <option key={c.value} value={c.value} label={c.label} />
-            ))}
-          </datalist>
-        ) : null}
-        <Field label="Effort" hint={choices.efforts.length > 0 ? 'Reasoning effort.' : "Reasoning effort, in the harness's words. Empty for its default."}>
-          <ChoiceInput list={choices.efforts} value={form.effort} onChange={(effort) => update({ effort })} />
-        </Field>
-        <Field
-          label="Permission mode"
-          hint={choices.permission_modes.length > 0 ? 'Permission mode or sandbox.' : "Permission mode or sandbox, in the harness's words. Empty for its default."}
-        >
-          <ChoiceInput list={choices.permission_modes} value={form.permissionMode} onChange={(permissionMode) => update({ permissionMode })} />
-        </Field>
-      </div>
-
-      <div className="agent-editor-row">
-        <Field label="Context" hint="Files the agent reads, one path per line.">
-          <textarea rows={3} spellCheck={false} className="mono" value={form.context.join('\n')} onChange={(event) => update({ context: event.target.value.split('\n') })} />
-        </Field>
-        <Field label="Tools" hint="Tool rules the agent may use, one per line.">
-          <textarea rows={3} spellCheck={false} className="mono" value={form.tools.join('\n')} onChange={(event) => update({ tools: event.target.value.split('\n') })} />
-        </Field>
-      </div>
-
-      <Field label="Args" hint="One per line.">
-        <textarea rows={3} value={form.args.join('\n')} onChange={(event) => update({ args: event.target.value.split('\n') })} />
-      </Field>
-
-      <Field label="Prompt">
-        <select value={form.promptMode} onChange={(event) => update({ promptMode: event.target.value as AgentForm['promptMode'] })}>
-          <option value="text">Write the prompt here</option>
-          <option value="ref">Use a prompt reference</option>
-        </select>
-      </Field>
-      {form.promptMode === 'ref' ? (
-        <Field label="Prompt reference" hint="A built-in as builtin:name, or a path to a Markdown file.">
-          <input type="text" required autoComplete="off" value={form.promptRef} onChange={(event) => update({ promptRef: event.target.value })} />
-        </Field>
-      ) : (
-        <Field label="Instructions">
-          <textarea
-            rows={10}
-            required
-            spellCheck={false}
-            className="mono"
-            value={form.promptText}
-            onChange={(event) => update({ promptText: event.target.value })}
-          />
-        </Field>
-      )}
+        {form.promptMode === 'ref' ? (
+          <Field label="Prompt reference" hint="A built-in as builtin:name, or a path to a Markdown file.">
+            <input type="text" required autoComplete="off" value={form.promptRef} onChange={(event) => update({ promptRef: event.target.value })} />
+          </Field>
+        ) : (
+          <Field label="Instructions">
+            <textarea
+              rows={10}
+              required
+              spellCheck={false}
+              className="mono"
+              value={form.promptText}
+              onChange={(event) => update({ promptText: event.target.value })}
+            />
+          </Field>
+        )}
+      </fieldset>
 
       <AgentSaveFailure error={failure} />
-      <div className="row-actions">
-        <Button type="submit" variant="primary" disabled={save.isPending}>
-          {mode === 'new' ? 'Create agent' : 'Save agent'}
-        </Button>
-        <Button variant="ghost" onClick={onCancel}>
+      <div className="agent-editor-footer">
+        <Button variant="ghost" onClick={cancel}>
           Cancel
+        </Button>
+        <Button type="submit" variant="primary" disabled={save.isPending}>
+          {save.isPending ? 'Saving…' : mode === 'new' ? 'Create agent' : 'Save agent'}
         </Button>
       </div>
     </form>

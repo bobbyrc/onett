@@ -1,24 +1,142 @@
-/* Users: rules moved from styles.css, unchanged. */
+/* Users: who can sign in, and what each may do. A short table, so the page is kept narrow. */
+
+.users-page {
+  max-width: 960px;
+}
+
+.users-lede {
+  margin: calc(-1 * var(--s2)) 0 var(--s5);
+}
 
 /* The add-user sheet: its fields sit in a row that wraps on a phone. */
 .users-add {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--s4);
+  padding: var(--s5);
+  margin-bottom: var(--s5);
+}
+
+.users-add-title {
+  font-size: var(--text-lg);
 }
 
 .users-form-row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--s4);
 }
 
 .users-form-row .field {
-  flex: 1 1 180px;
+  flex: 1 1 200px;
 }
 
 /* The users table: centre each cell's contents so the name and date line up with the controls. */
 .users-table .table td {
   vertical-align: middle;
+}
+
+/* A row that has just been added rises into place. */
+.users-table .table tbody tr {
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+.users-you {
+  margin-left: var(--s2);
+}
+
+.users-role {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.users-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+}
+
+.users-row-actions .why {
+  max-width: 34ch;
+}
+
+/* The new-password form under a row's actions. */
+.users-password {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 320px;
+  margin-top: var(--s3);
+  white-space: normal;
+}
+
+.users-password .form-footer {
+  padding-top: var(--s2);
+  border-top: 0;
+}
+
+.users-row-error {
+  max-width: 44ch;
+  white-space: normal;
+}
+
+/* What each role may do, under the table. */
+.users-roles {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--s1) var(--s4);
+  margin: var(--s5) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.users-roles dt {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.users-roles dd {
+  margin: 0;
+}
+
+.users-skel {
+  display: grid;
+  gap: var(--s2);
+}
+
+.users-skel .skel {
+  height: 52px;
+}
+
+.users-confirm p {
+  margin: 0 0 var(--s4);
+}
+
+@media (max-width: 759px) {
+  .users-add {
+    padding: var(--s4);
+  }
+
+  .users-role {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .users-row-actions {
+    justify-content: flex-end;
+  }
+
+  .users-password {
+    max-width: none;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .users-table .table tbody tr {
+    animation: fade-in var(--d-exit) linear;
+  }
 }

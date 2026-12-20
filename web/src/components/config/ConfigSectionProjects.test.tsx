@@ -128,7 +128,7 @@ describe('project settings map', () => {
 
   it('opens the subsection that contains a refused-save problem', () => {
     render(undefined, problemsByPath([{ path: 'projects.onett.intake[0].name', message: 'must be set' }]));
-    const setup = button('Issues');
+    const setup = button('Issues has problems');
     expect(setup.getAttribute('aria-expanded')).toBe('true');
     const issuesSection = [...host.querySelectorAll('.project-subsection')].find((section) => section.textContent?.includes('Issues'));
     expect(issuesSection?.querySelector('.config-field')).not.toBeNull();

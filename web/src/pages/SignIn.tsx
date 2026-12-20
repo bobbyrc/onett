@@ -4,9 +4,10 @@ import { checkAuthState, setUp, signIn } from '../auth';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Field } from '../components/Field';
-import { errorMessage } from '../lib/format';
+import { cx, errorMessage } from '../lib/format';
 import { usePageTitle } from '../lib/pageTitle';
 import { setupCodeFromHash } from '../lib/setupCode';
+import './settings.css';
 import './SignIn.css';
 
 const MIN_PASSWORD = 12;
@@ -32,8 +33,13 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
   const [checkingCreate, setCheckingCreate] = useState(false);
   const [checkTimedOut, setCheckTimedOut] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  // Field checks start only after the reader has left a field, so typing is not interrupted by a warning.
+  const [passwordLeft, setPasswordLeft] = useState(false);
+  const [confirmLeft, setConfirmLeft] = useState(false);
   const checkID = useRef(0);
   const creating = mode === 'setup';
+  const passwordShort = creating && passwordLeft && password !== '' && password.length < MIN_PASSWORD;
+  const confirmWrong = creating && confirmLeft && confirm !== '' && confirm !== password;
   usePageTitle(creating ? 'Create the owner account' : 'Sign in');
   // `onett open` puts the setup code after # in the address. It is read once, then removed
   // from the address bar so it does not stay in the page's address.
@@ -163,20 +169,32 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
 
   return (
     <div className="connect">
-      <div className="card connect-card auth-card">
-        <p className="muted pending-status" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
-        <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
-        <span className="auth-wordmark">
+      <main className="auth">
+        <span className={cx('auth-wordmark', (busy || checkingCreate) && 'is-working')}>
           <BrandMark />
           onett
         </span>
-        <h1>{creating ? 'Create the owner account' : 'Sign in'}</h1>
+        <p className="auth-tagline">A software factory that runs by itself.</p>
+        <div className="card connect-card auth-card fx-enter">
+          <p className="muted pending-status" role="status" aria-live="polite" aria-atomic="true">{statusMessage}</p>
+          <form onSubmit={(event) => void submit(event)} aria-busy={busy}>
+            {creating ? (
+              <ol className="auth-steps" aria-label="Setting up onett">
+                <li aria-current="step"><span className="auth-step-n">1</span>Create the owner account</li>
+                <li><span className="auth-step-n">2</span>Add a project</li>
+                <li><span className="auth-step-n">3</span>Give it a first task</li>
+              </ol>
+            ) : null}
+            <h1>{creating ? 'Create the owner account' : 'Sign in'}</h1>
 
         {needsLink ? (
-          <p className="muted">
-            On the machine running onett, run <code>onett open</code>. If it prints a link, open that link in this
-            browser.
-          </p>
+          <>
+            <ol className="auth-howto">
+              <li>On the machine running onett, run <code>onett open</code>.</li>
+              <li>If it prints a link, open that link in this browser.</li>
+            </ol>
+            <p className="muted small">Already have the link? Paste it into this tab’s address bar; this page picks it up.</p>
+          </>
         ) : (
           <>
             {creating ? (
@@ -186,7 +204,7 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
               </p>
             ) : null}
             {!creating && expired ? <p className="muted">Your session ended. Sign in again.</p> : null}
-            {notice ? <p className="muted">{notice}</p> : null}
+            {notice ? <p className="auth-notice">{notice}</p> : null}
             <Field
               label="Username"
               hint={creating ? 'Lowercase letters, digits, dots, dashes and underscores.' : undefined}
@@ -201,7 +219,16 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                 onChange={(event) => setUsername(event.target.value)}
               />
             </Field>
-            <Field label="Password" hint={creating ? `At least ${MIN_PASSWORD} characters.` : undefined}>
+            <Field
+              label="Password"
+              hint={
+                passwordShort ? (
+                  <span className="field-error">Use at least {MIN_PASSWORD} characters. This one has {password.length}.</span>
+                ) : creating ? (
+                  `At least ${MIN_PASSWORD} characters.`
+                ) : undefined
+              }
+            >
               <input
                 type="password"
                 name="password"
@@ -209,10 +236,15 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                 required
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
+                onBlur={() => setPasswordLeft(true)}
+                aria-invalid={passwordShort || undefined}
               />
             </Field>
             {creating ? (
-              <Field label="Confirm password">
+              <Field
+                label="Confirm password"
+                hint={confirmWrong ? <span className="field-error">The passwords do not match.</span> : undefined}
+              >
                 <input
                   type="password"
                   name="confirm"
@@ -220,15 +252,19 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
                   required
                   value={confirm}
                   onChange={(event) => setConfirm(event.target.value)}
+                  onBlur={() => setConfirmLeft(true)}
+                  aria-invalid={confirmWrong || undefined}
                 />
               </Field>
             ) : null}
 
             {error ? (
               <p className="error-line" role="alert">
-                {error === 'This setup link didn’t work.' ? (
-                  <>This setup link didn’t work. Run <code>onett open</code> on the machine running onett, then open the link it gives you.</>
-                ) : error}
+                <span>
+                  {error === 'This setup link didn’t work.' ? (
+                    <>This setup link didn’t work. Run <code>onett open</code> on the machine running onett, then open the link it gives you.</>
+                  ) : error}
+                </span>
               </p>
             ) : null}
             {uncertainCreate || (checkingCreate && slow) ? (
@@ -241,8 +277,9 @@ export function SignIn({ setup, expired }: { setup: boolean; expired: boolean })
             </Button>
           </>
         )}
-        </form>
-      </div>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }

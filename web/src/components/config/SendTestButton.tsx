@@ -31,7 +31,12 @@ export function SendTestButton({
       </Button>
       {disabledReason ? <span className="muted small"> {disabledReason}</span> : null}
       <span role="status" className="send-test-result">
-        {result?.ok ? <span className="small"> Sent. Check that it arrived.</span> : null}
+        {result?.ok ? (
+          <span className="st tone-ok">
+            <span className="st-mark" aria-hidden="true" />
+            Sent. Check that it arrived.
+          </span>
+        ) : null}
         {result && !result.ok ? <span className="error-line small"> Failed: {result.error}</span> : null}
         {test.error ? <span className="error-line small"> Failed: {errorMessage(test.error)}</span> : null}
       </span>

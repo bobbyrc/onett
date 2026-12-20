@@ -199,6 +199,15 @@ const SCENES: Scene[] = [
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_entry' },
   { route: '/config?section=projects&entry=onett', variant: 'default', name: 'config_project_advanced', press: 'Advanced' },
   { route: '/config?section=channels', variant: 'default', name: 'config_channels' },
+  // Settings: the other Config views, a plain group, what a viewer sees, and the named confirmation.
+  { route: '/config?section=limits', variant: 'default', name: 'config_limits' },
+  { route: '/config?section=limits&find=timeout', variant: 'default', name: 'config_find' },
+  { route: '/config?mode=setup', variant: 'default', name: 'config_setup' },
+  { route: '/config?mode=yaml', variant: 'default', name: 'config_yaml' },
+  { route: '/config?mode=secrets', variant: 'default', name: 'config_secrets' },
+  { route: '/config?mode=visual', variant: 'viewer', name: 'config_readonly' },
+  { route: '/agents', variant: 'viewer', name: 'agents_readonly' },
+  { route: '/users', variant: 'default', name: 'users_remove', press: 'Remove' },
   // Extra shots for data shapes and empty states the plain routes do not show.
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'default', name: 'task_detail_gave_up' },
   { route: `/tasks/${d.IDS.gaveUpTask}`, variant: 'viewer', name: 'task_detail_gave_up_viewer' },
