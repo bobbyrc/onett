@@ -2,6 +2,7 @@
 // also reads a blocked task's reason to tell a failed release (and a rollback) from an ordinary block.
 import type { Problem, Task } from '../types';
 import { shortTime } from './activity';
+import { approvalSubject } from './approvals';
 import { humanize } from './format';
 import { loopLabel } from './loopLabel';
 import type { Need } from './needs';
@@ -66,7 +67,7 @@ export function needWords(need: Need, task: Task | undefined, now: number): Need
     if (task) risk = task.risk ? `${task.risk} risk` : 'unrated risk';
     return {
       kind,
-      title: approval.title,
+      title: approvalSubject(approval),
       meta: keep([approval.project, task?.pr_number ? `PR #${task.pr_number}` : '', risk]),
       age: `asked ${rel(approval.created_at)}`,
       tone: 'accent',

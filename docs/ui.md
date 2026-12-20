@@ -103,7 +103,8 @@ page file therefore wins a tie against a shared rule.
 - **Markdown**: marked + dompurify. A fenced code block gets a header bar with its language (or "text"), a Copy button (copies the raw code; "Copied" shows for 1.5 s) and a Wrap toggle (`aria-pressed`; long lines scroll sideways by default). Colours come from highlight.js, loaded on first use as a separate chunk (`src/lib/hljsCore.ts`: go, js/ts, json, bash, yaml, diff, python, sql, css, html/xml, markdown); other languages stay plain. The highlighter runs on the block's text and its output is sanitised again, allowing only `<span class="hljs-*">`. Token colours are `--tok-*` variables in `CodeBlock.css`, for light and dark.
 - **ApprovalCard**: a decision card, shared by the Inbox's open decision and the Approvals page.
   Under the title: status, kind, project, task, PR and when requested. Then the evidence: why onett
-  asks (risk badge, matched rules, reason), what changed (summary and files from
+  asks (risk badge, matched rules, and the reason unless it is a merge approval whose task and
+  risk are loaded: that reason only repeats the risk and adds a bare PR link), what changed (summary and files from
   `GET /tasks/{id}/change`, "not available" when unknown), the checks ("No checks reported" when
   empty), the reviewer's summary and the one commit the approval covers ("a new push withdraws
   it"), then an optional note and Approve merge (or Approve) and Reject. A decided card has no
@@ -356,7 +357,7 @@ time on a phone. The tab title is "Inbox · onett".
   most tasks first, then failing loops, then blocked goals, each oldest first), then approvals,
   oldest first. A row is a link and shows a mark, what kind of thing it is ("Approve this merge",
   "A task is blocked", "A release was rolled back", "3 tasks blocked", "2 loops are failing", "A
-  goal is blocked"), its title, and small facts: the project, the PR number and "medium risk" for an approval; the
+  goal is blocked"), its title (a merge approval's without its leading "Merge: ", which the kind already says; the card's heading keeps the full title), and small facts: the project, the PR number and "medium risk" for an approval; the
   project and "attempt 1 of 3" for a problem. When it was asked or went wrong ("asked 5m ago",
   "told you 10:36") is the row's tooltip. A row that arrives after the first load fades in (a problem also draws the eye); a row
   that is decided keeps its place for a moment (see Deciding). Below the list a hint names the
@@ -366,7 +367,7 @@ time on a phone. The tab title is "Inbox · onett".
   (`need`); with no `need` the first is open. Choosing a row moves focus to the card's title.
   - **An approval** (`ApprovalCard`, shared with the Approvals page): what it asks, then the
     evidence, then the buttons. Under the title: the project, the PR (a link) and the risk. **Why onett asks you**: each rule that matched, with the risk level as an outlined pill, and
-    the approval's reason. **What changed**: the task's summary and the list of changed files with
+    the approval's reason (hidden for a merge approval once the task and its risk are loaded: it only repeats them and adds a bare PR link). **What changed**: the task's summary and the list of changed files with
     their added and removed lines and a bar, from `GET /tasks/{id}/change` (ten files, then
     "Show all N files"; a path is cut in the middle with the whole path on hover; "The list was cut
     at N files. There are more." when the daemon cut it). When onett does not know the files the
@@ -375,7 +376,7 @@ time on a phone. The tab title is "Inbox · onett".
     heading; a check that is failed, running or skipped says so in words, and one that is not
     passed never counts as passed; "Checks: not available" when unknown, "No checks reported" when
     the list is empty. **Review**: the reviewer's summary (three lines, then "show more"), or "No
-    review yet". Then "Your approval covers commit 9f3c1a7 on PR #297. A new push withdraws it.",
+    reviewer notes for the approved commit 9f3c1a7." Then "Your approval covers commit 9f3c1a7 on PR #297. A new push withdraws it.",
     an optional note, and **Approve merge** (**Approve** for other kinds) and **Reject** (asks to
     confirm). "Open the task's whole story" links to the task page. A viewer sees the evidence and no buttons.
     A change that is not a merge has no files or checks. The change is read only while the card is

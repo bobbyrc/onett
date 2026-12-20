@@ -42,6 +42,9 @@ jobs:
       - name: go test
         run: mise exec -- go test -race -count=1 ./...
 
+      - name: Test dogfood self-update with stubs
+        run: bash examples/dogfood/update_test.sh
+
   web:
     name: Web typecheck, test, build
     runs-on: ubuntu-latest
