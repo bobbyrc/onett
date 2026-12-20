@@ -11,10 +11,11 @@ import { cx } from '../lib/format';
 import { headlineFor } from '../lib/headline';
 import { doneToday, placeTasks, shippedToday } from '../lib/line';
 import { useNow } from '../lib/clock';
+import { useConnection } from '../lib/connection';
 import { buildNeeds } from '../lib/needs';
 import { usePageTitle } from '../lib/pageTitle';
 import type { Tone } from '../lib/status';
-import { formatDateTime, formatDuration, parseTime } from '../lib/time';
+import { formatDateTime, parseTime } from '../lib/time';
 import { useFlip } from '../lib/useFlip';
 import { isUnreachable } from '../lib/verdict';
 import { useParamState } from '../useParamState';
@@ -36,58 +37,14 @@ import { LIST_REFRESH_MS, useApprovals, useControl, useDeployments, useProjects,
 import type { OnettEvent, Problem } from '../types';
 import type { Need } from '../lib/needs';
 
-export { RunItem } from '../components/RunItem';
-
 const ACTIVITY_LIMIT = 100;
 /** Rows shown before "Show all": enough to see what just happened without burying the page. */
 const ACTIVITY_SHOWN = 10;
 const ACTIVE = 'queued,running,review,awaiting_approval,merged,deploying,blocked';
 const DONE_LIMIT = 100;
 /** How long the stamp ("Approved") covers a decided card before the next decision opens. */
-const STAMP_MS = 700;
-/** The live stream has to be down this long before the page says the connection is lost. */
-const LOST_MS = 5000;
-/** How long "Back online" stays. */
-const SAY_MS = 2400;
-
+const STAMP_MS = 560;
 type Decided = { need: Need; index: number; word: string; tone: Tone };
-
-/**
- * Whether the live stream is lost (down for more than LOST_MS, counted from mount when it never
- * connected) or came back just now. The state is only set from timer callbacks, never in the effect body.
- */
-function useConnection(live: boolean) {
-  const [s, setS] = useState({ lost: false, back: false });
-  useEffect(() => {
-    if (live) {
-      const settle = setTimeout(() => setS((p) => (p.lost ? { lost: false, back: true } : p)), 0);
-      const quiet = setTimeout(() => setS((p) => (p.back ? { ...p, back: false } : p)), SAY_MS);
-      return () => {
-        clearTimeout(settle);
-        clearTimeout(quiet);
-      };
-    }
-    const down = setTimeout(() => setS((p) => ({ ...p, lost: true, back: false })), LOST_MS);
-    return () => clearTimeout(down);
-  }, [live]);
-  return s;
-}
-
-/** The note while the live stream is down: how old what is on screen is, counting up. */
-function LostNote({ since }: { since: number }) {
-  const [tick, setTick] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setTick(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
-  return (
-    <Callout tone="info">
-      {Number.isFinite(since)
-        ? `Connection lost. This is what onett knew ${formatDuration(tick - since)} ago. Reconnecting…`
-        : 'Connection lost. Reconnecting…'}
-    </Callout>
-  );
-}
 
 export function Overview() {
   const owner = useCan('administer');
@@ -286,10 +243,6 @@ export function Overview() {
           <Callout tone="info">
             Not updated since {shortTime(new Date(oldest), now)}. onett is not answering; this is what it last said.
           </Callout>
-        ) : lost ? (
-          <LostNote since={oldest} />
-        ) : connection.back ? (
-          <Callout tone="muted">Back online. Catching up.</Callout>
         ) : null}
         {stale ? null : <ErrorLine error={projects.error ?? problems.error ?? approvals.error ?? runs.error ?? active.error} />}
         {count ? <OwnerUnreachableBanner /> : null}
@@ -332,14 +285,12 @@ export function Overview() {
               })}
             </ul>
             {listsLoaded && shown.length === 0 ? <p className="q-none">Nothing right now.</p> : null}
-            {shown.length > 0 ? (
-              <p className="q-keys" aria-hidden="true">
-                <kbd>J</kbd>
-                <kbd>K</kbd> next and previous · <kbd>N</kbd> new work
-              </p>
-            ) : null}
+            <p className="q-keys" aria-hidden="true">
+              <kbd>J</kbd>
+              <kbd>K</kbd> next and previous · <kbd>N</kbd> new work
+            </p>
           </section>
-          <MovingList projects={count === 0 && projects.isError ? undefined : projects.data} tokens={tokens} runs={runs.data ?? []} now={now} showProjectAction={setupDismissed || !owner} />
+          <MovingList projects={count === 0 && projects.isError ? undefined : projects.data} tokens={tokens} runs={runs.data ?? []} showProjectAction={setupDismissed || !owner} />
         </div>
         <DecisionPane
           need={selected}
@@ -352,6 +303,22 @@ export function Overview() {
           backTo={backTo}
         />
       </div>
+      {/* Below here is the app's own: the prototype's page ends with the split above. */}
+      <p className="inbox-track-toggle">
+        <span>The line</span>
+        <button
+          type="button"
+          className="link-button small"
+          aria-expanded={track === '1'}
+          aria-controls="line-track"
+          onClick={() => {
+            setTrack(track === '1' ? '' : '1');
+            if (track !== '1') document.getElementById('line')?.scrollIntoView({ block: 'nearest' });
+          }}
+        >
+          {track === '1' ? 'Hide the track' : 'Show the track'}
+        </button>
+      </p>
       <SetupChecklist form="strip" dismissed={setupDismissed} onDismiss={() => setSetupDismissed(true)} />
       <div className="inbox-foot">
         <HeartbeatCard />

@@ -67,7 +67,7 @@ describe('TaskDetail stopped tasks', () => {
   it('shows a Stopped section with the cancel reason', () => {
     show({ status: 'cancelled', blocked_reason: 'cancelled: it waited' });
     expect(screen.getByRole('heading', { name: 'Stopped' })).toBeTruthy();
-    expect(screen.getByText('Cancelled.', { selector: '.task-now strong' })).toBeTruthy();
+    expect(screen.getByText('Cancelled.', { selector: '.task-pill' })).toBeTruthy();
     expect(screen.getByText('It waited')).toBeTruthy();
     expect(screen.queryByText('Needs you')).toBeNull();
   });
@@ -78,7 +78,7 @@ describe('TaskDetail stopped tasks', () => {
       { id: 'r3', role: 'senior-engineer', status: 'failed', started_at: '2026-11-05T03:00:00Z' },
     ] as Run[];
     show({ status: 'failed' });
-    expect(screen.getByText('Failed after its attempts.', { selector: '.task-now strong' })).toBeTruthy();
+    expect(screen.getByText('Failed after its attempts.', { selector: '.task-pill' })).toBeTruthy();
     expect(screen.getByText('new error', { selector: '.blocked-reason-text' })).toBeTruthy();
   });
   it('shows blocked time and the error, with the Overview toggle words', () => {

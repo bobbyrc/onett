@@ -53,10 +53,11 @@
 .journey {
   position: relative;
   container-type: inline-size;
-  padding: var(--s5) var(--s3) var(--s4);
+  padding: var(--s5) var(--s3);
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
 }
 .journey-rail {
   display: grid;
@@ -70,7 +71,7 @@
   display: grid;
   justify-items: center;
   align-content: start;
-  gap: var(--s2);
+  gap: var(--s1);
   min-width: 0;
   padding: 0 var(--s1);
   text-align: center;
@@ -118,7 +119,8 @@
   overflow-wrap: anywhere;
 }
 .journey-step.is-passed .journey-label {
-  color: var(--text);
+  color: var(--strong);
+  font-weight: 600;
 }
 .journey-step.is-current .journey-label,
 .journey-step.is-stopped .journey-label {

@@ -14,11 +14,11 @@ const SHAPE: Record<Tone, 'dot' | 'tick' | 'tri' | 'sq' | 'ring'> = {
   muted: 'ring',
 };
 
-/** A small mark for a state. It is decorative: the words beside it say the state. */
-export function Shape({ tone, live = false, className }: { tone: Tone; live?: boolean; className?: string }) {
+/** A small mark for a state. It is decorative: the words beside it say the state. `spin`: an agent or a check is working right now. */
+export function Shape({ tone, live = false, spin = false, className }: { tone: Tone; live?: boolean; spin?: boolean; className?: string }) {
   return (
     <span
-      className={cx('ib-shape', `tone-${tone}`, live && 'fx-live', className)}
+      className={cx('ib-shape', `tone-${tone}`, live && 'fx-live', spin && 'is-spin', className)}
       data-shape={SHAPE[tone]}
       aria-hidden="true"
     />

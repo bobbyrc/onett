@@ -112,6 +112,7 @@ tab bar), `--z-menu` 20, `--z-modal` 30, `--z-skip` 40.
 | `--d-press` | 90ms | hover and press |
 | `--d-exit` | 160ms | something leaves |
 | `--d-enter` | 320ms | something appears |
+| `--d-card` | 420ms | a card or a queue row arrives (`card-in`), or slides to its new place |
 | `--d-move` | 720ms | something travels to its next place |
 | `--d-say` | 2400ms | a caption says what happened, then leaves |
 | `--d-mood` | 800ms | a large area changes colour (connection lost, paused) |
@@ -147,7 +148,7 @@ height.
 | `--strip-h` | the strip that says the line is paused: 37px (52px on a phone) while it shows, else 0 |
 | `--subnav-h` | the row of the section's pages: 45px, or 0 when the section has one page |
 | `--tabbar-h` | the phone's bottom tab bar: 56px plus `--safe-bottom`; 0 on a wide screen |
-| `--main-pad-top`, `--main-pad-bottom` | the page's own padding (28/48px; 16/24px on a phone) |
+| `--main-pad-top`, `--main-pad-bottom` | the page's own padding (32/48px; 16/24px on a phone) |
 | `--shell-top` | where a sticky element sticks: `top: calc(var(--shell-top) + 16px)` |
 | `--shell-bottom` | what a bar fixed to the bottom must clear |
 | `--shell-offset` | everything the shell takes from the height: a one-screen page is `calc(100dvh - var(--shell-offset))` |
@@ -327,6 +328,27 @@ Checks also go missing (unknown) when the reading is older than three passes of 
 the loop that watches each PR: a paused project is one way that happens. So "not available" can
 appear on a task that showed checks a minute ago, and the card must not keep showing the old ones
 as current.
+
+## Fidelity pass
+
+A later pass set the built pages beside the prototypes scene by scene and closed the gaps. What
+it settled, beyond values:
+
+- **One line-state item** in the top bar ("Line running", "Line paused", "Offline") replaces the
+  separate live dot and pause label; the button says "Pause the line" or "Resume the line".
+- **`--mood`** (a registered colour property on `.app`, set from `data-mood`) colours the brand
+  mark's lit segment and the line's dashes, and `--glow` sets how strong the open track's glow is.
+- **The connection banner** is the shell's, on every page, not the Inbox's.
+- **The home page's first screen is the prototype's**: headline and new-work bar, the nine-stage
+  strip, the queue with "Moving by itself" as compact rows, the open decision. The app's own
+  pieces (the track toggle, setup strip, Orchestrator, Activity) sit below it. A live run's card
+  and its Cancel moved to the task's page.
+- **The task page opens as the prototype does**: back, state pill, title, decision, journey,
+  Story beside Agent output; the facts, runs and actions follow.
+- **Kept from the app** where it carries more than the prototype: the row of a section's pages
+  and the counts on links; five phone tabs (with the prototype's icons); underlined links; 44px
+  touch targets; the note field and the PR link on an approval; wording that describes what
+  onett really does; the Chat page's list of conversations and its composer controls.
 
 ## Deliberately out
 

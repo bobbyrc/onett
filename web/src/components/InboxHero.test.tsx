@@ -22,11 +22,10 @@ describe('InboxHero', () => {
     expect(screen.getByText('Inbox:', { exact: false }).className).toContain('sr-only');
   });
 
-  it('shows the line and each fact', () => {
+  it('shows each fact on one line, and leaves the line state to the top bar', () => {
     render(<InboxHero headline={base} />);
-    expect(screen.getByText('Line running')).toBeTruthy();
-    expect(screen.getByText('5 in flight')).toBeTruthy();
-    expect(screen.getByText('8 queued')).toBeTruthy();
+    expect(screen.queryByText('Line running')).toBeNull();
+    expect(document.querySelector('.hero-sub')?.textContent).toContain('5 in flight · 8 queued');
   });
 
   it('shows the note only when there is one', () => {

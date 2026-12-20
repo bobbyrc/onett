@@ -1,4 +1,4 @@
-// One live run on the Overview board: its title, how long it has run, and a bar showing whether
+// One live run, on its task's page: its title, how long it has run, and a bar showing whether
 // output is still flowing.
 import { Link } from 'react-router-dom';
 import { useCan } from '../auth';

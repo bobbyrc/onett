@@ -15,7 +15,7 @@ export interface Stage {
 export const STAGES: readonly Stage[] = [
   { key: 'queued', name: 'Queued', what: 'Waiting for a free agent' },
   { key: 'run', name: 'Agent run', what: 'An agent writes the change in its own copy' },
-  { key: 'pr', name: 'PR', what: 'Onett commits, pushes and opens the pull request' },
+  { key: 'pr', name: 'PR open', what: 'Onett commits, pushes and opens the pull request' },
   { key: 'ci', name: 'CI', what: "The project's checks run" },
   { key: 'review', name: 'Review', what: 'A reviewer agent reads the change' },
   { key: 'merge', name: 'Merge', what: 'Low risk merges by itself; risky waits for you' },
@@ -215,7 +215,8 @@ export function captionFor(prev: LineToken | undefined, next: LineToken): Captio
   return null;
 }
 
-export const TRACK = { tokenH: 44, pitch: 50, cap: 3, labelH: 28, pad: 8 } as const;
+// One lane for every project, as on the prototype's map: a token names its project itself.
+export const TRACK = { tokenH: 62, pitch: 68, cap: 3, labelH: 8, pad: 8 } as const;
 
 export interface PlacedToken {
   token: LineToken;
@@ -253,7 +254,7 @@ export function layoutTrack(tokens: LineToken[]): TrackLayout {
   const { labelH, pitch, pad, cap } = TRACK;
   const cells = new Map<string, number[]>();
   tokens.forEach((token, index) => {
-    const key = `${token.project}\u0000${token.stage}`;
+    const key = token.stage;
     const cell = cells.get(key);
     if (cell) cell.push(index);
     else cells.set(key, [index]);
@@ -270,7 +271,7 @@ export function layoutTrack(tokens: LineToken[]): TrackLayout {
     return ta.id < tb.id ? -1 : ta.id > tb.id ? 1 : 0;
   };
 
-  const projects = [...new Set(tokens.map((token) => token.project))].sort((a, b) => a.localeCompare(b));
+  const projects = tokens.length > 0 ? [''] : [];
   const lanes: TrackLane[] = [];
   const placed: PlacedToken[] = new Array(tokens.length);
   const more: TrackMore[] = [];
@@ -281,7 +282,7 @@ export function layoutTrack(tokens: LineToken[]): TrackLayout {
     let rows = 1;
     let count = 0;
     for (const stage of STAGES) {
-      const cell = cells.get(`${project}\u0000${stage.key}`);
+      const cell = cells.get(stage.key);
       if (!cell) continue;
       count += cell.length;
       rows = Math.max(rows, Math.min(cell.length, cap));
@@ -290,7 +291,7 @@ export function layoutTrack(tokens: LineToken[]): TrackLayout {
     lanes.push({ project, top, height, count });
 
     for (const stage of STAGES) {
-      const cell = cells.get(`${project}\u0000${stage.key}`);
+      const cell = cells.get(stage.key);
       if (!cell) continue;
       const sorted = [...cell].sort(order);
       const col = stageIndex(stage.key);

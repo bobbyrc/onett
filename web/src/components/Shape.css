@@ -13,3 +13,9 @@
 .ib-shape[data-shape='tri'] { clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
 .ib-shape[data-shape='tick'] { clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%); }
 .ib-shape[data-shape='sq'] { border-radius: 2px; }
+/* An agent or a check is working: the dot becomes a spinner. Still, it is a ring with a gap. */
+.ib-shape.is-spin { background: none; border: 2px solid var(--tone); border-top-color: transparent; border-radius: 50%; animation: ib-spin 0.8s linear infinite; }
+@keyframes ib-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) {
+  .ib-shape.is-spin { animation: none; }
+}

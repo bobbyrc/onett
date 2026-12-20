@@ -1,3 +1,4 @@
+import { releaseFailure } from '../lib/needWords';
 import { Link, useParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { Deployment, Run, Task } from '../types';
@@ -8,20 +9,25 @@ import { BlockedReason } from '../components/BlockedReason';
 import { Callout } from '../components/Callout';
 import { IdChip } from '../components/IdChip';
 import { ListSkeleton } from '../components/ListSkeleton';
+import { LogViewer } from '../components/LogViewer';
 import { LoadProblem } from '../components/LoadProblem';
 import { NotFound, isNotFound } from '../components/NotFound';
 import { Markdown } from '../components/Markdown';
 import { PageHeader } from '../components/PageHeader';
 import { RelTime } from '../components/RelTime';
 import { RiskBadge } from '../components/RiskBadge';
+import { RunItem } from '../components/RunItem';
+import { Shape } from '../components/Shape';
 import { StageTrack } from '../components/StageTrack';
 import { StatusPill } from '../components/StatusPill';
 import { Table, type Column } from '../components/Table';
 import { TaskStory } from '../components/TaskStory';
 import { CancelTaskButton, RetryTaskControl } from '../components/TaskActions';
 import { formatCost, safeHref, shortSha } from '../lib/format';
+import { isPulsing, toneFor } from '../lib/status';
 import { elapsedMs, formatDuration, formatRelative, parseTime } from '../lib/time';
 import { NO_REASON } from '../lib/taskWhy';
+import { axisMinutes } from '../lib/runbar';
 import { journeyOf } from '../lib/taskJourney';
 import { taskNow } from '../lib/taskNow';
 import { taskStory } from '../lib/taskStory';
@@ -82,7 +88,6 @@ export function TaskDetail() {
   const newestFirst = [...notes].reverse();
   const lastAttempt =
     ['queued', 'running', 'review', 'awaiting_approval'].includes(task.status) && task.attempts >= task.max_attempts;
-  const kicker = [task.kind, task.project, agentLabel(task.role)].filter(Boolean).join(' · ');
   // The task's deploys, newest first; the newest one says where the release is.
   const mine = (deployments.data ?? []).filter((d) => d.task_id === task.id);
   const newest: Deployment | undefined = [...mine].sort(
@@ -102,16 +107,47 @@ export function TaskDetail() {
     </>
   );
 
+  const tone = toneFor('task', task.status);
+  // The newest run's output sits beside the story; the Runs list below has every run.
+  const newestRun = [...runs].sort((x, y) => (parseTime(y.started_at)?.getTime() ?? 0) - (parseTime(x.started_at)?.getTime() ?? 0))[0];
+  const prHref = safeHref(task.pr_url);
+  const liveRuns = runs.filter((run) => run.status === 'running' || run.status === 'starting');
+
+  const rolled = releaseFailure(task.blocked_reason);
   return (
-    <>
-      <PageHeader
-        title={
-          <>
-            {task.title} <StatusPill status={task.status} />
-          </>
-        }
-        actions={task.status === 'blocked' ? null : actions}
-      />
+    <div className="task-page">
+      <Link className="btn btn-secondary task-back" to="/">
+        Inbox
+      </Link>
+      <div className="task-head">
+        <p className={`task-pill tone-${tone}`}>
+          <Shape tone={tone} live={isPulsing('task', task.status)} />
+          {/* A stopped task's reason is in the card below; the pill only names the state. */}
+          {task.status === 'blocked' ? (rolled ? (rolled.rolledBackTo ? 'Rolled back' : 'Release failed') : 'Blocked') : said.now}
+        </p>
+        <PageHeader title={task.title} />
+        <p className="task-meta muted">
+          <span>
+            {task.project}
+            {task.pr_number ? (
+              <>
+                {' · '}
+                {prHref ? (
+                  <a href={prHref} target="_blank" rel="noopener noreferrer">
+                    PR #{task.pr_number}
+                  </a>
+                ) : (
+                  `PR #${task.pr_number}`
+                )}
+              </>
+            ) : null}
+            {' · '}
+            {task.risk ? `${task.risk} risk` : 'unrated risk'}
+            {task.role ? ` · ${agentLabel(task.role)}` : ''}
+          </span>
+          {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
+        </p>
+      </div>
       <LoadProblem
         error={detail.error}
         hasData
@@ -123,61 +159,77 @@ export function TaskDetail() {
         missing=""
         onRetry={() => void detail.refetch()}
       />
-      <p className="task-meta muted">
-        <span>
-          {kicker} · from {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
-        </span>
-        <IdChip id={task.id} />
-        {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
-      </p>
+      {needsYou ? (
+        <section className="task-needs" aria-label={task.status === 'blocked' && !canOperate ? 'Waiting on an operator' : 'Needs you'}>
+          {task.status === 'blocked' ? (
+            <article className="dec tone-danger">
+              <header className="dec-head">
+                <h2 className="dec-kind">
+                  <Shape tone="danger" /> {canOperate ? 'Needs you' : 'Waiting on an operator'}
+                </h2>
+              </header>
+              <BlockedReason title={blockedTitle} detail={task.blocked_detail}>
+                {task.blocked_reason || NO_REASON}
+              </BlockedReason>
+              {canOperate ? (
+                <ul className="task-choices">
+                  <li>
+                    <RetryTaskControl taskId={task.id} primary />
+                    <p>
+                      Puts the task back in the queue with its attempts reset. Reviews of the old attempt that have not finished are cancelled. A note
+                      you add is given to the next agent.
+                    </p>
+                  </li>
+                  <li>
+                    <CancelTaskButton taskId={task.id} />
+                    <p>
+                      Stops the task: its live runs stop, its pending approvals are rejected and its subtasks are cancelled. You can still retry it
+                      later.
+                    </p>
+                  </li>
+                </ul>
+              ) : (
+                <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
+              )}
+            </article>
+          ) : null}
+          {queuedInPausedProject ? <Callout tone="muted">This project is paused in onett.yaml, so queued work will not start.</Callout> : null}
+          {pendingApprovals.map((approval) => (
+            <ApprovalCard key={approval.id} approval={approval} showTask={false} heading="h2" />
+          ))}
+        </section>
+      ) : null}
       <section className="task-journey" aria-label="Where this task is">
         <StageTrack key={task.id} journey={journey} variant="full" settled={deployments.data !== undefined || deployments.isError} />
-        <p className="task-now">
-          <strong>{said.now}</strong>
-          {said.next ? <span>{said.next}</span> : null}
-        </p>
+        {said.next ? <p className="task-now">{said.next}</p> : null}
       </section>
       {task.status === 'queued' && task.waiting_on?.length
         ? task.waiting_on.map((depId) => <WaitingFor key={depId} id={depId} />)
         : null}
+      <div className="task-cols">
+        <Section title="Story" className="task-story task-panel">
+          <TaskStory entries={story} live={journey.motion === 'moving'} />
+          {deployments.isError ? <p className="muted small">Deploys could not be loaded, so the story may miss them.</p> : null}
+        </Section>
+        <Section title="Agent output" className="task-log task-panel">
+          {newestRun ? (
+            <>
+              <LogViewer runId={newestRun.id} active={newestRun.status === 'running' || newestRun.status === 'starting'} />
+              <p className="small">
+                <Link to={`/runs/${newestRun.id}`}>Open this run</Link>
+              </p>
+            </>
+          ) : (
+            <p className="muted">{task.status === 'queued' ? 'No agent has run this task yet.' : 'No output: no agent ran this task.'}</p>
+          )}
+        </Section>
+      </div>
 
       <div className="task-body">
         <div className="task-main">
-          {needsYou ? (
-            <Section title={task.status === 'blocked' && !canOperate ? 'Waiting on an operator' : 'Needs you'} className="task-needs">
-              {task.status === 'blocked' ? (
-                <>
-                  <BlockedReason title={blockedTitle} detail={task.blocked_detail}>
-                    {task.blocked_reason || NO_REASON}
-                  </BlockedReason>
-                  {canOperate ? (
-                    <ul className="task-choices">
-                      <li>
-                        <RetryTaskControl taskId={task.id} primary />
-                        <p>
-                          Puts the task back in the queue with its attempts reset. Reviews of the old attempt that have not finished are cancelled. A note
-                          you add is given to the next agent.
-                        </p>
-                      </li>
-                      <li>
-                        <CancelTaskButton taskId={task.id} />
-                        <p>
-                          Stops the task: its live runs stop, its pending approvals are rejected and its subtasks are cancelled. You can still retry it
-                          later.
-                        </p>
-                      </li>
-                    </ul>
-                  ) : (
-                    <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
-                  )}
-                </>
-              ) : null}
-              {queuedInPausedProject ? (
-                <Callout tone="muted">This project is paused in onett.yaml, so queued work will not start.</Callout>
-              ) : null}
-              {pendingApprovals.map((approval) => (
-                <ApprovalCard key={approval.id} approval={approval} showTask={false} />
-              ))}
+          {task.status !== 'blocked' && (canCancel || canRetry) ? (
+            <Section title="Actions" className="task-actions">
+              <div className="page-actions">{actions}</div>
             </Section>
           ) : null}
           {task.status === 'cancelled' || task.status === 'failed' ? (
@@ -192,10 +244,6 @@ export function TaskDetail() {
                 <Markdown text={task.summary} />
               </Section>
             ) : null}
-            <Section title="Story" className="task-story">
-              <TaskStory entries={story} live={journey.motion === 'moving'} />
-              {deployments.isError ? <p className="muted small">Deploys could not be loaded, so the story may miss them.</p> : null}
-            </Section>
             {notes.length > 0 ? (
               <Section title={`Attempt notes (${notes.length})`} className="task-notes">
                 {newestFirst.map((n, i) => (
@@ -212,6 +260,14 @@ export function TaskDetail() {
               </Section>
             ) : null}
             <Section title="Runs">
+              {/* A run that is going now: how long, whether output still flows, and Cancel. */}
+              {liveRuns.length > 0 ? (
+                <ul className="run-list task-live-runs">
+                  {liveRuns.map((run) => (
+                    <RunItem key={run.id} run={run} scale={axisMinutes(Math.max(0, ...liveRuns.map((r) => now - (parseTime(r.started_at)?.getTime() ?? now))))} now={now} inLane />
+                  ))}
+                </ul>
+              ) : null}
               <RunsTable runs={runs} status={task.status} />
             </Section>
             {children.length > 0 ? (
@@ -290,7 +346,7 @@ export function TaskDetail() {
           </SpecItem>
         </dl>
       </div>
-    </>
+    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// A run with no task is a chat turn: Runs and Overview name it for the agent, with no task chip and
+// A run with no task is a chat turn: Runs and the live-run card name it for the agent, with no task chip and
 // no "Loading task…". A run with a task still shows its task title.
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,7 +13,7 @@ vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof i
 vi.mock('../auth', async (importOriginal) => ({ ...(await importOriginal<typeof import('../auth')>()), useCan: () => true }));
 
 import { Runs } from './Runs';
-import { RunItem } from './Overview';
+import { RunItem } from '../components/RunItem';
 import { RunDetail } from './RunDetail';
 import { Route, Routes } from 'react-router-dom';
 

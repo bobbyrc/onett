@@ -1,7 +1,7 @@
 // The line: nine stages with live counts and, opened, the track of task tokens under them.
 // One object, top to bottom: the row (always there), the track (when open), the list of the tasks
 // at the chosen stage (when a stage is chosen).
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cx } from '../lib/format';
 import { STAGES, stageCounts, type LineToken, type StageKey } from '../lib/line';
@@ -56,12 +56,65 @@ function useLineEvents(tokens: LineToken[], ready: boolean) {
   return useSyncExternalStore(store.subscribe, store.getState);
 }
 
+const SPARK_MS = 720;
+const SPARK_EASE = 'cubic-bezier(0.6, 0, 0.2, 1)';
+
+/** A task moved on: a spark travels from the stage it left to the one it reached, which then flashes. Decoration only. */
+function spark(root: HTMLElement, from: StageKey, to: StageKey, tone: string) {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  if (typeof Element.prototype.animate !== 'function') return;
+  const a = root.querySelector(`[data-stage="${from}"] .ib-node`);
+  const b = root.querySelector(`[data-stage="${to}"] .ib-node`);
+  if (!a || !b) return;
+  const ra = a.getBoundingClientRect();
+  const rb = b.getBoundingClientRect();
+  if (ra.width === 0 || rb.width === 0) return;
+  const dot = document.createElement('span');
+  dot.className = `line-spark tone-${tone}`;
+  dot.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(dot);
+  const half = 6;
+  const at = (x: number, y: number, scale: number) => `translate(${x - half}px, ${y - half}px) scale(${scale})`;
+  const anim = dot.animate(
+    [
+      { transform: at(ra.left + ra.width / 2, ra.top + ra.height / 2, 0.6) },
+      { transform: at((ra.left + rb.left) / 2 + ra.width / 2, Math.min(ra.top, rb.top) - 14 + half, 1.4), offset: 0.5 },
+      { transform: at(rb.left + rb.width / 2, rb.top + rb.height / 2, 0.6) },
+    ],
+    { duration: SPARK_MS, easing: SPARK_EASE },
+  );
+  anim.onfinish = () => {
+    dot.remove();
+    b.classList.remove('is-hit');
+    void (b as HTMLElement).offsetWidth; // restart the flash when a second spark lands
+    b.classList.add('is-hit');
+  };
+  anim.oncancel = () => dot.remove();
+}
+
+/** Sends a spark for every task whose stage changed since the last render. A page load is not news. */
+function useSparks(tokens: LineToken[], ready: boolean) {
+  const root = useRef<HTMLElement>(null);
+  const stages = useRef<Map<string, StageKey> | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    const before = stages.current;
+    stages.current = new Map(tokens.map((t) => [t.id, t.stage]));
+    if (!before || !root.current) return;
+    for (const t of tokens) {
+      const from = before.get(t.id);
+      if (from && from !== t.stage) spark(root.current, from, t.stage, t.tone);
+    }
+  }, [tokens, ready]);
+  return root;
+}
+
 const plural = (n: number) => (n === 1 ? 'task' : 'tasks');
 
 function TaskRow({ t, several, live }: { t: LineToken; several: boolean; live?: boolean }) {
   return (
     <Link className={cx('line-task', `tone-${t.tone}`)} to={`/tasks/${t.id}`}>
-      <Shape tone={t.tone} live={live} />
+      <Shape tone={t.tone} spin={live} />
       <span className="t">{t.title}</span>
       <span className="s">
         {t.words}
@@ -95,6 +148,7 @@ export function LineStrip({
   ready: boolean;
 }) {
   const events = useLineEvents(tokens, ready);
+  const root = useSparks(tokens, ready);
   const counts = stageCounts(tokens);
   const tone = stale || paused ? 'muted' : counts.some((c) => c.stopped > 0) ? 'danger' : counts.some((c) => c.waiting > 0) ? 'warn' : 'info';
   const several = new Set(tokens.map((t) => t.project)).size > 1;
@@ -106,13 +160,13 @@ export function LineStrip({
   const projects = [...new Set(listed.map((t) => t.project))].sort((a, b) => a.localeCompare(b));
 
   return (
-    <section className={cx('line', `tone-${tone}`, open && 'is-open', teaching && 'is-teaching', paused && 'is-paused', stale && 'is-stale')} aria-label="The line: how many tasks are at each stage">
-      <div className="line-head">
-        <h2>The line</h2>
-        <button type="button" className="btn btn-ghost line-toggle" aria-expanded={open} aria-controls="line-track" onClick={() => onOpen(!open)}>
-          {open ? 'Hide the track' : 'Show the track'}
-        </button>
-      </div>
+    <section
+      ref={root}
+      id="line"
+      className={cx('line', `tone-${tone}`, open && 'is-open', teaching && 'is-teaching', paused && 'is-paused', stale && 'is-stale')}
+      aria-label="The line: how many tasks are at each stage. Select a stage to list its tasks."
+    >
+      {open ? <span className="line-glow" aria-hidden="true" /> : null}
       <div className="line-body">
         <span className="line-belt" aria-hidden="true">
           <i />
@@ -126,9 +180,14 @@ export function LineStrip({
               <li key={s.key} data-stage={s.key} className={cx('line-st', c.tone === 'danger' && 'is-bad', c.tone === 'accent' && 'is-wait', c.tone === 'info' && 'is-busy')}>
                 <button type="button" className="line-btn" aria-expanded={stage === s.key} aria-controls="line-list" onClick={() => onStage(stage === s.key ? '' : s.key)}>
                   <span className="ib-node">
-                    <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
-                      {ICON[s.key]}
-                    </svg>
+                    {/* Open, the last stage's node carries today's count, as a token would. */}
+                    {open && s.key === 'done' && shipped ? (
+                      <b className="ib-count" aria-hidden="true">{shipped.count}{shipped.capped ? '+' : ''}</b>
+                    ) : (
+                      <svg viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+                        {ICON[s.key]}
+                      </svg>
+                    )}
                     {s.key === 'merge' && events.opening > 0 ? <span key={events.opening} className="line-flash tone-ok" aria-hidden="true" /> : null}
                     {s.key === 'done' && events.burst > 0 ? (
                       <span key={events.burst} className="line-burst" aria-hidden="true">
@@ -154,7 +213,8 @@ export function LineStrip({
                       {c.waiting} for you
                     </span>
                   ) : null}
-                  {cap ? (
+                  {/* What a stage says belongs to the open track; closed, the strip is counts only. */}
+                  {!open ? null : cap ? (
                     <span key={cap.n} className={cx('line-cap', 'is-say', `tone-${cap.tone}`)}>
                       {cap.text}
                     </span>
@@ -169,7 +229,7 @@ export function LineStrip({
                   <ul className="line-st-tasks">
                     {here.map((t) => (
                       <li key={t.id} className="fx-enter">
-                        <TaskRow t={t} several={several} live={t.state === 'moving' && t.stage === 'run'} />
+                        <TaskRow t={t} several={several} live={t.state === 'moving' && (t.stage === 'run' || t.stage === 'ci')} />
                       </li>
                     ))}
                   </ul>
@@ -184,9 +244,14 @@ export function LineStrip({
         <div id="line-list" className="line-list fx-enter" role="region" aria-label={`${chosen.name}: tasks`}>
           <div className="line-list-bar">
             <p className="line-list-head">{listed.length > 0 ? `${chosen.name}: ${listed.length} ${plural(listed.length)}` : `${chosen.name}: nothing here right now.`}</p>
-            <button type="button" className="link-button small" onClick={() => onStage('')}>
-              Close
-            </button>
+            <span className="line-list-acts">
+              <button type="button" className="link-button small" aria-expanded={open} aria-controls="line-track" onClick={() => onOpen(!open)}>
+                {open ? 'Hide the track' : 'Show the track'}
+              </button>
+              <button type="button" className="link-button small" onClick={() => onStage('')}>
+                Close
+              </button>
+            </span>
           </div>
           {projects.map((project) => (
             <div key={project}>
@@ -194,7 +259,7 @@ export function LineStrip({
               {listed
                 .filter((t) => t.project === project)
                 .map((t) => (
-                  <TaskRow key={t.id} t={t} several={several} />
+                  <TaskRow key={t.id} t={t} several={several} live={t.state === 'moving' && (t.stage === 'run' || t.stage === 'ci')} />
                 ))}
             </div>
           ))}

@@ -61,6 +61,7 @@ export function ProblemCard({
 
   let body: ReactNode;
   let actions: ReactNode;
+  let more: ReactNode = null;
 
   if (single) {
     const rf = releaseFailure(task?.blocked_reason);
@@ -103,10 +104,7 @@ export function ProblemCard({
             'What you can do',
             <ul className="dec-opts">
               <li>
-                <b>Retry.</b> Onett queues the task for another attempt.
-              </li>
-              <li>
-                <b>Open task.</b> Read its runs and logs, or retry it with a note for the agent.
+                <b>Retry task.</b> Onett queues the task for another attempt. To retry it with a note for the agent, open the task.
               </li>
               <li>
                 <b>Cancel task.</b> Stops the task for good.
@@ -117,10 +115,16 @@ export function ProblemCard({
       );
       actions = id ? (
         <>
-          <RetryTasksButton ids={[id]} label="Retry" variant="primary" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} />
-          {link(`/tasks/${id}`, 'Open task', 'o', false)}
+          <RetryTasksButton ids={[id]} label="Retry task" variant="primary" hotkey={hotkey('r')} onDone={() => onDecided?.('Retrying', 'info')} />
           <CancelTask id={id} keyProps={key('x')} cap={cap('x')} onDecided={onDecided} />
         </>
+      ) : null;
+      more = id ? (
+        <p className="dec-more">
+          <Link to={`/tasks/${id}`} {...key('o')}>
+            Open the task's whole story
+          </Link>
+        </p>
       ) : null;
     }
   } else if (problem.kind === 'blocked_tasks') {
@@ -208,12 +212,13 @@ export function ProblemCard({
         <H className="dec-title" tabIndex={-1}>
           {w.title}
         </H>
-        <p className="dec-meta">{w.meta.join(' · ')}</p>
+        <p className="dec-meta" title={w.age || undefined}>{w.meta.join(' · ')}</p>
       </header>
       {body}
       {actions ? (
         <footer className="dec-acts">
           <div className="dec-buttons">{actions}</div>
+          {more}
         </footer>
       ) : null}
     </article>

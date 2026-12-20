@@ -23,7 +23,7 @@ describe('pageTitle', () => {
 
 describe('routeTitle', () => {
   it('names each list page', () => {
-    expect(routeTitle('/')).toBe('Overview');
+    expect(routeTitle('/')).toBe('Inbox');
     expect(routeTitle('/tasks')).toBe('Tasks');
     expect(routeTitle('/runs')).toBe('Runs');
     expect(routeTitle('/goals')).toBe('Goals');

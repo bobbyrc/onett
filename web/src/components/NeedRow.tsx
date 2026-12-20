@@ -34,13 +34,14 @@ export function NeedRow({
       <Link
         className={cx('q-row', `tone-${w.tone}`, entering && need.kind === 'problem' && 'fx-attention')}
         to={to}
+        title={w.age || undefined}
         aria-current={selected ? 'true' : undefined}
         onClick={onOpen}
       >
         <Shape tone={w.tone} />
         <span className="q-kind">{w.kind}</span>
         <span className="q-title">{w.title}</span>
-        <span className="q-meta">{w.meta.join(' · ')}</span>
+        {w.meta.length > 0 ? <span className="q-meta">{w.meta.join(' · ')}</span> : null}
       </Link>
     </li>
   );

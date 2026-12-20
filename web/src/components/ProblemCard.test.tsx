@@ -45,8 +45,8 @@ describe('ProblemCard', () => {
   it('offers retry, open and cancel for one blocked task, with the error text', () => {
     show(problem());
     expect(screen.getByText('exit status 2')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open task' }).getAttribute('href')).toBe('/tasks/t1');
+    expect(screen.getByRole('button', { name: 'Retry task' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: "Open the task's whole story" }).getAttribute('href')).toBe('/tasks/t1');
     expect(screen.getByRole('button', { name: 'Cancel task' })).toBeTruthy();
   });
 

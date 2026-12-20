@@ -18,7 +18,7 @@ export function taskNow(
   >,
   o: { paused: boolean; canOperate: boolean; verifying: boolean },
 ): { now: string; next: string } {
-  const retryOrCancel = o.canOperate ? 'Retry or cancel it below.' : 'An operator can retry or cancel it.';
+  const retryOrCancel = o.canOperate ? 'Retry or cancel it above.' : 'An operator can retry or cancel it.';
   const retry = o.canOperate ? 'Retry puts it back in the queue.' : '';
   switch (task.status) {
     case 'queued': {
@@ -43,7 +43,7 @@ export function taskNow(
     case 'review':
       return { now: 'The pull request is in CI and agent review.', next: 'If both pass, the risk policy merges it or asks you.' };
     case 'awaiting_approval':
-      return { now: 'Waiting for you.', next: 'Approve or reject the merge below.' };
+      return { now: 'Waiting for you.', next: 'Approve or reject the merge above.' };
     case 'merged':
       return { now: 'Merged.', next: 'A project with a deployer releases it next.' };
     case 'deploying':

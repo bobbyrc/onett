@@ -23,7 +23,7 @@ const cell = (key: string) => document.querySelector(`li[data-stage="${key}"]`) 
 describe('LineStrip', () => {
   it('shows nine stage buttons with a count each', () => {
     show({ tokens: [token('a'), token('b'), token('c', { stage: 'run' })] });
-    const names = ['Queued', 'Agent run', 'PR', 'CI', 'Review', 'Merge', 'Deploy', 'Health check', 'Shipped today'];
+    const names = ['Queued', 'Agent run', 'PR open', 'CI', 'Review', 'Merge', 'Deploy', 'Health check', 'Shipped today'];
     expect(document.querySelectorAll('.line-btn')).toHaveLength(9);
     for (const name of names) expect(screen.getByText(name)).toBeTruthy();
     expect(within(cell('ci')).getByText('2')).toBeTruthy();
@@ -34,6 +34,10 @@ describe('LineStrip', () => {
     show({ tokens: [token('a', { stage: 'deploy', state: 'blocked', tone: 'danger' }), token('b', { stage: 'merge', state: 'waiting', tone: 'accent' }), token('c', { stage: 'merge', state: 'waiting', tone: 'accent' })] });
     expect(within(cell('deploy')).getByText('1 stopped')).toBeTruthy();
     expect(within(cell('merge')).getByText('2 for you')).toBeTruthy();
+    // What a stage says belongs to the open track: closed, the strip is counts only.
+    expect(within(cell('merge')).queryByText('Needs your approval')).toBeNull();
+    cleanup();
+    show({ open: true, tokens: [token('b', { stage: 'merge', state: 'waiting', tone: 'accent' })] });
     expect(within(cell('merge')).getByText('Needs your approval')).toBeTruthy();
   });
 

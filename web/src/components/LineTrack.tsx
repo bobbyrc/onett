@@ -1,5 +1,5 @@
-// The opened track: one lane per project, each task a token that slides along its lane when its
-// stage changes. Tokens are placed by transform only (see LineStrip.css), so no element is measured.
+// The opened track: each task a token under its stage, which slides to the next one when its stage
+// changes. Tokens are placed by transform only (see LineStrip.css), so no element is measured.
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { cx } from '../lib/format';
@@ -13,13 +13,7 @@ export function LineTrack({ id, tokens, moving, onMore }: { id: string; tokens: 
   const sorted = [...tokens].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const layout = layoutTrack(sorted);
   return (
-    <div id={id} className="track" style={{ '--track-h': layout.height } as Vars} role="group" aria-label="The track: each task at its stage, one lane per project">
-      {layout.lanes.map((lane) => (
-        <div key={lane.project} className="track-lane" style={{ '--top': lane.top, '--h': lane.height } as Vars}>
-          <span className="track-lane-name">{lane.project}</span>
-          <span className="track-lane-n">{lane.count}</span>
-        </div>
-      ))}
+    <div id={id} className="track" style={{ '--track-h': layout.height } as Vars} role="group" aria-label="The track: each task at its stage">
       {layout.placed.map(({ token: t, col, y, hidden }) => (
         <Link
           key={t.id}
@@ -31,14 +25,16 @@ export function LineTrack({ id, tokens, moving, onMore }: { id: string; tokens: 
           aria-hidden={hidden || undefined}
         >
           <span className="tk-in">
-            <Shape tone={t.tone} />
+            <Shape tone={t.tone} spin={t.state === 'moving' && (t.stage === 'run' || t.stage === 'ci')} />
             <span className="tk-title">{t.title}</span>
-            <span className="sr-only"> · {t.words}</span>
+            <span className="tk-meta">
+              {t.project} · {t.words}
+            </span>
           </span>
         </Link>
       ))}
       {layout.more.map((m) => (
-        <button key={`${m.project}:${m.stage}`} type="button" className="tk tk-more" style={{ '--col': m.col, '--y': m.y } as Vars} onClick={() => onMore(m.stage)}>
+        <button key={m.stage} type="button" className="tk tk-more" style={{ '--col': m.col, '--y': m.y } as Vars} onClick={() => onMore(m.stage)}>
           <span className="tk-in">+{m.count} more</span>
         </button>
       ))}

@@ -1,4 +1,4 @@
-// The headline of the Inbox: one sentence with its mark, then the line's state and the day's facts.
+// The headline of the Inbox: one sentence with its mark, then the day's facts.
 import { cx } from '../lib/format';
 import type { Headline } from '../lib/headline';
 import { Shape } from './Shape';
@@ -13,16 +13,9 @@ export function InboxHero({ headline }: { headline: Headline }) {
         {/* The key remounts the words, so the pop plays again when they change. */}
         <span key={headline.text} className="hero-text">{headline.text}</span>
       </h1>
-      <p className="hero-sub">
-        <span className={cx('hero-line', `tone-${headline.line.tone}`)}>
-          <Shape tone={headline.line.tone} live={headline.line.state === 'running'} />
-          <span className="hero-line-words">{headline.line.label}</span>
-        </span>
-        {headline.facts.map((fact) => (
-          <span key={fact} className="hero-fact">{fact}</span>
-        ))}
-      </p>
-      {headline.sub ? <p className="hero-note">{headline.sub}</p> : null}
+      {/* The line's own state (running, paused, offline) is in the top bar, on every page. */}
+      {headline.facts.length > 0 ? <p className="hero-sub">{headline.facts.join(' · ')}</p> : null}
+      {headline.sub ? <p className="hero-sub hero-note">{headline.sub}</p> : null}
     </header>
   );
 }

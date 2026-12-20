@@ -5,7 +5,7 @@
   --hit: 44px;
   --node: var(--hit);
   --node-sm: 28px;
-  --tk-h: var(--hit);
+  --tk-h: 62px;
   --track-min: 3rem;
   --row-h: 32px;
   --icon: 20px;
@@ -24,7 +24,7 @@
   --burst-to: 44px;
   --cap-h: 1.5em;
   --what-w: 15ch;
-  --stale-dim: 0.8;
+  --stale-dim: 0.6;
   position: relative;
   padding: var(--s4) var(--s3) var(--s3);
   background: var(--surface);
@@ -34,14 +34,12 @@
 }
 /* The tone classes set the text colour too; only the belt and the marks should take the tone. */
 .line > * { color: var(--text); }
-.line-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s2); }
-.line-head h2 { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--muted); }
 .line-body { position: relative; transition: opacity var(--d-mood); }
 .line-list { transition: opacity var(--d-mood); }
 
 .line-belt {
   position: absolute;
-  top: calc(var(--node) / 2 - var(--nudge));
+  top: calc(var(--node) / 2 - var(--belt-h) / 2);
   left: calc(100% / 18);
   right: calc(100% / 18);
   height: var(--belt-h);
@@ -54,7 +52,7 @@
   width: calc(100% + var(--belt-period));
   height: 100%;
   margin-left: calc(-1 * var(--belt-period));
-  background: repeating-linear-gradient(90deg, transparent 0 16px, color-mix(in srgb, var(--tone) 70%, transparent) 16px 24px);
+  background: repeating-linear-gradient(90deg, transparent 0 16px, color-mix(in srgb, var(--mood, var(--tone)) 70%, transparent) 16px 24px);
   animation: line-belt calc(var(--d-move) * 1.25) linear infinite;
 }
 .line-row { position: relative; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
@@ -97,18 +95,23 @@
 .line-st.is-bad .ib-node { color: var(--bad); border-color: var(--bad); }
 .line-st[data-stage='done'] .ib-node { color: var(--good); border-color: var(--good); }
 
+/* A spark lands on a stage: the node flashes in the line's mood. */
+.ib-node.is-hit { animation: line-flash 700ms var(--e-out); }
+.line-spark { --spark: 12px; position: fixed; left: 0; top: 0; z-index: var(--z-modal); width: var(--spark); height: var(--spark); border-radius: 50%; background: var(--tone); box-shadow: 0 0 14px var(--tone); pointer-events: none; }
+
 /* The merge stage is a gate: its bars close while a merge waits for you. */
-.gate-bar { transform-box: fill-box; transform-origin: left center; transform: scaleX(0.12); transition: transform var(--d-enter) var(--e-spring); }
-.line-st.is-wait .gate-bar { transform: scaleX(1); }
-.line-flash { position: absolute; inset: calc(-1 * var(--nudge)); border-radius: 50%; border: var(--stroke) solid var(--tone); pointer-events: none; animation: line-ripple var(--d-move) var(--e-out) forwards; }
+.gate-bar { transform-box: fill-box; transform-origin: left center; transition: transform 420ms var(--e-spring); }
+.line.is-open .gate-bar { transform: scaleX(0.12); }
+.line.is-open .line-st.is-wait .gate-bar { transform: scaleX(1); }
+.line-flash { position: absolute; inset: calc(-1 * var(--nudge)); border-radius: 50%; border: var(--stroke) solid var(--tone); pointer-events: none; animation: line-ripple 900ms var(--e-out) forwards; }
 .line-burst { position: absolute; inset: 0; pointer-events: none; }
-.line-burst i { position: absolute; left: calc(50% - var(--burst-w) / 2); top: calc(50% - var(--burst-h) / 2); width: var(--burst-w); height: var(--burst-h); border-radius: var(--stroke); background: var(--good); animation: line-burst var(--d-move) var(--e-out) forwards; }
+.line-burst i { position: absolute; left: calc(50% - var(--burst-w) / 2); top: calc(50% - var(--burst-h) / 2); width: var(--burst-w); height: var(--burst-h); border-radius: var(--stroke); background: var(--good); animation: line-burst 700ms var(--e-out) forwards; }
 
 .line-name { font-size: var(--text-sm); font-weight: 600; color: var(--strong); white-space: nowrap; }
 .line-n { font-size: var(--text-xl); font-weight: 600; line-height: 1.1; color: var(--strong); font-variant-numeric: tabular-nums; }
 .line.is-teaching .line-n { color: var(--muted); }
-.line-n.is-bump { animation: line-bump var(--d-enter) var(--e-spring); }
-.line-stop { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--text-xs); font-weight: 600; color: var(--tone); white-space: nowrap; }
+.line-n.is-bump { animation: line-bump 500ms var(--e-spring); }
+.line-stop { display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-xs); font-weight: 600; color: var(--tone); white-space: nowrap; }
 .line-stop .ib-shape { --shape: 8px; animation: none; }
 .line-cap { min-height: var(--cap-h); max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); font-weight: 600; color: var(--tone); white-space: nowrap; }
 .line-cap.is-say { animation: line-say var(--d-say) var(--e-out) forwards; }
@@ -117,6 +120,7 @@
 
 /* The stage list under the strip */
 .line-list { margin-top: var(--s2); padding: var(--s3); background: var(--surface-2); border-radius: var(--r-md); }
+.line-list-acts { display: inline-flex; gap: var(--s3); }
 .line-list-bar { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s1); }
 .line-list-head { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--strong); }
 .line-list-project { margin: var(--s2) 0 0; font-size: var(--text-xs); font-weight: 600; color: var(--muted); }
@@ -142,9 +146,13 @@
 
 /* The track */
 .track { position: relative; height: calc(var(--track-h) * 1px); min-height: var(--track-min); margin-top: var(--s2); }
-.track-lane { position: absolute; left: 0; right: 0; top: 0; height: calc(var(--h) * 1px); transform: translateY(calc(var(--top) * 1px)); border-top: 1px solid var(--line); }
-.track-lane-name { padding: var(--s1) var(--s2); font-size: var(--text-xs); font-weight: 600; color: var(--strong); }
-.track-lane-n { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Opened, the strip is the lit map: dotted ground, a glow in the line's mood, a wider belt. */
+.line.is-open { overflow: hidden; }
+.line.is-open::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, var(--line) 1px, transparent 1.5px) 0 0 / 24px 24px; opacity: 0.6; mask-image: linear-gradient(180deg, #000, transparent 85%); pointer-events: none; }
+.line-glow { position: absolute; inset: 0; background: radial-gradient(70% 90% at 50% -10%, color-mix(in srgb, var(--mood, var(--go)) calc(var(--glow, 0.14) * 100%), transparent), transparent 70%); pointer-events: none; }
+.line.is-open { --belt-h: 6px; }
+.line.is-open .line-st.is-busy .ib-node { transform: scale(1.08); }
+.ib-count { font-size: var(--text-md); font-weight: 600; font-variant-numeric: tabular-nums; }
 .track-empty { margin: 0; padding: var(--s3) 0; font-size: var(--text-sm); color: var(--muted); }
 .tk {
   position: absolute;
@@ -168,9 +176,9 @@
 .tk-in {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--s2);
-  align-items: center;
+  grid-template-columns: 10px minmax(0, 1fr);
+  gap: var(--nudge) 6px;
+  align-content: center;
   height: var(--tk-h);
   margin: 0 var(--s1);
   padding: 0 var(--s2);
@@ -178,6 +186,7 @@
   background: var(--surface-2);
   border: 1px solid color-mix(in srgb, var(--tone) 55%, var(--line));
   border-radius: var(--r-md);
+  box-shadow: var(--shadow);
   animation: line-tk-in var(--d-enter) var(--e-spring) backwards;
   transition: transform var(--d-enter) var(--e-spring);
 }
@@ -191,8 +200,11 @@
   line-height: 1.25;
   color: var(--strong);
 }
+.tk-meta { grid-column: 2; overflow: hidden; text-overflow: ellipsis; font-size: var(--text-xs); line-height: 1.25; color: var(--tone); white-space: nowrap; }
+.tk.tone-muted .tk-meta, .tk.tone-info .tk-meta, .tk.tone-review .tk-meta { color: var(--muted); }
+.tk-in .ib-shape { align-self: center; }
 .tk:hover .tk-in, .tk:focus-visible .tk-in { transform: scale(1.04); border-color: var(--tone); }
-.tk.is-moving .tk-in { transform: scale(1.08); box-shadow: 0 0 0 1px var(--tone); }
+.tk.is-moving .tk-in { transform: scale(1.08); box-shadow: 0 0 0 1px var(--tone), 0 10px 28px color-mix(in srgb, var(--tone) 45%, transparent); }
 /* The agent is working, or a release is being rolled back: a light runs along the bottom edge. */
 .stage-run.state-moving .tk-in::before, .state-rolledback .tk-in::before {
   content: '';
@@ -202,7 +214,7 @@
   bottom: 0;
   height: var(--active-bar);
   background: linear-gradient(90deg, transparent, var(--tone), transparent);
-  animation: line-sweep calc(var(--d-move) * 2) linear infinite;
+  animation: line-sweep 1.4s linear infinite;
 }
 .state-rolledback .tk-in::before { animation-direction: reverse; }
 /* Waiting for you: a ring that breathes. */
@@ -210,26 +222,28 @@
 .state-waiting .tk-in::after {
   content: '';
   position: absolute;
-  inset: calc(-1 * var(--s1));
-  border-radius: calc(var(--r-md) + var(--s1));
+  inset: -5px;
+  border-radius: 16px;
   border: var(--stroke) solid var(--warn);
   pointer-events: none;
-  animation: line-halo calc(var(--d-move) * 2) ease-in-out infinite;
+  animation: line-halo 1.6s ease-in-out infinite;
 }
 .state-blocked .tk-in, .state-rolledback .tk-in {
   border-color: var(--bad);
-  animation: line-tk-in var(--d-enter) var(--e-spring) backwards, line-shake var(--d-enter) linear;
+  animation: line-tk-in var(--d-enter) var(--e-spring) backwards, line-shake 420ms linear;
 }
 .tk-more .tk-in { justify-content: center; justify-items: center; grid-template-columns: minmax(0, 1fr); background: transparent; border: 1px dashed var(--field); font-size: var(--text-xs); font-weight: 600; color: var(--muted); cursor: pointer; animation: none; }
 
 .line.is-paused .track *, .line.is-paused .track *::before, .line.is-paused .track *::after,
 .line.is-stale .track *, .line.is-stale .track *::before, .line.is-stale .track *::after,
 .line.is-paused .line-belt i, .line.is-stale .line-belt i { animation-play-state: paused; }
-.line.is-stale .line-body, .line.is-stale .line-list { opacity: var(--stale-dim); }
+.line { transition: filter 400ms, opacity 400ms; }
+.line.is-stale { filter: grayscale(1); opacity: var(--stale-dim); }
 
+@keyframes line-flash { 0% { box-shadow: 0 0 0 0 var(--mood, var(--go)); } 100% { box-shadow: 0 0 0 14px transparent; } }
 @keyframes line-belt { to { transform: translateX(var(--belt-period)); } }
 @keyframes line-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes line-halo { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes line-halo { 0%, 100% { opacity: 0.25; transform: scale(1); } 50% { opacity: 1; transform: scale(1.03); } }
 @keyframes line-shake { 20% { transform: translateX(calc(-1 * var(--shake-far))); } 40% { transform: translateX(var(--shake-far)); } 60% { transform: translateX(calc(-1 * var(--shake-near))); } 80% { transform: translateX(var(--shake-near)); } }
 @keyframes line-ripple { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.6); opacity: 0; } }
 @keyframes line-say { 0% { opacity: 0; transform: translateY(var(--s1)); } 12%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(calc(-1 * var(--s1))); } }
@@ -241,6 +255,9 @@
 /* Narrow: the track gives way to a list under each stage, the strip becomes a column. */
 @media (min-width: 1100px) {
   .line-st-tasks { display: none; }
+  /* Open, the tokens under a stage are its count; the number stays for screen readers. */
+  .line.is-open .line-n,
+  .line.is-open .line-stop { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media (max-width: 1099px) {
   .line { --node: var(--node-sm); padding: var(--s2); }
@@ -264,16 +281,25 @@
   .line-cap:empty { display: none; }
   .line-what { grid-area: 3 / 2 / 4 / -1; max-width: none; padding-bottom: var(--s1); }
 }
+/* Phone: three stages to a row, each as on the desktop. With the track open the stages stay a
+   list, one under the other, so each stage's tasks have the full width. */
 @media (max-width: 759px) {
-  .line { padding: var(--s3); }
+  .line { --node: var(--hit); padding: var(--s4) var(--s3) var(--s3); }
+  .line:not(.is-open) .line-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3) 0; }
+  .line:not(.is-open) .line-btn { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-items: start; gap: var(--nudge); min-height: 0; padding: 0 var(--nudge) var(--s2); text-align: center; }
+  .line:not(.is-open) :is(.ib-node, .line-name, .line-stop, .line-n, .line-cap, .line-what) { grid-area: auto; }
+  .line:not(.is-open) .ib-node { margin-bottom: var(--s1); }
+  .line:not(.is-open) .ib-node svg { width: var(--icon); height: var(--icon); }
+  .line:not(.is-open) .line-n { font-size: var(--text-xl); }
+  .line:not(.is-open) .line-what { max-width: var(--what-w); padding: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tk, .tk-in, .ib-node, .gate-bar { transition: none; }
+  .line, .tk, .tk-in, .ib-node, .gate-bar { transition: none; }
   .tk-in, .state-blocked .tk-in, .state-rolledback .tk-in { animation: none; }
   .line-belt i, .stage-run.state-moving .tk-in::before, .state-rolledback .tk-in::before { animation: none; }
   .state-waiting .tk-in::after { animation: none; opacity: 0.9; }
-  .line-n.is-bump, .line-flash, .line-burst { animation: none; }
+  .line-n.is-bump, .line-flash, .line-burst, .ib-node.is-hit { animation: none; }
   .line-flash, .line-burst { display: none; }
   .line-cap.is-say { animation: line-say-still var(--d-say) linear forwards; }
 }

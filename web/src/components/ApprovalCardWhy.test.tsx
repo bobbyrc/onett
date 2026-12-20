@@ -41,16 +41,16 @@ function show(task: Task | undefined) {
 describe('ApprovalCard: why onett asks', () => {
   it('shows the risk, the pull request and each reason the task was rated', () => {
     show({ id: 't9', title: 'x', risk: 'medium', pr_number: 297, risk_reasons: ['Touches auth', 'Large diff'] } as Task);
-    expect(document.querySelector('.dec-risk')?.textContent).toContain('risk');
     expect(document.body.textContent).toContain('PR #297');
-    expect(Array.from(document.querySelectorAll('.dec-rules li')).map((li) => li.textContent)).toEqual(['Touches auth', 'Large diff']);
+    // Each reason carries the risk level as a pill with its words.
+    expect(Array.from(document.querySelectorAll('.dec-rules li')).map((li) => li.textContent)).toEqual(['Medium riskTouches auth', 'Medium riskLarge diff']);
     expect(screen.getByText('Needs a look')).toBeTruthy();
   });
 
   it('falls back to the approval reason alone when the task is not loaded', () => {
     show(undefined);
     expect(screen.getByText('Needs a look')).toBeTruthy();
-    expect(document.querySelector('.dec-risk')).toBeNull();
+    expect(document.querySelector('.risk')).toBeNull();
     expect(document.body.textContent).not.toContain('PR #');
   });
 });

@@ -16,12 +16,6 @@ const KINDS: { kind: WorkKind; label: string }[] = [
   { kind: 'goal', label: 'Goal' },
   { kind: 'ask', label: 'Ask' },
 ];
-const PLACEHOLDER: Record<WorkKind, string> = {
-  task: 'Fix the flaky cache test',
-  goal: 'Get the test suite under five minutes',
-  ask: "Why did last night's deploy roll back?",
-};
-const SUBMIT: Record<WorkKind, string> = { task: 'Start task', goal: 'Start goal', ask: 'Ask' };
 const NOTE: Record<WorkKind, string> = {
   task: 'Task: one change on one project. An agent starts when one is free.',
   goal: 'Goal: a bigger outcome. The orchestrator splits it into tasks and keeps going until it is met.',
@@ -143,14 +137,14 @@ export function NewWork({ projects }: { projects: ProjectView[] | undefined }) {
       onSubmit={submit}
       onAnimationEnd={(e) => e.target === e.currentTarget && setShaking(false)}
     >
-      <label className="nw-label" htmlFor="new-work-input">What should onett do?</label>
+      <label className="sr-only" htmlFor="new-work-input">What should onett do?</label>
       <input
         ref={input}
         id="new-work-input"
         className="nw-input"
         type="text"
         autoComplete="off"
-        placeholder={PLACEHOLDER[kind]}
+        placeholder="What should onett do?"
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -171,7 +165,7 @@ export function NewWork({ projects }: { projects: ProjectView[] | undefined }) {
           </select>
         </>
       ) : null}
-      <Button type="submit" variant="primary" disabled={busy}>{SUBMIT[kind]}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>Start</Button>
       <p className="nw-note" role="status">
         {note ? (
           <>
