@@ -1,19 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import type { Approval, Problem, Task } from '../types';
 import type { Need } from '../lib/needs';
-
-const queries = vi.hoisted(() => ({ task: undefined as Task | undefined }));
-vi.mock('../queries', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../queries')>()),
-  useTask: () => ({ data: queries.task ? { task: queries.task } : undefined }),
-}));
-vi.mock('./RetryTasksButton', () => ({
-  RetryTasksButton: ({ label }: { label: string }) => <button>{label}</button>,
-}));
-
 import { NeedRow } from './NeedRow';
 
 const NOW = Date.parse('2026-11-05T12:00:00Z');
@@ -23,18 +13,19 @@ function problemNeed(problem: Problem): Need {
   return { kind: 'problem', key: problem.key, project: problem.project, lamp: 'stop', since: problem.since, problem };
 }
 
-function renderRow(need: Need, first = false) {
+function renderRow(need: Need, props: Partial<Parameters<typeof NeedRow>[0]> = {}) {
   return render(
     <MemoryRouter>
-      <NeedRow need={need} first={first} now={NOW} />
+      <ul>
+        <NeedRow need={need} task={undefined} now={NOW} selected={false} leaving={false} to="?need=x" onOpen={() => {}} {...props} />
+      </ul>
     </MemoryRouter>,
   );
 }
 
-afterEach(() => {
-  cleanup();
-  queries.task = undefined;
-});
+const text = (selector: string) => document.querySelector(selector)?.textContent;
+
+afterEach(cleanup);
 
 describe('NeedRow: blocked tasks', () => {
   const sevenBlocked: Problem = {
@@ -50,83 +41,47 @@ describe('NeedRow: blocked tasks', () => {
     tasks: [{ id: 't1', title: 'One', attempts: 3, max_attempts: 3 }],
   };
 
-  it('titles a group of blocked tasks, links to the blocked tasks and lists the retries', () => {
-    renderRow(problemNeed({ ...sevenBlocked, tasks: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, attempts: 1, max_attempts: 3 })) }), true);
-    expect(screen.getByText('Start here')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Stuck on the build' }).getAttribute('href')).toBe('/tasks?project=onett&status=blocked');
-    expect(document.body.textContent).toContain('7 tasks blocked');
-    expect(document.body.textContent).toContain('last blocked');
-    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Retry all 7' })).toBeTruthy();
-    const line = document.querySelector('.ov-need-line');
-    expect(line?.textContent).toBe('exit status 2: go vet failed');
-    expect(line?.classList.contains('mono')).toBe(true);
+  it('words a group of blocked tasks by its count and cause, with the project and when you were told', () => {
+    renderRow(problemNeed(sevenBlocked));
+    expect(text('.q-kind')).toBe('7 tasks blocked');
+    expect(text('.q-title')).toBe('Stuck on the build');
+    expect(text('.q-meta')).toMatch(/^onett · since .+ · told you .+$/);
+    expect(document.querySelector('.q-row')?.classList.contains('tone-danger')).toBe(true);
   });
 
-  it('omits "last blocked" when the last block is less than a minute after the first', () => {
-    renderRow(problemNeed({ ...sevenBlocked, last_at: at(29.5) }));
-    expect(document.body.textContent).not.toContain('last blocked');
-  });
-
-  it('says how many of the blocked tasks the retry covers when only some are listed', () => {
-    const tasks = Array.from({ length: 50 }, (_, i) => ({ id: `t${i}`, title: `T${i}`, attempts: 1, max_attempts: 3 }));
-    renderRow(problemNeed({ ...sevenBlocked, count: 60, tasks }));
-    expect(screen.getByRole('button', { name: 'Retry 50 of 60' })).toBeTruthy();
-  });
-
-  it('shows one blocked task with its attempts, its retry and an Open link', () => {
-    renderRow(problemNeed({ ...sevenBlocked, count: 1, detail: '', title: 'fix the thing' }));
-    expect(screen.getByRole('link', { name: 'Blocked: One' }).getAttribute('href')).toBe('/tasks/t1');
-    expect(document.body.textContent).toContain('attempt 3 of 3');
-    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/tasks/t1');
-  });
-
-  it('uses the reason as the line when a single blocked task has no detail', () => {
-    renderRow(problemNeed({ ...sevenBlocked, count: 1, detail: '', title: 'fix the thing' }));
-    const line = document.querySelector('.ov-need-line');
-    expect(line?.textContent).toBe('fix the thing');
-    expect(line?.classList.contains('mono')).toBe(false);
+  it('words one blocked task by its title and its attempts', () => {
+    renderRow(problemNeed({ ...sevenBlocked, count: 1 }));
+    expect(text('.q-kind')).toBe('A task is blocked');
+    expect(text('.q-title')).toBe('One');
+    expect(text('.q-meta')).toContain('attempt 3 of 3');
   });
 });
 
 describe('NeedRow: failing loops', () => {
-  const loops = (fails: number) => [
-    { name: 'watch', fails, since: at(90) },
-    { name: 'sweep', fails, since: at(90) },
+  const loops = [
+    { name: 'issue_intake', fails: 13, since: at(90) },
+    { name: 'pr_shepherd', fails: 13, since: at(90) },
   ];
-  const failing: Problem = {
-    kind: 'failing_loops',
-    project: 'onett',
-    key: 'loops',
-    title: '',
-    detail: 'timeout',
-    count: 2,
-    since: at(90),
-    loops: loops(13),
-  };
+  const failing: Problem = { kind: 'failing_loops', project: 'onett', key: 'loops', title: '', detail: 'timeout', count: 2, since: at(90), loops };
 
-  it('counts the failed runs of two loops that failed alike', () => {
+  it('counts the loops and names them, and says you were told when you were', () => {
     renderRow(problemNeed({ ...failing, told_at: at(20) }));
-    expect(screen.getByRole('link', { name: /2 loops are failing/ }).getAttribute('href')).toBe('/loops');
-    expect(document.body.textContent).toContain('13 failed runs each');
-    expect(document.body.textContent).toContain('told you');
-    expect(screen.getByRole('link', { name: 'Open Loops' }).getAttribute('href')).toBe('/loops');
+    expect(text('.q-kind')).toBe('2 loops are failing');
+    expect(text('.q-title')).toContain(', ');
+    expect(text('.q-meta')).toContain('told you');
   });
 
   it('says not told yet when the owner has not been told', () => {
     renderRow(problemNeed(failing));
-    expect(document.body.textContent).toContain('not told yet');
+    expect(text('.q-meta')).toContain('not told yet');
   });
 });
 
 describe('NeedRow: blocked goal', () => {
-  it('links to the goal and offers to open it', () => {
-    const goal: Problem = { kind: 'blocked_goal', project: 'onett', key: 'g', title: 'Ship it', detail: '', count: 1, since: at(60), goal_id: 'g1' };
-    renderRow(problemNeed(goal));
-    expect(screen.getByRole('link', { name: 'Goal blocked: Ship it' }).getAttribute('href')).toBe('/goals/g1');
-    expect(screen.getByRole('link', { name: 'Open goal' }).getAttribute('href')).toBe('/goals/g1');
-    expect(document.querySelector('.ov-need-line')).toBeNull();
+  it('words a blocked goal with its title', () => {
+    renderRow(problemNeed({ kind: 'blocked_goal', project: 'onett', key: 'g', title: 'Ship it', detail: '', count: 1, since: at(60), goal_id: 'g1' }));
+    expect(text('.q-kind')).toBe('A goal is blocked');
+    expect(text('.q-title')).toBe('Ship it');
   });
 });
 
@@ -143,22 +98,53 @@ describe('NeedRow: approval', () => {
   };
   const need: Need = { kind: 'approval', key: 'approval:a1', project: 'onett', lamp: 'call', since: approval.created_at, approval };
 
-  it('shows the risk, the pull request and the reasons the task was rated', () => {
-    queries.task = { id: 't9', title: 'x', risk: 'medium', pr_number: 297, risk_reasons: ['Touches auth', 'Large diff'] } as Task;
-    renderRow(need);
-    expect(screen.getByRole('link', { name: 'Merge approval: Merge the thing' }).getAttribute('href')).toBe('/tasks/t9');
-    expect(document.body.textContent).toContain('risk');
-    expect(document.body.textContent).toContain('PR #297');
-    expect(document.body.textContent).toContain('asked 15m ago');
-    expect(document.querySelector('.ov-need-line')?.textContent).toBe('Touches auth. Large diff.');
-    expect(document.querySelector('.ov-need-line')?.classList.contains('mono')).toBe(false);
-    expect(screen.getByRole('link', { name: 'Review' }).getAttribute('href')).toBe('/tasks/t9');
+  it('shows the risk and the pull request of the task, and when it was asked', () => {
+    renderRow(need, { task: { id: 't9', title: 'x', risk: 'medium', pr_number: 297 } as Task });
+    expect(text('.q-kind')).toBe('Approve this merge');
+    expect(text('.q-title')).toBe('Merge the thing');
+    expect(text('.q-meta')).toBe('onett · PR #297 · medium risk · asked 15m ago');
+    expect(document.querySelector('.q-row')?.classList.contains('tone-accent')).toBe(true);
   });
 
-  it('falls back to the approval reason, with its spacing collapsed, when the task is not loaded', () => {
+  it('leaves the pull request and the risk out when the task is not loaded', () => {
     renderRow(need);
-    expect(document.body.textContent).toContain('asked 15m ago');
-    expect(document.body.textContent).not.toContain('PR #');
-    expect(document.querySelector('.ov-need-line')?.textContent).toBe('Needs a look');
+    expect(text('.q-meta')).toBe('onett · asked 15m ago');
+  });
+});
+
+describe('NeedRow: the row itself', () => {
+  const need = problemNeed({ kind: 'blocked_goal', project: 'onett', key: 'g', title: 'Ship it', detail: '', count: 1, since: at(60), goal_id: 'g1' });
+
+  it('links to the decision it opens, marks the selected one and tells the page when it is chosen', () => {
+    const onOpen = vi.fn();
+    renderRow(need, { to: '?need=g', selected: true, onOpen });
+    const link = document.querySelector('.q-row') as HTMLElement;
+    expect(link.getAttribute('href')).toBe('/?need=g');
+    expect(link.getAttribute('aria-current')).toBe('true');
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no aria-current when it is not selected', () => {
+    renderRow(need);
+    expect(document.querySelector('.q-row')?.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('keeps the anchor an old need link points at', () => {
+    renderRow(need);
+    expect(document.getElementById('need-g')).toBeTruthy();
+  });
+
+  it('fades out while leaving, and in (a problem also draws the eye) when it arrives later', () => {
+    renderRow(need, { leaving: true, entering: true });
+    expect(document.querySelector('.q-item')?.className).toContain('fx-leave');
+    expect(document.querySelector('.q-item')?.className).toContain('fx-enter');
+    expect(document.querySelector('.q-row')?.classList.contains('fx-attention')).toBe(true);
+  });
+
+  it('does not draw the eye to an approval that arrives later', () => {
+    const approval: Approval = { id: 'a1', task_id: 't9', project: 'onett', kind: 'merge', title: 'M', reason: '', status: 'pending', created_at: at(1) };
+    renderRow({ kind: 'approval', key: 'approval:a1', project: 'onett', lamp: 'call', since: approval.created_at, approval }, { entering: true });
+    expect(document.querySelector('.q-row')?.classList.contains('fx-attention')).toBe(false);
   });
 });

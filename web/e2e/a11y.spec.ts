@@ -47,7 +47,7 @@ test.describe('keyboard, desktop', () => {
     await page.goto('/tasks');
     await expect(page).toHaveTitle('Tasks · onett');
     await page.goto('/');
-    await expect(page).toHaveTitle('Overview · onett');
+    await expect(page).toHaveTitle('Inbox · onett');
     // A run has no title of its own, so its tab carries the short ID.
     await page.goto(`/runs/${RUN_ID}`);
     await expect(page).toHaveTitle(`Run ${RUN_ID.slice(-8)} · onett`);

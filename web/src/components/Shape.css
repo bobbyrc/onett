@@ -1,0 +1,15 @@
+/* The mark that goes with a tone, so colour is never the only cue: moving is a dot, passed is a
+   tick, waiting for you is a triangle, stopped is a square, idle is a ring. */
+.ib-shape {
+  --shape: 10px;
+  display: inline-block;
+  flex: none;
+  width: var(--shape);
+  height: var(--shape);
+  background: var(--tone);
+}
+.ib-shape[data-shape='dot'] { border-radius: 50%; }
+.ib-shape[data-shape='ring'] { background: none; border: 2px solid var(--tone); border-radius: 50%; }
+.ib-shape[data-shape='tri'] { clip-path: polygon(50% 4%, 100% 96%, 0 96%); }
+.ib-shape[data-shape='tick'] { clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%); }
+.ib-shape[data-shape='sq'] { border-radius: 2px; }

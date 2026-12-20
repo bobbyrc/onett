@@ -162,14 +162,14 @@ test('Config → Secrets: the token is set and appears nowhere', async () => {
   expect(leaks, 'API responses that contained the token').toEqual([]);
 });
 
-test('Overview: the checklist is complete', async () => {
+test('Inbox: the checklist is complete', async () => {
   // The card also hides while its data loads, so wait for all three requests it reads first.
   const loaded = ['/stats', '/projects', '/secrets'].map((end) =>
     page.waitForResponse((res) => new URL(res.url()).pathname.endsWith(end) && res.ok()),
   );
   await page.goto(`${daemon.url}/`);
   await Promise.all(loaded);
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /Inbox/ })).toBeVisible();
   // The card hides itself when every step is done.
   await expect(page.getByRole('heading', { name: 'Finish setting up onett' })).toHaveCount(0);
   await page.screenshot({ path: `${SCREENSHOTS}/overview-after.png`, fullPage: true });

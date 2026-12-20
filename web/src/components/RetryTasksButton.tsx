@@ -5,13 +5,30 @@ import { retryTask } from '../api';
 import { useCan } from '../auth';
 import { keys } from '../keys';
 import { errorMessage } from '../lib/format';
-import { Button } from './Button';
+import { Button, type ButtonVariant } from './Button';
 import { ErrorLine } from './ErrorLine';
 
-export function RetryTasksButton({ ids, label, confirm = false }: { ids: string[]; label: string; confirm?: boolean }) {
+export function RetryTasksButton({
+  ids,
+  label,
+  confirm = false,
+  variant = 'secondary',
+  hotkey,
+  onDone,
+}: {
+  ids: string[];
+  label: string;
+  confirm?: boolean;
+  variant?: ButtonVariant;
+  /** A key the page clicks this button with; shown as a key cap after the label. */
+  hotkey?: string;
+  /** Called once when every retry succeeded. */
+  onDone?: () => void;
+}) {
   const canOperate = useCan('operate');
   const client = useQueryClient();
   const mutation = useMutation({
+    onSuccess: () => onDone?.(),
     mutationFn: async () => {
       let failed = 0;
       let first: unknown = null;
@@ -35,8 +52,16 @@ export function RetryTasksButton({ ids, label, confirm = false }: { ids: string[
   if (!canOperate || ids.length === 0) return null;
   return (
     <>
-      <Button variant="secondary" confirm={confirm} disabled={mutation.isPending} onClick={() => mutation.mutate()}>
+      <Button
+        variant={variant}
+        confirm={confirm}
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate()}
+        data-key={hotkey}
+        aria-keyshortcuts={hotkey?.toUpperCase()}
+      >
         {label}
+        {hotkey ? <kbd aria-hidden="true">{hotkey.toUpperCase()}</kbd> : null}
       </Button>
       <ErrorLine error={mutation.error} />
     </>

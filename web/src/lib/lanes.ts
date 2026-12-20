@@ -1,62 +1,47 @@
-// Which projects get a lane on the Overview board, and in what order. A project with nothing going
-// on folds into one quiet line instead of a lane.
+// Who is moving on the Overview page, grouped by project: each project with runs, moving tasks or
+// queued work gets a group, the rest fold into one quiet line, and runs with no configured project
+// stay loose. Pure: the arguments are not changed.
 import type { ProjectView, Run } from '../types';
-import { projectLamp, type LampState } from './lamp';
-import type { Need } from './needs';
+import type { LineToken } from './line';
 
-export interface Lane {
+export interface MovingGroup {
+  name: string;
   project: ProjectView;
-  state: LampState;
-  needs: Need[];
   runs: Run[];
+  tasks: LineToken[];
+  queued: number;
 }
 
-export interface Board {
-  lanes: Lane[];
-  /** Projects with nothing going on, A to Z: they fold into one line. */
+export interface Moving {
+  groups: MovingGroup[];
   quiet: ProjectView[];
-  /** Live runs whose project is not a configured project (a chat with no project). */
   loose: Run[];
+  count: number;
 }
 
-const LAMP_RANK: Record<LampState['lamp'], number> = { stop: 0, call: 1, run: 2, off: 3 };
-
-/** Pure: the arguments are not changed. */
-export function boardLanes(projects: ProjectView[], needs: Need[], runs: Run[]): Board {
-  // The position of each project's first need in the list; a project with none sorts last.
-  const firstNeed = new Map<string, number>();
-  needs.forEach((need, index) => {
-    if (!firstNeed.has(need.project)) firstNeed.set(need.project, index);
-  });
+/** Groups the moving work by project, A to Z. */
+export function movingGroups(projects: ProjectView[], tokens: LineToken[], runs: Run[]): Moving {
   const names = new Set(projects.map((project) => project.name));
-
-  const lanes: Lane[] = [];
+  const sorted = [...projects].sort((a, b) => a.name.localeCompare(b.name));
+  const groups: MovingGroup[] = [];
   const quiet: ProjectView[] = [];
-  for (const project of projects) {
-    const state = projectLamp(project);
-    const own = needs.filter((need) => need.project === project.name);
+
+  for (const project of sorted) {
     const ownRuns = runs.filter((run) => run.project === project.name);
-    if (own.length === 0 && ownRuns.length === 0 && state.lamp === 'off' && project.counts.queued === 0 && !project.paused) {
-      quiet.push(project);
+    const ownTokens = tokens.filter((token) => token.project === project.name);
+    // A run row already shows a task that is at its run stage, so the task is left out here.
+    const tasks = ownTokens.filter(
+      (token) => token.state === 'moving' && !(token.stage === 'run' && runs.some((run) => run.task_id === token.id)),
+    );
+    const queued = ownTokens.filter((token) => token.state === 'queued').length;
+    if (ownRuns.length > 0 || tasks.length > 0 || queued > 0) {
+      groups.push({ name: project.name, project, runs: ownRuns, tasks, queued });
     } else {
-      lanes.push({ project, state, needs: own, runs: ownRuns });
+      quiet.push(project);
     }
   }
 
-  const rank = (lane: Lane) => firstNeed.get(lane.project.name) ?? Infinity;
-  lanes.sort((a, b) => {
-    const ra = rank(a);
-    const rb = rank(b);
-    if (ra !== rb) return ra < rb ? -1 : 1;
-    const byLamp = LAMP_RANK[a.state.lamp] - LAMP_RANK[b.state.lamp];
-    if (byLamp !== 0) return byLamp;
-    return a.project.name.localeCompare(b.project.name);
-  });
-  quiet.sort((a, b) => a.name.localeCompare(b.name));
-
-  return {
-    lanes,
-    quiet,
-    loose: runs.filter((run) => !names.has(run.project)),
-  };
+  const loose = runs.filter((run) => !names.has(run.project));
+  const count = groups.reduce((sum, group) => sum + group.runs.length + group.tasks.length + group.queued, 0) + loose.length;
+  return { groups, quiet, loose, count };
 }

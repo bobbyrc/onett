@@ -576,6 +576,8 @@ export interface Stats {
   approvals_pending: number;
   cost_today_usd: number;
   subscription_cost_today_usd: number;
+  /** 0 or absent means no daily budget. */
+  daily_budget_usd?: number;
   paused: boolean;
   pause: PauseView | null;
   preflight: Preflight[];

@@ -1,925 +1,612 @@
-/* The Overview page (docs/ui.md, "Overview"): the sentence on the board, a lane per project, the
-   setup steps, and the foot with the orchestrator card and the activity feed. Tokens, the board
-   window, lamps, buttons and the run bar come from styles.css. */
+/* The Inbox page: the headline and new-work bar, the line, then the queue beside the open decision. */
 
-/* ---- the sentence on the board ---- */
-
-.ov-verdict {
+.inbox {
+  --q-w: 400px;
+  --pane-top: calc(var(--shell-top) + var(--s4));
+  --status-w: 760px; /* room for the typed text beside a long project name */
+  --stale-dim: 0.8;
+  --count-h: var(--s5);
+  --shift: 2px;
+  --shift-on: 6px;
+  --stamp-ring: 3px;
+  --calm-stroke: 2.5;
+  --setup-min: 200px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 2px;
-  background: var(--board);
-  color: var(--board-text);
-  padding: 14px;
-  margin-bottom: 16px;
-  --focus: var(--lamp-call);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
 }
 
-.ov-verdict-main {
-  padding: 12px 16px 14px;
-  background: var(--board-3);
-}
-
-.ov-verdict-head {
-  display: flex;
+.inbox-status {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, var(--status-w));
+  justify-content: space-between;
+  gap: var(--s5);
   align-items: center;
-  gap: 12px;
-  margin: 0;
-  font-size: 30px;
-  line-height: 1.1;
-  letter-spacing: 0.02em;
 }
 
-.ov-verdict-head .lamp {
-  width: 14px;
-  height: 14px;
+.inbox-notices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
 }
 
-.ov-verdict-text {
-  max-width: 72ch;
-  margin: 8px 0 0 26px;
-  color: var(--board-muted);
-  overflow-wrap: anywhere;
-}
-
-.ov-verdict-link {
-  color: var(--board-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.ov-verdict-text:empty {
+.inbox-notices:empty {
   display: none;
 }
 
-.ov-verdict-text b {
-  color: var(--board-text);
-  font-weight: 600;
-}
-
-/* ---- lanes: a project's board window, what needs you there, what is running there ---- */
-
-.ov-lanes {
+.inbox-split {
   display: grid;
-  gap: 8px;
-}
-
-.ov-lane {
-  display: grid;
-  grid-template-columns: 208px minmax(0, 1fr) 300px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-}
-
-.ov-lane > .board-window {
-  --focus: var(--lamp-call);
-}
-
-.ov-needs {
-  min-width: 0;
-  padding: 2px 16px;
-}
-
-.ov-need {
-  display: grid;
-  grid-template-columns: 12px minmax(0, 1fr) auto;
-  gap: 0 10px;
+  grid-template-columns: minmax(0, var(--q-w)) minmax(0, 1fr);
+  gap: var(--s5);
   align-items: start;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
 }
 
-.ov-need:last-child {
-  border-bottom: 0;
+/* ---- the queue ---- */
+
+.inbox-queue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
 }
 
-.ov-need > .lamp {
-  width: 12px;
-  height: 12px;
-  margin-top: 5px;
+.q {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
 }
 
-.ov-need-text {
-  min-width: 0;
-}
-
-.ov-need-title {
+.q h2,
+.inbox-foot h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  font-size: var(--text-lg);
 }
 
-.ov-need-title a {
-  color: inherit;
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--count-h);
+  height: var(--count-h);
+  padding: 0 var(--s1);
+  vertical-align: middle;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.q-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.q-row {
+  --q-gap: 2px;
+  --q-edge: 4px;
+  --q-row-h: 44px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--q-gap) var(--s3);
+  align-items: center;
+  min-height: var(--q-row-h);
+  padding: var(--s3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-left: var(--q-edge) solid var(--tone);
+  border-radius: var(--r-md);
+  color: var(--text);
   text-decoration: none;
+  transition: transform var(--d-press) var(--e-out);
 }
 
-.ov-need-title a:hover {
-  text-decoration: underline;
+.q-row:hover {
+  text-decoration: none;
+  transform: translateX(var(--shift));
 }
 
-.ov-need-title .badge {
-  margin-right: 8px;
+.q-row[aria-current] {
+  background: var(--surface);
+  border-color: var(--tone);
+  transform: translateX(var(--shift-on));
 }
 
-.ov-need-meta {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
+.q-kind {
+  grid-column: 2;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--tone);
 }
 
-.ov-need-meta .badge {
-  margin-right: 4px;
-}
-
-.ov-need-line {
-  margin: 2px 0 0;
-  overflow-wrap: anywhere;
-  font-size: 13.5px;
-}
-
-/* Closed, a reason shows three lines at most and an error two (below): the title and the meta
-   line already say what is wrong, so the evidence is a hint, never a wall. NeedRow's toggle opens
-   the rest. */
-.ov-need-line.is-clamped {
+.q-title {
+  grid-column: 2;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-}
-
-/* A tool's message arrives as up to three lines (the first and the last two), so the line
-   breaks are kept. */
-.ov-need-line.mono {
-  white-space: pre-line;
-  font-family: var(--mono);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.ov-need-line.mono.is-clamped {
   -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.ov-need-toggle {
-  margin-top: 2px;
-  font-size: 13px;
-}
-
-.ov-need-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  max-width: 260px;
-}
-
-.ov-need-actions .btn {
-  padding: 4px 12px;
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.ov-need-actions .error-line {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 13px;
-  text-align: right;
-}
-
-.ov-none {
-  margin: 0;
-  padding: 14px 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.ov-label {
-  margin: 0 0 4px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.ov-flight {
-  min-width: 0;
-  padding: 10px 16px;
-  border-left: 1px solid var(--rule);
-}
-
-.ov-flight .run-list .run-item {
-  padding: 6px 0;
-}
-
-.ov-flight .run-track {
-  height: 6px;
-  margin-top: 6px;
-}
-
-.ov-flight-note {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 13.5px;
-}
-
-.ov-lane-quiet {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 10px 16px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.ov-lane-quiet .lamp {
-  transform: translateY(1px);
-}
-
-.ov-lane-quiet b {
-  color: var(--text);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
   font-weight: 600;
+  color: var(--strong);
 }
 
-.ov-lanes-empty {
-  margin-bottom: 0;
+.q-meta {
+  grid-column: 2;
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
 
-/* ---- setup: stations on a fresh install, one line once a project exists ---- */
+.q-none,
+.q-keys {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.q-keys kbd {
+  margin-right: var(--s1);
+  padding: 0 var(--s1);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+}
+
+/* ---- the open decision ---- */
+
+.pane {
+  position: sticky;
+  top: var(--pane-top);
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.pane-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--s5);
+  margin: 0;
+}
+
+.pane .pane-back {
+  display: none;
+}
+
+.pane-pos {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.pane-body {
+  position: relative;
+}
+
+@media (min-width: 760px) {
+  /* A card taller than the window stays reachable; the padding keeps the focus ring unclipped. */
+  .pane {
+    max-height: calc(100dvh - var(--pane-top) - var(--s4));
+    padding: var(--s1);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+.stamp {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  animation: inbox-fade var(--d-exit) linear;
+}
+
+.stamp b {
+  padding: var(--s2) var(--s5);
+  border: var(--stamp-ring) solid var(--tone);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--tone);
+  font-size: calc(var(--text-xl) * 1.25);
+  font-weight: 600;
+  rotate: -6deg;
+  animation: inbox-stamp var(--d-enter) var(--e-spring);
+}
+
+.calm {
+  --calm-icon: 72px;
+  display: grid;
+  justify-items: center;
+  gap: var(--s3);
+  padding: var(--s7) var(--s5);
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+.calm svg {
+  width: var(--calm-icon);
+  height: var(--calm-icon);
+  fill: none;
+  stroke: var(--good);
+  stroke-width: var(--calm-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.calm svg circle {
+  opacity: 0.35;
+}
+
+.calm svg path {
+  stroke-dasharray: 60;
+  animation: inbox-draw var(--d-move) var(--e-out) backwards;
+}
+
+.calm h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.calm p {
+  --calm-w: 44ch;
+  max-width: var(--calm-w);
+  margin: 0;
+  color: var(--muted);
+}
+
+.pane-skeleton {
+  --sk-h: 20rem;
+  height: var(--sk-h);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  animation: inbox-breathe calc(var(--d-move) * 2) ease-in-out infinite alternate;
+}
+
+.pane-first {
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+}
+
+/* The checklist's heading and its first step sit one step apart. */
+.pane-first > section {
+  display: grid;
+  gap: var(--s3);
+}
+
+.pane-first h2 {
+  margin: 0;
+}
+
+/* ---- first run: the setup steps, and the strip once a project exists ---- */
 
 .ov-stations {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 8px;
-  list-style: none;
-  margin: 0 0 16px;
+  gap: var(--s3);
+  margin: 0;
   padding: 0;
+  list-style: none;
 }
 
 .ov-station {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  color: var(--muted);
 }
 
 .ov-station.is-next {
-  padding: 11px 13px;
-  border: 2px solid var(--text);
-}
-
-.ov-station.is-done {
-  color: var(--muted);
+  border-color: var(--go);
+  color: var(--text);
+  box-shadow: 0 0 0 var(--stamp-ring) color-mix(in srgb, var(--go) 18%, transparent);
 }
 
 .ov-station-n {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 13px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.ov-station-label {
-  font-size: 16px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
+.ov-station.is-done .ov-station-n {
+  color: var(--good);
+}
+
+.ov-station-label {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--strong);
+}
+
+.ov-station.is-done .ov-station-label {
+  color: var(--good);
+}
+
 .ov-station-detail {
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .ov-station .btn {
-  align-self: flex-start;
-  margin-top: auto;
+  justify-self: start;
   text-decoration: none;
-}
-
-.ov-setup-strip {
-  margin: 16px 0 0;
-  padding: 10px 18px;
 }
 
 .ov-setup-row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px 16px;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.ov-setup-row h2 {
+  margin: 0;
+  font-size: var(--text-md);
 }
 
 .ov-setup-left {
   flex: 1;
-  min-width: 200px;
+  min-width: var(--setup-min);
+  font-size: var(--text-sm);
   color: var(--muted);
-  font-size: 14px;
 }
 
-.ov-setup-row .btn {
-  padding: 4px 12px;
-  font-size: 13px;
-}
+/* ---- the foot: the orchestrator card and the activity feed ---- */
 
-.ov-setup-strip .setup-steps {
+.inbox-foot {
   display: grid;
-  margin-bottom: 0;
-}
-
-/* ---- the foot: orchestrator card and activity ---- */
-
-.ov-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--s5);
   align-items: start;
-  margin-top: 28px;
 }
 
-.ov-foot > .section {
-  margin-top: 0;
+.inbox-foot > * {
+  min-width: 0;
+  margin: 0;
+  padding: var(--s5);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
 }
 
 .ov-lead {
-  margin: 8px 0 0;
-  font-size: 14px;
-}
-
-/* Activity: a time, one sentence, and the project at the right so it never starts a wrapped line. */
-.ov-feed .feed-row {
-  grid-template-columns: 68px minmax(0, 1fr) auto;
-}
-
-.ov-feed .feed-message a {
-  color: var(--text);
-  font-weight: 600;
-}
-
-.ov-feed .feed-message .lamp {
-  width: 8px;
-  height: 8px;
-  margin-right: 8px;
-}
-
-.ov-feed-note,
-.ov-feed-where {
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
   color: var(--muted);
-  font-size: 13px;
 }
 
-.ov-feed-where {
-  white-space: nowrap;
-}
-
-/* ---- phones ---- */
-
-@media (max-width: 760px) {
-  .ov-verdict {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 8px;
-  }
-
-  .ov-verdict-main {
-    padding: 10px 12px 12px;
-  }
-
-  .ov-verdict-head {
-    align-items: baseline;
-    font-size: 22px;
-  }
-
-  .ov-verdict-head .lamp {
-    width: 12px;
-    height: 12px;
-  }
-
-  .ov-verdict-text {
-    margin-left: 0;
-  }
-
-  .ov-lane {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ov-needs {
-    padding: 2px 12px;
-  }
-
-  .ov-need {
-    grid-template-columns: 12px minmax(0, 1fr);
-  }
-
-  .ov-need-actions {
-    grid-column: 2;
-    justify-content: flex-start;
-    max-width: none;
-    margin-top: 8px;
-  }
-
-  .ov-need-actions .btn,
-  .ov-station .btn,
-  .ov-setup-row .btn {
-    min-height: 44px;
-  }
-
-  .ov-need-actions .error-line {
-    text-align: left;
-  }
-
-  .ov-flight {
-    padding: 8px 12px 10px;
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-  }
-
-  .ov-lane-quiet {
-    padding: 10px 12px;
-  }
-
-  .ov-stations {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .ov-setup-strip {
-    padding: 10px 14px;
-  }
-
-  .ov-foot {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 28px;
-  }
-}
-
-/* ---- moved from styles.css ---- */
-
-.board-window {
-  text-decoration: none;
-}
-
-.board-count,
-.run-axis,
-.feed-time {
-  font-variant-numeric: tabular-nums;
-}
-
-/* The Overview's Heartbeat card: the same sheet as a call item, with a key/value list. */
-.heartbeat-card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 16px 18px;
-}
-
-.heartbeat-card > h2 {
-  margin-bottom: 0;
+.heartbeat-card .kv {
+  margin: var(--s3) 0 0;
+  font-size: var(--text-sm);
 }
 
 .heartbeat-error,
 .heartbeat-link {
-  margin: 10px 0 0;
+  margin: var(--s3) 0 0;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
-/* ---- feed: fixed columns, rows update in place ---- */
-
 .feed {
-  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--border);
+  list-style: none;
 }
 
 .feed-row {
   display: grid;
-  grid-template-columns: 64px 120px minmax(0, 1fr);
-  gap: 2px 12px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s3);
   align-items: baseline;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--rule);
-  font-size: 14px;
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.feed-row:first-child {
+  border-top: 0;
 }
 
 .feed-time {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
   color: var(--muted);
-  font-size: 13px;
-}
-
-.feed-row .tag {
-  border: 0;
-  padding: 0;
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .feed-message {
   overflow-wrap: anywhere;
 }
 
-.feed-link {
-  font-size: 13px;
+.feed-message .ib-shape {
+  --shape: 8px;
+  margin-right: var(--s2);
+}
+
+.feed-message a {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ov-feed-note,
+.ov-feed-where {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.ov-feed-where {
   white-space: nowrap;
 }
 
 .feed-more {
-  margin-top: 10px;
+  margin-top: var(--s2);
 }
 
-/* ---- the andon board (Overview) ---- */
-
-/* The board is only as wide as its windows: AndonBoard sets --board-windows to the project count,
-   and the windows' track grows to that many 208px windows. Where they do not fit, the board
-   stops at the main column and the windows wrap into rows that fill it. Unset (loading, no
-   projects) the board spans the column. */
-.board {
-  display: grid;
-  grid-template-columns: minmax(0, calc(var(--board-windows, 99) * 210px - 2px)) 260px;
-  gap: 2px;
-  width: fit-content;
-  max-width: 100%;
-  background: var(--board);
-  padding: 14px;
-  margin-bottom: 28px;
-  --focus: var(--lamp-call);
+.is-stale .inbox-split,
+.is-stale .inbox-foot {
+  opacity: var(--stale-dim);
+  transition: opacity var(--d-mood);
 }
 
-.board-windows {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 208px), 1fr));
-  gap: 2px;
-  min-width: 0;
+@keyframes inbox-fade {
+  from { opacity: 0; }
 }
 
-.board-window {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--board-3);
-  color: var(--board-text);
-  padding-bottom: 12px;
+@keyframes inbox-stamp {
+  from { opacity: 0; transform: scale(2.4); }
 }
 
-a.board-window:hover .board-name {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+@keyframes inbox-draw {
+  from { stroke-dashoffset: 60; }
 }
 
-.board-lamp {
-  height: 12px;
-  background: var(--lamp-off);
-  transition: background-color var(--switch);
+@keyframes inbox-breathe {
+  from { opacity: 1; }
+  to { opacity: 0.55; }
 }
 
-.board-window.lamp-run .board-lamp {
-  background: var(--lamp-run);
-}
+/* ---- narrow ---- */
 
-.board-window.lamp-call .board-lamp {
-  background: var(--lamp-call);
-}
+@media (max-width: 1099px) {
+  .inbox {
+    --q-w: 340px;
+  }
 
-.board-window.lamp-stop .board-lamp {
-  background: var(--lamp-stop);
-}
-
-.board-name {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 22px;
-  line-height: 1.15;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  padding: 10px 14px 0;
-  overflow-wrap: anywhere;
-}
-
-.board-count {
-  padding: 2px 14px 0;
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--board-text);
-}
-
-.board-window.lamp-call .board-count {
-  color: var(--lamp-call);
-}
-
-.board-window.lamp-stop .board-count {
-  color: #ff8a80;
-}
-
-.board-detail {
-  padding: 0 14px;
-  font-size: 13px;
-  color: var(--board-muted);
-}
-
-/* The last deploy sits at the foot of the window, so a row of windows lines it up. */
-.board-deploy {
-  margin-top: auto;
-  padding: 8px 14px 0;
-  font-size: 13px;
-  color: var(--board-muted);
-}
-
-.board-stop-word {
-  color: #ff8a80;
-}
-
-.board-line {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--board-rule);
-  color: var(--board-text);
-}
-
-.board-line-state {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 24px;
-  letter-spacing: 0.02em;
-}
-
-.board-line-state .lamp {
-  width: 12px;
-  height: 12px;
-}
-
-.board-line-pause {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.board-line-note {
-  font-size: 13.5px;
-  color: var(--board-muted);
-}
-
-/* The filled action on the charcoal board is Board Text with charcoal text. */
-.btn.board-line-resume {
-  padding: 4px 12px;
-  background: var(--board-text);
-  border-color: var(--board-text);
-  color: var(--board);
-}
-
-.btn.board-line-resume:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--board-text) 85%, var(--board));
-}
-
-.board-line-stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 14px;
-  font-size: 13.5px;
-  color: var(--board-muted);
-}
-
-.board-line-stats b {
-  color: var(--board-text);
-  font-weight: 600;
-}
-
-.board-empty {
-  color: var(--board-muted);
-  padding: 14px;
-  background: var(--board-3);
-}
-
-.overview-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: 32px;
-  align-items: start;
-}
-
-.overview-grid > .section:first-child,
-.overview-side > .section:first-child {
-  margin-top: 0;
-}
-
-/* Live runs: bar length is elapsed time on one shared axis. */
-.run-axis {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.run-axis-ticks {
-  display: flex;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 2px;
-}
-
-.run-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.run-item {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.run-item-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 14px;
-}
-
-.run-item-head a {
-  font-weight: 600;
-  color: var(--text);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.run-item-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 12px;
-  color: var(--muted);
-  font-size: 13px;
-  margin-top: 2px;
-}
-
-.run-item .btn {
-  padding: 2px 10px;
-  font-size: 13px;
-}
-
-@media (max-width: 759px) {
-
-  .overview-grid {
+  .inbox-status,
+  .inbox-foot {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .overview-side {
-    margin-top: 28px;
+  /* Where the row would slide into the page's edge, only the border marks it. */
+  .q-row[aria-current] {
+    transform: none;
+  }
+}
+
+/* ---- phone: one thing at a time ---- */
+
+@media (max-width: 759px) {
+  .inbox {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s4);
+  }
+
+  .inbox-status {
+    display: contents;
+  }
+
+  .hero { order: 1; }
+  .inbox-notices { order: 2; }
+  .inbox-split { order: 3; }
+  .nw { order: 4; }
+  .line { order: 5; }
+  .inbox > .ov-setup-strip,
+  .inbox-foot { order: 6; }
+
+  .inbox-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s4);
+  }
+
+  .inbox-queue,
+  .pane-first,
+  .inbox-foot > * {
+    padding: var(--s4);
+    border-radius: var(--r-md);
+  }
+
+  .calm,
+  .pane-skeleton {
+    border-radius: var(--r-md);
+  }
+
+  .calm {
+    padding: var(--s6) var(--s4);
+  }
+
+  .q-keys {
+    display: none;
+  }
+
+  .q-row {
+    min-height: calc(var(--q-row-h) + var(--s2));
+  }
+
+  .pane {
+    position: static;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+  }
+
+  /* When nothing needs you the card (calm or first run) sits above the queue. */
+  .inbox-split .pane {
+    order: -1;
+  }
+
+  .has-needs:not(.is-detail) .pane {
+    display: none;
+  }
+
+  .is-detail .hero,
+  .is-detail .nw,
+  .is-detail .line,
+  .is-detail .inbox-queue,
+  .is-detail .inbox-foot,
+  .is-detail .ov-setup-strip {
+    display: none;
+  }
+
+  .pane .pane-back {
+    display: inline-flex;
   }
 
   .feed-row {
-    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .feed-row .tag {
-    display: none;
+  .feed-row .ov-feed-where {
+    grid-column: 2;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-
-  .board-lamp {
+  .q-row {
     transition: none;
   }
-}
 
-/* First-run checklist on the Overview. */
-.setup-checklist {
-  margin-bottom: 1rem;
-}
-
-/* ---- Overview on phones ---- */
-
-/* The collapsed summary exists only on narrow screens; desktop always lists every step. */
-.setup-summary {
-  display: none;
-}
-
-@media (max-width: 760px) {
-  .overview {
-    display: flex;
-    flex-direction: column;
-  }
-  /* Flatten the two-column grid so Needs you can move above the setup card when it has items. */
-  .overview-grid {
-    display: contents;
-  }
-  .needs-you.has-items {
-    order: -1;
-    margin-top: 0;
-    margin-bottom: 20px;
-  }
-  .overview-side {
-    margin-top: 28px;
+  .stamp,
+  .stamp b,
+  .calm svg path {
+    animation: none;
   }
 
-  .setup-checklist {
-    padding: 12px 14px;
-  }
-  .setup-checklist h2 {
-    font-size: 15px;
-  }
-  .setup-summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    width: 100%;
-    min-height: 44px;
-    margin-top: 4px;
-    padding: 0;
-    background: none;
-    border: 0;
-    color: var(--muted);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .setup-checklist:not(.is-open) .setup-steps {
-    display: none;
+  .pane-skeleton {
+    animation: none;
   }
 
-  /* One full-width row per project, lamp as a side bar, inside the page margins: the name and
-     the lamp's words on the first line, the other counts and the last deploy under them. */
-  .board {
-    grid-template-columns: minmax(0, 1fr);
-    width: auto;
-    padding: 8px;
-    margin-bottom: 20px;
-  }
-  .board-windows {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .board-window {
-    display: grid;
-    grid-template-columns: 8px minmax(0, 1fr) auto;
-    align-items: baseline;
-    column-gap: 12px;
-    padding: 0 12px 10px 0;
-  }
-  .board-lamp {
-    grid-row: 1 / span 3;
-    grid-column: 1;
-    height: auto;
-    align-self: stretch;
-    margin-bottom: -10px;
-  }
-  .board-name {
-    grid-column: 2;
-    padding: 10px 0 0;
-    font-family: var(--font);
-    font-size: 16px;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-  .board-count {
-    grid-column: 3;
-    grid-row: 1;
-    padding: 10px 0 0;
-    font-size: 13.5px;
-  }
-  .board-detail,
-  .board-deploy {
-    grid-column: 2 / span 2;
-    padding: 0;
-  }
-  .board-line-state {
-    gap: 8px;
-    font-family: var(--font);
-    font-size: 15px;
-    letter-spacing: 0;
-  }
-  .board-line-state .lamp {
-    width: 10px;
-    height: 10px;
-  }
-  .board-line {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 14px;
-    padding: 8px 12px;
-    border: 0;
-    border-top: 1px solid var(--board-rule);
+  .is-stale .inbox-split,
+  .is-stale .inbox-foot {
+    transition: none;
   }
 }

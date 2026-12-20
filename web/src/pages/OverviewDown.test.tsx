@@ -30,12 +30,12 @@ const show = (seed: (client: QueryClient) => void) => {
   );
 };
 
-describe('Overview when onett does not answer', () => {
-  it('shows only the verdict when nothing was ever loaded', async () => {
+describe('Inbox when onett does not answer', () => {
+  it('shows only the headline when nothing was ever loaded', async () => {
     down();
     show(() => {});
     expect(await screen.findByText('Cannot reach onett')).toBeTruthy();
-    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Onett is ready')).toBeNull();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     expect(screen.queryByText('Activity')).toBeNull();
   });
@@ -77,11 +77,12 @@ describe('Overview when onett does not answer', () => {
     render(<QueryClientProvider client={client}><MemoryRouter><Overview /></MemoryRouter></QueryClientProvider>);
     void client.refetchQueries({ queryKey: keys.projectsAll });
 
+    expect(screen.getByText('Onett is ready')).toBeTruthy();
     expect(screen.getByText('Finish setting up onett')).toBeTruthy();
     expect(screen.getByText('Project activity appears here after you add a project.')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('Cannot reach onett')).toBeTruthy());
     expect(screen.queryByText('Loading…')).toBeNull();
-    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Onett is ready')).toBeNull();
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
   });
@@ -105,8 +106,9 @@ describe('Overview when onett does not answer', () => {
     void client.refetchQueries({ queryKey: keys.projectsAll });
 
     await waitFor(() => expect(screen.getByText('Owner access required')).toBeTruthy());
+    expect(screen.getByText('Cannot tell what needs you')).toBeTruthy();
     expect(screen.queryByText('Loading…')).toBeNull();
-    expect(screen.queryByText('No projects yet')).toBeNull();
+    expect(screen.queryByText('Onett is ready')).toBeNull();
     expect(screen.queryByText('Finish setting up onett')).toBeNull();
     expect(screen.queryByText('Project activity appears here after you add a project.')).toBeNull();
   });
@@ -145,15 +147,15 @@ describe('Overview when onett does not answer', () => {
     show(() => {});
 
     expect(await screen.findByText('Loading…')).toBeTruthy();
-    expect(screen.queryByText('Nothing needs you')).toBeNull();
+    expect(screen.queryByText('All clear')).toBeNull();
     resolveApprovals(new Response(JSON.stringify([approval]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    await waitFor(() => expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy());
-    await waitFor(() => expect(screen.queryByText('Nothing needs you')).toBeNull());
-    expect(screen.queryByText('1 thing needs you')).toBeNull();
+    await waitFor(() => expect(screen.getByText('Ship the change', { selector: '.q-title' })).toBeTruthy());
+    await waitFor(() => expect(screen.queryByText('All clear')).toBeNull());
+    expect(screen.queryByText('One thing needs you')).toBeNull();
     expect(screen.getByText('Loading…')).toBeTruthy();
     resolveProblems(new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } }));
-    expect(await screen.findByText('1 thing needs you')).toBeTruthy();
-    expect(screen.getByText(/Merge approval on alpha, asked/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Merge approval: Ship the change' })).toBeTruthy();
+    expect(await screen.findByText('One thing needs you')).toBeTruthy();
+    expect(screen.getByText('Ship the change', { selector: '.q-title' })).toBeTruthy();
+    expect(screen.queryByText('All clear')).toBeNull();
   });
 });
