@@ -115,7 +115,8 @@
   --shell-bottom: var(--tabbar-h);
   /* everything the shell takes from the window's height: a page that is exactly one screen tall
      is calc(100dvh - var(--shell-offset)) */
-  --shell-offset: calc(var(--top-h) + var(--subnav-h) + var(--main-pad-top) + var(--main-pad-bottom) + var(--tabbar-h));
+  --strip-h: 0px; /* the strip that says the line is paused, while it shows */
+  --shell-offset: calc(var(--top-h) + var(--strip-h) + var(--subnav-h) + var(--main-pad-top) + var(--main-pad-bottom) + var(--tabbar-h));
 
   /* ---- names from before the redesign ----
      Pages that have not been restyled yet still read these. New CSS uses the tokens above; a page
@@ -188,6 +189,10 @@
 /* A section with more than one page has a second row of links under the top bar. */
 :root:has(.subnav) {
   --subnav-h: 45px;
+}
+
+:root:has(.shell-strip) {
+  --strip-h: 37px;
 }
 
 * {
@@ -579,18 +584,29 @@ pre,
 }
 
 /* The strip under the top bar while the factory is paused: it says who paused it and since when. */
+/* Its height is fixed (--strip-h) so a page that fills the window can leave room for it: one
+   line here, two on a phone. The full words are also in the account menu's pause switch. */
 .shell-strip {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: var(--s2) var(--s6);
+  height: var(--strip-h);
+  margin: 0;
+  padding: 0 var(--s6);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   color: var(--strong);
   font-size: var(--text-sm);
   font-weight: 500;
   text-align: center;
+}
+
+.shell-strip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shell-strip .lamp {
@@ -647,6 +663,9 @@ pre,
 
 /* A menu: a small raised panel under the control that opened it. */
 .menu {
+  /* never taller than the window under the bar (a phone on its side): it scrolls inside */
+  max-height: calc(100dvh - var(--top-h) - var(--s4));
+  overflow-y: auto;
   position: absolute;
   right: 0;
   top: calc(100% + var(--s2));
@@ -1909,8 +1928,21 @@ input[type='radio'] {
     min-height: 44px;
   }
 
+  :root:has(.shell-strip) {
+    --strip-h: 52px;
+  }
+
   .shell-strip {
-    padding: var(--s2) var(--s4);
+    padding: 0 var(--s4);
+    text-align: left;
+  }
+
+  .shell-strip-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
   }
 
   .subnav {

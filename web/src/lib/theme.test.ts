@@ -9,7 +9,10 @@ const systemIs = (dark: boolean) =>
   vi.stubGlobal('matchMedia', (query: string) => ({ matches: dark && query.includes('dark'), addEventListener() {}, removeEventListener() {} }));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  // Each case starts with nothing saved, so "no choice" really is an absent key.
+  window.localStorage.clear();
   delete document.documentElement.dataset.theme;
 });
 
@@ -30,6 +33,20 @@ describe('theme', () => {
     setThemePref('system');
     expect(window.localStorage.getItem('onett-theme')).toBeNull();
     expect(document.documentElement.dataset.theme).toBe('light');
+  });
+
+  it('keeps a choice for the page when storage is blocked, through a system change', () => {
+    systemIs(true);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    setThemePref('light');
+    expect(themePref()).toBe('light');
+    applyTheme(); // what the system-change listener does
+    expect(document.documentElement.dataset.theme).toBe('light');
+    vi.restoreAllMocks();
+    setThemePref('system');
+    expect(themePref()).toBe('system');
   });
 
   it('ignores a saved value it does not know', () => {

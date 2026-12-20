@@ -144,6 +144,7 @@ height.
 |---|---|
 | `--safe-top`, `--safe-bottom` | the phone's notch and home indicator (`env(safe-area-inset-*)`) |
 | `--top-h` | the top bar: 60px, 56px on a phone, plus `--safe-top` |
+| `--strip-h` | the strip that says the line is paused: 37px (52px on a phone) while it shows, else 0 |
 | `--subnav-h` | the row of the section's pages: 45px, or 0 when the section has one page |
 | `--tabbar-h` | the phone's bottom tab bar: 56px plus `--safe-bottom`; 0 on a wide screen |
 | `--main-pad-top`, `--main-pad-bottom` | the page's own padding (28/48px; 16/24px on a phone) |

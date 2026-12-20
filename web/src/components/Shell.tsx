@@ -96,7 +96,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {control.data?.paused ? (
         <p className="shell-strip" role="status">
           <span className="lamp" aria-hidden="true" />
-          {pause ? describePause(pause) : 'Paused.'} No new runs start.
+          <span className="shell-strip-text">{pause ? describePause(pause) : 'Paused.'} No new runs start.</span>
         </p>
       ) : null}
       {pages.length > 1 ? (

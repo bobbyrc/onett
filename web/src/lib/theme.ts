@@ -9,8 +9,13 @@ const KEY = 'onett-theme';
 /** The page background in each theme (--bg in styles.css), for the browser's own bar. */
 const THEME_COLOR: Record<Theme, string> = { light: '#f1f3f9', dark: '#090b11' };
 
-/** What the user chose; "system" when they chose nothing, or storage is blocked. */
+// The choice made in this page while storage is blocked (private browsing, a locked-down
+// browser): it holds until the page is reloaded.
+let unsaved: ThemePref | undefined;
+
+/** What the user chose; "system" when they chose nothing. */
 export function themePref(): ThemePref {
+  if (unsaved) return unsaved;
   try {
     const saved = window.localStorage.getItem(KEY);
     return saved === 'light' || saved === 'dark' ? saved : 'system';
@@ -37,8 +42,9 @@ export function setThemePref(pref: ThemePref): void {
   try {
     if (pref === 'system') window.localStorage.removeItem(KEY);
     else window.localStorage.setItem(KEY, pref);
+    unsaved = undefined;
   } catch {
-    // Storage is blocked: the choice still holds until the page is reloaded.
+    unsaved = pref;
   }
   applyTheme(pref);
 }
