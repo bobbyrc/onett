@@ -16,8 +16,17 @@ type LampState = 'live' | 'done' | 'failed' | 'off';
 
 const lampLabel: Record<LampState, string> = { live: 'Running', done: 'Completed', failed: 'Failed', off: 'No result' };
 
+/** True once something this component saw running has stopped running: its mark lands with a small animation, and a call that was already finished when the thread opened does not. */
+function useSettled(live: boolean): boolean {
+  const [wasLive, setWasLive] = useState(live);
+  if (live && !wasLive) setWasLive(true);
+  return wasLive && !live;
+}
+
 /** The lamp sits before the text. The status words ride in the metadata, so the lamp never carries it alone. */
-const Lamp = ({ state }: { state: LampState }) => <span className={cx('tl-lamp', `tl-lamp-${state}`)} aria-hidden="true" />;
+const Lamp = ({ state, settled = false }: { state: LampState; settled?: boolean }) => (
+  <span className={cx('tl-lamp', `tl-lamp-${state}`, settled && 'tl-lamp-settled')} aria-hidden="true" />
+);
 
 /** A live lamp stops blinking while contact is lost: the "running" it shows may be stale. */
 const shownLamp = (lamp: LampState, lost: boolean): LampState => (lamp === 'live' && lost ? 'off' : lamp);
@@ -55,10 +64,11 @@ export function ToolLine({ entry, live = false, until, tokens }: { entry: ToolEn
   const { tool } = entry;
   const hasDiff = tool.added !== undefined || tool.removed !== undefined;
   const lamp: LampState = entry.resultError ? 'failed' : entry.result !== undefined ? 'done' : live ? 'live' : 'off';
+  const settled = useSettled(lamp === 'live');
   return (
     <div className="tl">
       <button type="button" className="tl-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Lamp state={shownLamp(lamp, lost)} />
+        <Lamp state={shownLamp(lamp, lost)} settled={settled} />
         <span className="tl-text">
           <span className="tl-name">{tool.name}</span>
           {tool.arg ? <span className="tl-arg">{tool.arg}</span> : null}
@@ -75,12 +85,20 @@ export function ToolLine({ entry, live = false, until, tokens }: { entry: ToolEn
       </button>
       {open ? (
         <div className="tl-body">
-          {entry.input ? <pre tabIndex={0}>{entry.input}</pre> : null}
-          {entry.result !== undefined ? (
-            <pre tabIndex={0} className={cx(entry.resultError && 'tl-result-error')}>{entry.result}</pre>
-          ) : (
-            <pre className="tl-pending">No result yet.</pre>
-          )}
+          {entry.input ? (
+            <div className="tl-pane">
+              <div className="tl-pane-label">Input</div>
+              <pre tabIndex={0}>{entry.input}</pre>
+            </div>
+          ) : null}
+          <div className="tl-pane">
+            <div className="tl-pane-label">{entry.resultError ? 'Error' : 'Output'}</div>
+            {entry.result !== undefined ? (
+              <pre tabIndex={0} className={cx(entry.resultError && 'tl-result-error')}>{entry.result}</pre>
+            ) : (
+              <pre className="tl-pending">No result yet.</pre>
+            )}
+          </div>
         </div>
       ) : null}
     </div>
@@ -100,10 +118,11 @@ export function ToolRun({ calls, active, until, tokens }: { calls: ToolEntry[]; 
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const errors = calls.filter((c) => c.resultError).length;
   const lamp: LampState = live ? 'live' : errors > 0 ? 'failed' : 'done';
+  const settled = useSettled(live);
   return (
     <div className="tl tl-run">
       <button type="button" className="tl-row tl-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Lamp state={shownLamp(lamp, lost)} />
+        <Lamp state={shownLamp(lamp, lost)} settled={settled} />
         {/* Polite, and only the text changes: a new call or the settled summary is announced, a repeat is not. */}
         <span className={cx('tl-summary', live && 'live')} aria-live="polite" aria-atomic="true">
           {live ? liveLabel(calls[calls.length - 1]) : summarizeRun(calls)}
