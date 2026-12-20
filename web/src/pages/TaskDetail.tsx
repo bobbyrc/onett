@@ -1,28 +1,32 @@
 import { Link, useParams } from 'react-router-dom';
 import type { ReactNode } from 'react';
-import type { Approval, Run, Task } from '../types';
-import { usePausedProjects, useTask } from '../queries';
+import type { Deployment, Run, Task } from '../types';
+import { useDeployments, usePausedProjects, useTask } from '../queries';
 import { useCan } from '../auth';
 import { ApprovalCard } from '../components/ApprovalCard';
 import { BlockedReason } from '../components/BlockedReason';
 import { Callout } from '../components/Callout';
-import { ErrorLine } from '../components/ErrorLine';
 import { IdChip } from '../components/IdChip';
+import { ListSkeleton } from '../components/ListSkeleton';
+import { LoadProblem } from '../components/LoadProblem';
 import { NotFound, isNotFound } from '../components/NotFound';
 import { Markdown } from '../components/Markdown';
 import { PageHeader } from '../components/PageHeader';
 import { RelTime } from '../components/RelTime';
 import { RiskBadge } from '../components/RiskBadge';
+import { StageTrack } from '../components/StageTrack';
 import { StatusPill } from '../components/StatusPill';
 import { Table, type Column } from '../components/Table';
-import { TaskLine } from '../components/TaskLine';
+import { TaskStory } from '../components/TaskStory';
 import { CancelTaskButton, RetryTaskControl } from '../components/TaskActions';
-import { formatCost, safeHref } from '../lib/format';
+import { formatCost, safeHref, shortSha } from '../lib/format';
 import { elapsedMs, formatDuration, formatRelative, parseTime } from '../lib/time';
 import { NO_REASON } from '../lib/taskWhy';
+import { journeyOf } from '../lib/taskJourney';
+import { taskNow } from '../lib/taskNow';
+import { taskStory } from '../lib/taskStory';
 import { splitAttemptNotes } from '../lib/attemptNotes';
 import { useNow } from '../lib/clock';
-import { isUnreachable } from '../lib/verdict';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
 import './TaskDetail.css';
@@ -56,20 +60,20 @@ export function TaskDetail() {
   const detail = useTask(id);
   const pausedProjects = usePausedProjects();
   const canOperate = useCan('operate');
+  const deployments = useDeployments(detail.data?.task.project ?? '');
   const now = useNow();
 
   if (detail.isError && isNotFound(detail.error)) return <NotFound what="task" />;
-  const down = detail.isError && isUnreachable(detail.error);
-  if (!detail.data && down) return <p className="muted">Cannot reach onett. This task will load when it answers.</p>;
-  if (!detail.data && detail.isError) return <ErrorLine error={detail.error} />;
-  if (!detail.data) return <p className="muted">Loading task…</p>;
+  if (!detail.data && detail.isError) {
+    return <LoadProblem error={detail.error} hasData={false} stale="" missing="Cannot reach onett. This task will load when it answers." onRetry={() => void detail.refetch()} />;
+  }
+  if (!detail.data) return <ListSkeleton label="Loading task…" rows={3} />;
 
   const { task, runs, approvals, children } = detail.data;
   const canCancel = !TERMINAL_NO_CANCEL.includes(task.status);
   const canRetry = RETRYABLE.includes(task.status);
   const queuedInPausedProject = task.status === 'queued' && pausedProjects.includes(task.project);
   const pendingApprovals = approvals.filter((a) => a.status === 'pending');
-  const decidedApprovals = approvals.filter((a) => a.status !== 'pending');
   const needsYou = task.status === 'blocked' || queuedInPausedProject || pendingApprovals.length > 0;
   const blockedAt = parseTime(task.blocked_at) ?? parseTime(task.updated_at);
   const blockedTitle = blockedAt ? `Blocked ${formatRelative(blockedAt, now)}` : 'Blocked';
@@ -79,6 +83,15 @@ export function TaskDetail() {
   const lastAttempt =
     ['queued', 'running', 'review', 'awaiting_approval'].includes(task.status) && task.attempts >= task.max_attempts;
   const kicker = [task.kind, task.project, agentLabel(task.role)].filter(Boolean).join(' · ');
+  // The task's deploys, newest first; the newest one says where the release is.
+  const mine = (deployments.data ?? []).filter((d) => d.task_id === task.id);
+  const newest: Deployment | undefined = [...mine].sort(
+    (a, b) => (parseTime(b.started_at)?.getTime() ?? 0) - (parseTime(a.started_at)?.getTime() ?? 0),
+  )[0];
+  const deploy = deployments.data === undefined ? undefined : (newest ?? null);
+  const journey = journeyOf(task, deploy);
+  const said = taskNow(task, { paused: queuedInPausedProject, canOperate, verifying: deploy?.state === 'verifying' });
+  const story = taskStory({ task, runs, approvals, deployments: mine, sourceText: source.text });
   const actions = (
     <>
       {canCancel ? <CancelTaskButton taskId={task.id} /> : null}
@@ -96,13 +109,17 @@ export function TaskDetail() {
         }
         actions={task.status === 'blocked' ? null : actions}
       />
-      {down ? (
-        <p className="muted">
-          Cannot reach onett. Showing this task as of <RelTime value={new Date(detail.dataUpdatedAt).toISOString()} />.
-        </p>
-      ) : detail.isError ? (
-        <ErrorLine error={detail.error} />
-      ) : null}
+      <LoadProblem
+        error={detail.error}
+        hasData
+        stale={
+          <>
+            Cannot reach onett. Showing this task as of <RelTime value={new Date(detail.dataUpdatedAt).toISOString()} />.
+          </>
+        }
+        missing=""
+        onRetry={() => void detail.refetch()}
+      />
       <p className="task-meta muted">
         <span>
           {kicker} · from {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
@@ -110,7 +127,13 @@ export function TaskDetail() {
         <IdChip id={task.id} />
         {runs.length > 0 ? <Link to={`/chat/task/${task.id}`}>Open conversation</Link> : null}
       </p>
-      <TaskLine status={task.status} hasPR={Boolean(task.pr_number)} approvalCount={approvals.length} />
+      <section className="task-journey" aria-label="Where this task is">
+        <StageTrack journey={journey} variant="full" />
+        <p className="task-now">
+          <strong>{said.now}</strong>
+          {said.next ? <span>{said.next}</span> : null}
+        </p>
+      </section>
       {task.status === 'queued' && task.waiting_on?.length
         ? task.waiting_on.map((depId) => <WaitingFor key={depId} id={depId} />)
         : null}
@@ -125,7 +148,22 @@ export function TaskDetail() {
                     {task.blocked_reason || NO_REASON}
                   </BlockedReason>
                   {canOperate ? (
-                    <div className="task-needs-actions">{actions}</div>
+                    <ul className="task-choices">
+                      <li>
+                        <RetryTaskControl taskId={task.id} primary />
+                        <p>
+                          Puts the task back in the queue with its attempts reset. Reviews of the old attempt that have not finished are cancelled. A note
+                          you add is given to the next agent.
+                        </p>
+                      </li>
+                      <li>
+                        <CancelTaskButton taskId={task.id} />
+                        <p>
+                          Stops the task: its live runs stop, its pending approvals are rejected and its subtasks are cancelled. You can still retry it
+                          later.
+                        </p>
+                      </li>
+                    </ul>
                   ) : (
                     <p className="muted task-needs-note">Only an operator can retry or cancel this task.</p>
                   )}
@@ -151,6 +189,10 @@ export function TaskDetail() {
                 <Markdown text={task.summary} />
               </Section>
             ) : null}
+            <Section title="Story" className="task-story">
+              <TaskStory entries={story} live={journey.motion === 'moving'} />
+              {deployments.isError ? <p className="muted small">Deploys could not be loaded, so the story may miss them.</p> : null}
+            </Section>
             {notes.length > 0 ? (
               <Section title={`Attempt notes (${notes.length})`} className="task-notes">
                 {newestFirst.map((n, i) => (
@@ -184,11 +226,6 @@ export function TaskDetail() {
                 />
               </Section>
             ) : null}
-            {decidedApprovals.length > 0 ? (
-              <Section title="Decided approvals">
-                <DecidedApprovals approvals={decidedApprovals} />
-              </Section>
-            ) : null}
           </div>
         </div>
 
@@ -217,6 +254,11 @@ export function TaskDetail() {
           ) : task.branch ? (
             <SpecItem label="Branch">
               <span className="mono">{task.branch}</span>
+            </SpecItem>
+          ) : null}
+          {task.merge_sha ? (
+            <SpecItem label="Merge commit">
+              <span className="mono">{shortSha(task.merge_sha)}</span>
             </SpecItem>
           ) : null}
           <SpecItem label="Attempts">{`${task.attempts} of ${task.max_attempts}${lastAttempt ? ' · last attempt' : ''}`}</SpecItem>
@@ -264,21 +306,6 @@ function Section({ title, className, children }: { title: string; className?: st
       <h2>{title}</h2>
       {children}
     </section>
-  );
-}
-
-function DecidedApprovals({ approvals }: { approvals: Approval[] }) {
-  return (
-    <ul className="decided-list">
-      {approvals.map((a) => (
-        <li key={a.id} className="decided-row">
-          <StatusPill kind="approval" status={a.status} />
-          <span className="decided-title">{a.title}</span>
-          <RelTime value={a.decided_at} />
-          {a.note ? <span className="decided-note">{a.note}</span> : null}
-        </li>
-      ))}
-    </ul>
   );
 }
 

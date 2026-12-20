@@ -1,109 +1,13 @@
-/* Task detail: the line of stations, the two-column body and the spec sheet. Colours are tokens
-   from styles.css; no shadows, no coloured side stripes. */
+/* Task detail: where the task is, the two-column body and the spec sheet. Colours, type, space
+   and radius are tokens from styles.css; no shadows, no coloured side stripes. */
 
 .task-meta {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 10px;
-  margin: 8px 0 0;
-  font-size: 14px;
-}
-
-/* ---- the line: stations joined by a rule through the lamp centres ---- */
-
-.task-line-scroll {
-  margin: 20px 0 28px;
-  overflow-x: auto;
-}
-
-.task-line {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(7, minmax(56px, 1fr));
-  width: 100%;
-  min-width: 392px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* The rule runs from the first lamp's centre to the last one's: 1/14 in from each end. */
-.task-line::before {
-  content: '';
-  position: absolute;
-  top: 5px;
-  left: calc(100% / 14);
-  right: calc(100% / 14);
-  height: 2px;
-  background: var(--border);
-}
-
-.task-station {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  text-align: center;
-}
-
-.task-lamp {
-  position: relative;
-  z-index: 1;
-  display: block;
-  width: 12px;
-  height: 12px;
-  border: 1px solid transparent;
-  background: var(--lamp-off);
-}
-
-.task-lamp--done {
-  background: var(--lamp-done);
-}
-
-.task-lamp--run {
-  background: var(--lamp-run);
-}
-
-.task-lamp--call {
-  background: var(--lamp-call);
-}
-
-.task-lamp--off {
-  background: var(--lamp-off);
-}
-
-.task-lamp--off-light {
-  background: var(--lamp-off-light);
-}
-
-.task-lamp--stop {
-  background: var(--lamp-stop);
-}
-
-.task-lamp--skipped {
-  border-color: var(--lamp-done);
-  background: transparent;
-}
-
-.task-lamp--ahead {
-  background: var(--lamp-off-light);
-  opacity: 0.4;
-}
-
-.task-station-label {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.task-station--current .task-station-label,
-.task-station--stopped .task-station-label {
-  color: var(--text);
+  gap: var(--s1) var(--s2);
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
 }
 
 /* ---- the body: main column and the spec sheet ---- */
@@ -111,7 +15,7 @@
 .task-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 32px;
+  gap: var(--s6);
   align-items: start;
   overflow-wrap: anywhere;
 }
@@ -119,14 +23,14 @@
 .task-main {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: var(--s6);
   min-width: 0;
 }
 
 .task-rest {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: var(--s6);
   min-width: 0;
 }
 
@@ -134,21 +38,14 @@
   margin-top: 0;
 }
 
-.task-needs-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
-}
-
 .spec-sheet {
   position: sticky;
-  top: calc(var(--shell-top) + 16px);
+  top: calc(var(--shell-top) + var(--s4));
   margin: 0;
-  padding: 16px 18px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  padding: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
 
 .spec-item:last-child dd {
@@ -156,57 +53,24 @@
 }
 
 .spec-sheet dt {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
 .spec-sheet dd {
-  margin: 2px 0 12px;
+  margin: 2px 0 var(--s3);
   overflow-wrap: anywhere;
+  color: var(--strong);
 }
 
 .spec-sub {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
 .spec-sheet .reasons {
-  margin-top: 6px;
-}
-
-/* ---- decided approvals: one compact ruled row each ---- */
-
-.decided-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--rule);
-}
-
-.decided-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--rule);
-}
-
-.decided-title {
-  font-weight: 600;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.decided-note {
-  flex-basis: 100%;
-  color: var(--muted);
-  font-size: 13.5px;
+  margin-top: var(--s1);
 }
 
 /* ---- narrow screens: one column, with the spec sheet between "Needs you" and the rest ---- */
@@ -214,7 +78,7 @@
 @media (max-width: 959px) {
   .task-body {
     grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
+    gap: var(--s6);
   }
 
   .task-main {
@@ -235,39 +99,20 @@
   }
 }
 
-/* On a phone the seven stations share the width instead of scrolling. Seven names do not fit a
-   360px screen side by side, so only the station the task is at keeps its name; the lamps and
-   their order say the rest (the names are aria-hidden: the list items carry the spoken text). */
-@media (max-width: 520px) {
-  .task-line {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    min-width: 0;
-  }
-
-  .task-station-label {
-    letter-spacing: 0;
-    white-space: nowrap;
-  }
-
-  .task-station:not(.task-station--current, .task-station--stopped) .task-station-label {
-    display: none;
-  }
-}
-
 .task-needs-note {
-  margin: 12px 0;
+  margin: var(--s3) 0;
 }
 
 .blocked-reason-detail {
-  margin-top: 8px;
-  font-size: 12.5px;
+  margin-top: var(--s2);
+  font-size: var(--text-xs);
 }
 
 /* ---- attempt notes: one disclosure each, the newest open ---- */
 
 .task-note {
-  border-top: 1px solid var(--border);
-  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  padding: var(--s2) 0;
 }
 
 .task-note > summary {
@@ -277,5 +122,134 @@
 }
 
 .task-note[open] > summary {
-  margin-bottom: 8px;
+  margin-bottom: var(--s2);
+}
+
+/* ---- where the task is: the journey, then what is true now and what comes next ---- */
+
+.task-journey {
+  margin: var(--s4) 0 var(--s5);
+}
+.task-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  margin: var(--s3) 0 0;
+  font-size: var(--text-md);
+}
+.task-now strong {
+  color: var(--strong);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.task-now span {
+  color: var(--muted);
+}
+
+/* ---- a blocked task: each choice with what it does, before it is pressed ---- */
+
+.task-choices {
+  display: grid;
+  gap: var(--s3);
+  margin: var(--s3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.task-choices > li {
+  display: grid;
+  grid-template-columns: minmax(0, 12rem) minmax(0, 1fr);
+  gap: var(--s2) var(--s4);
+  align-items: start;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.task-choices > li > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  max-width: 70ch;
+}
+/* The retry note opens over the full width, with the explanation under it. */
+.task-choices > li:has(form) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---- the story: time, mark, what happened; a line joins the marks ---- */
+
+.story {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.story-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 7rem 10px minmax(0, 1fr);
+  gap: var(--s3);
+  align-items: baseline;
+  padding: var(--s2) 0;
+  font-size: var(--text-sm);
+}
+.story-item::before {
+  content: '';
+  position: absolute;
+  left: calc(7rem + var(--s3) + 4px);
+  top: calc(var(--s3) * -1);
+  width: 2px;
+  height: var(--s5);
+  background: var(--line);
+}
+.story-item:first-child::before {
+  display: none;
+}
+.story-item time {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.story-mark {
+  position: relative;
+  align-self: center;
+  outline: 3px solid var(--bg);
+}
+.story-mark.tone-muted {
+  background: var(--bg);
+}
+.story-text {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.story-detail {
+  flex-basis: 100%;
+  margin: 2px 0 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.story-item.is-now .story-text > span {
+  color: var(--strong);
+  font-weight: 600;
+}
+
+@media (max-width: 759px) {
+  .task-choices > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .story-item {
+    grid-template-columns: 4.5rem 10px minmax(0, 1fr);
+    gap: var(--s2);
+  }
+  .story-item::before {
+    left: calc(4.5rem + var(--s2) + 4px);
+  }
+  .story-detail {
+    white-space: normal;
+  }
 }

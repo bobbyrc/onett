@@ -13,6 +13,63 @@
 }
 
 .run-task-meta {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
+}
+
+.runs-clear {
+  align-self: flex-end;
+  margin-bottom: var(--s2);
+}
+
+/* A live run: how long it has run and whether output still flows, on one shared time axis. */
+.run-act {
+  display: grid;
+  gap: var(--s1);
+  min-width: 9rem;
+}
+
+.run-act-track {
+  position: relative;
+  overflow: hidden;
+  height: var(--s1);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+
+.run-act-flow,
+.run-act-quiet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.run-act-flow {
+  left: 0;
+  background: var(--go);
+}
+
+.run-act-quiet {
+  background: var(--warn);
+}
+
+.run-act-text {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 759px) {
+  .run-act {
+    min-width: 0;
+    justify-items: end;
+  }
+
+  .run-act-track {
+    width: 9rem;
+  }
+
+  .run-act-text {
+    white-space: normal;
+  }
 }

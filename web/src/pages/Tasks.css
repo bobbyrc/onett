@@ -1,14 +1,78 @@
-/* Tasks: rules moved from styles.css, unchanged. */
+/* Tasks: the jump row over the groups and the Stage cell. Shared pieces are in work.css. */
 
-/* Why a task waits on its owner: one line on a desktop, two on a phone. */
-.task-why {
-  font-size: 0.875rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.tasks-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: var(--s4) 0 0;
+}
+.tasks-flow-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--s6);
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: transform var(--d-press) var(--e-out);
+}
+.tasks-flow-item:hover {
+  background: var(--surface-2);
+}
+.tasks-flow-item:active {
+  transform: translateY(1px);
+}
+.tasks-flow-item strong {
+  color: var(--strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* Waiting on the owner is the one thing on this page that stands out. */
+.tasks-flow-item.tone-accent {
+  border-color: var(--warn);
+  font-weight: 600;
+}
+
+/* A jump lands under the sticky top bar, not behind it. */
+.tasks-group {
+  scroll-margin-top: calc(var(--shell-top) + var(--s4));
+}
+.tasks-group > summary {
+  cursor: pointer;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--strong);
+}
+.tasks-group[open] > summary {
+  margin-bottom: var(--s3);
+}
+
+.tasks-clear {
+  align-self: flex-end;
+  margin-bottom: var(--s2);
+}
+
+.task-stage {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
+  min-width: 0;
+}
+.task-stage-where {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  white-space: normal;
 }
 
 @media (max-width: 759px) {
+  .tasks-flow-item {
+    min-height: calc(var(--s7) - var(--s1));
+  }
 
   /* A cell of several lines (a title over its meta line) must stack and take the card's width,
      not sit beside its sibling in the flex row above. */
@@ -17,11 +81,16 @@
     min-width: 0;
     text-align: left;
   }
+  .task-stage {
+    justify-items: end;
+  }
+}
 
-  .task-why {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    white-space: normal;
+@media (prefers-reduced-motion: reduce) {
+  .tasks-flow-item {
+    transition: none;
+  }
+  .tasks-flow-item:active {
+    transform: none;
   }
 }

@@ -1,212 +1,147 @@
-/* Projects page. Each project is a sheet that reads like a window of the Overview's andon board:
-   a lamp bar across the top carries the state, and the words under the name say it too. */
+/* Projects: one row per project, every row on the same columns: who it is and how it is, its
+   tasks by status, its facts, its controls. */
 
-.projects-sheets {
+.projects-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 12px;
+  gap: var(--s3);
 }
-
-.project-sheet {
-  display: flex;
-  flex-direction: column;
+.project-row {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 22rem) minmax(0, 1fr) minmax(0, 12rem);
+  gap: var(--s4) var(--s5);
+  align-items: start;
   min-width: 0;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  --sheet-lamp: var(--lamp-off-light);
+  padding: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
 }
-
-.project-sheet[data-lamp='run'] {
-  --sheet-lamp: var(--lamp-run);
-}
-
-.project-sheet[data-lamp='call'] {
-  --sheet-lamp: var(--lamp-call);
-}
-
-.project-sheet[data-lamp='stop'] {
-  --sheet-lamp: var(--lamp-stop);
-}
-
-.project-sheet[data-lamp='run'] .sheet-state {
-  color: var(--run);
-}
-
-.project-sheet[data-lamp='call'] .sheet-state {
-  color: var(--call);
-}
-
-.project-sheet[data-lamp='stop'] .sheet-state {
-  color: var(--danger);
-}
-
-.project-sheet[data-lamp='off'] .sheet-state {
-  color: var(--muted);
-}
-
-.sheet-lamp {
-  height: 10px;
-  background: var(--sheet-lamp);
-  transition: background-color var(--switch);
-}
-
-.sheet-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  flex: 1;
-  padding: 14px 18px;
-}
-
-.sheet-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 10px;
-}
-
-.sheet-id {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
+.project-id {
+  display: grid;
+  gap: var(--s1);
+  justify-items: start;
   min-width: 0;
 }
-
-.sheet-name {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 22px;
-  line-height: 1.15;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-
-.sheet-repo {
-  font-size: 13px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.sheet-state {
-  font-size: 14px;
+.project-name {
+  margin: 0;
+  font-size: var(--text-lg);
   font-weight: 600;
+  color: var(--strong);
+  overflow-wrap: anywhere;
+}
+.project-repo {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.project-state {
+  margin-top: var(--s1);
+}
+/* A paused project steps back: its name goes quiet, its state and controls stay readable. */
+.project-row.is-paused .project-name {
+  color: var(--muted);
 }
 
-.sheet-pause {
-  flex-shrink: 0;
-}
-
-.sheet-config-pause {
-  white-space: nowrap;
-}
-
-/* Five cells in one row: the number in the condensed face, the label under it in small caps. */
-.sheet-counts {
+/* Five counts in the order work moves through them. */
+.project-counts {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  list-style: none;
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--rule);
-  border-bottom: 1px solid var(--rule);
+  list-style: none;
 }
-
-.sheet-counts > li {
+.project-counts > li {
   min-width: 0;
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--line);
 }
-
-.sheet-counts > li:first-child {
+.project-counts > li:first-child {
   border-left: 0;
 }
-
-.sheet-count {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.project-count {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
   height: 100%;
-  padding: 10px 4px 8px;
+  padding: var(--s1);
+  border-radius: var(--r-sm);
   text-align: center;
   color: var(--text);
   text-decoration: none;
 }
-
-a.sheet-count:hover .sheet-count-n {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+a.project-count:hover {
+  background: var(--surface-2);
 }
-
-.sheet-count-n {
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 26px;
-  line-height: 1;
+.project-count-n {
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--strong);
+  font-variant-numeric: tabular-nums;
 }
-
-.sheet-count-label {
-  margin-top: 4px;
-  font-family: var(--font-cond);
-  font-weight: 700;
-  font-size: 12px;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.sheet-count.is-zero {
+.project-count-label {
+  font-size: var(--text-xs);
   color: var(--muted);
 }
-
-.sheet-count.is-blocked .sheet-count-n {
-  color: var(--danger);
+.project-count.is-zero .project-count-n {
+  color: var(--muted);
+  font-weight: 400;
+}
+.project-count.tone-danger .project-count-n,
+.project-count.tone-danger .project-count-label {
+  color: var(--bad);
+}
+.project-count.tone-accent .project-count-n,
+.project-count.tone-accent .project-count-label {
+  color: var(--warn);
 }
 
-.sheet-count.is-needs .sheet-count-n {
-  color: var(--call);
-}
-
-.sheet-facts,
-.sheet-loops {
+.project-facts {
+  display: grid;
+  gap: var(--s2);
   margin: 0;
-  font-size: 13px;
-  color: var(--muted);
+  min-width: 0;
+}
+.project-facts .work-fact {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--s2);
+  align-items: baseline;
+}
+.project-facts .work-fact dd {
+  margin: 0;
+  color: var(--text);
 }
 
-.sheet-failing {
-  color: var(--danger);
+.project-actions {
+  display: grid;
+  gap: var(--s2);
+  justify-items: end;
+}
+.project-owner {
+  justify-content: flex-end;
+  margin: 0;
+}
+
+@media (max-width: 1199px) {
+  .project-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .project-actions {
+    justify-items: start;
+  }
+  .project-owner {
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 759px) {
-  .projects-sheets {
+  .project-row {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .sheet-count-n {
-    font-size: 22px;
+  .project-count-n {
+    font-size: var(--text-lg);
   }
-
-  /* Five labels share a phone row, so each is set tighter and never breaks inside a word. */
-  .sheet-count-label {
-    letter-spacing: 0.02em;
-    overflow-wrap: normal;
-    word-break: keep-all;
-    white-space: nowrap;
+  .project-count-label {
+    overflow-wrap: anywhere;
   }
-
-  /* "needs you" is the one label allowed to wrap, and only at its space. */
-  .sheet-count.is-needs .sheet-count-label {
-    white-space: normal;
-  }
-}
-
-/* Owner-only controls under the sheet's header. */
-.sheet-owner {
-  margin: 8px 0 4px;
-  align-items: center;
 }

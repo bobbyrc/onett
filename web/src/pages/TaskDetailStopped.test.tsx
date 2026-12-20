@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({ task: {} as unknown, runs: [] as unknown[], op
 
 vi.mock('../queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../queries')>()),
-  useTask: () => ({ data: { task: state.task, runs: state.runs, approvals: [], children: [] } }),
+  useTask: () => ({ data: { task: state.task, runs: state.runs, approvals: [], children: [] }, dataUpdatedAt: Date.parse('2026-11-05T04:00:00Z') }),
   usePausedProjects: () => [],
 }));
 vi.mock('../auth', async (importOriginal) => ({
@@ -67,19 +67,19 @@ describe('TaskDetail stopped tasks', () => {
   it('shows a Stopped section with the cancel reason', () => {
     show({ status: 'cancelled', blocked_reason: 'cancelled: it waited' });
     expect(screen.getByRole('heading', { name: 'Stopped' })).toBeTruthy();
-    expect(screen.getByText('Cancelled.')).toBeTruthy();
+    expect(screen.getByText('Cancelled.', { selector: '.task-now strong' })).toBeTruthy();
     expect(screen.getByText('It waited')).toBeTruthy();
     expect(screen.queryByText('Needs you')).toBeNull();
   });
   it('shows the newest run error of a failed task', () => {
     state.runs = [
-      { id: 'r1', status: 'failed', started_at: '2026-11-05T01:00:00Z', error: 'old error' },
-      { id: 'r2', status: 'failed', started_at: '2026-11-05T02:00:00Z', error: 'new error' },
-      { id: 'r3', status: 'failed', started_at: '2026-11-05T03:00:00Z' },
+      { id: 'r1', role: 'senior-engineer', status: 'failed', started_at: '2026-11-05T01:00:00Z', error: 'old error' },
+      { id: 'r2', role: 'senior-engineer', status: 'failed', started_at: '2026-11-05T02:00:00Z', error: 'new error' },
+      { id: 'r3', role: 'senior-engineer', status: 'failed', started_at: '2026-11-05T03:00:00Z' },
     ] as Run[];
     show({ status: 'failed' });
-    expect(screen.getByText('Failed.')).toBeTruthy();
-    expect(screen.getByText('new error')).toBeTruthy();
+    expect(screen.getByText('Failed after its attempts.', { selector: '.task-now strong' })).toBeTruthy();
+    expect(screen.getByText('new error', { selector: '.blocked-reason-text' })).toBeTruthy();
   });
   it('shows blocked time and the error, with the Overview toggle words', () => {
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);

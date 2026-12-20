@@ -18,6 +18,7 @@ vi.mock('../queries', async (importOriginal) => ({
   useGoal: () => state.result,
   useStats: () => ({ data: undefined }),
   usePausedProjects: () => [],
+  useDeployments: () => ({ data: undefined, isError: false }),
   useCancelRun: () => ({ mutate: () => {}, isPending: false }),
 }));
 

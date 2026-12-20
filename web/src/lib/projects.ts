@@ -1,5 +1,5 @@
 // Derived values for the Projects page. Kept apart from the component so the rules are testable.
-import type { Deploy, LoopView, Observer, ProjectCounts, ProjectView } from '../types';
+import type { Deploy, Deployment, LoopView, Observer, ProjectCounts, ProjectView } from '../types';
 import { parseTime } from './time';
 
 /** owner/name as GitHub writes it. Anything else (a URL, a bare name) gets no link. */
@@ -58,4 +58,15 @@ export function normaliseProject(raw: RawProjectView): ProjectView {
     deploy: raw.deploy ?? null,
     counts: { ...NO_COUNTS, ...raw.counts },
   };
+}
+
+/** The newest deployment of each project among those given, by start time. */
+export function lastDeploys(deployments: Deployment[]): Map<string, Deployment> {
+  const newest = new Map<string, Deployment>();
+  const started = (d: Deployment) => parseTime(d.started_at)?.getTime() ?? Number.NEGATIVE_INFINITY;
+  for (const deployment of deployments) {
+    const seen = newest.get(deployment.project);
+    if (!seen || started(deployment) > started(seen)) newest.set(deployment.project, deployment);
+  }
+  return newest;
 }

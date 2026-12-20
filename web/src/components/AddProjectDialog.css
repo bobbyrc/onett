@@ -8,11 +8,8 @@
 }
 
 .ap-heading {
-  font-family: var(--font-cond);
   font-weight: 700;
   font-size: 14px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
   margin: 18px 0 8px;
 }
@@ -29,8 +26,8 @@
 code.ap-code {
   font-family: var(--mono);
   font-size: 13px;
-  background: var(--input);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--line);
   padding: 1px 5px;
 }
 
@@ -42,12 +39,12 @@ code.ap-code {
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
-  border: 1px solid var(--border);
-  background: var(--input);
+  border: 1px solid var(--line);
+  background: var(--surface);
 }
 
 .ap-repos li + li {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 .ap-repo {
@@ -66,7 +63,7 @@ code.ap-code {
 
 .ap-repo:hover,
 .ap-repo.is-hl {
-  background: var(--panel-2);
+  background: var(--surface-2);
 }
 
 .ap-repo-name {
@@ -125,7 +122,7 @@ code.ap-code {
   gap: 6px 10px;
   padding-bottom: 12px;
   margin-bottom: 4px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
 }
 
 .ap-picked strong {
@@ -148,7 +145,7 @@ code.ap-code {
   grid-template-columns: 104px minmax(0, 1fr);
   gap: 2px 12px;
   padding: 9px 0;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
 }
 
 .ap-check:last-child {
@@ -168,11 +165,11 @@ code.ap-code {
   flex: none;
 }
 
-.ap-state.is-done { color: var(--ok); }
+.ap-state.is-done { color: var(--good); }
 
-.ap-state.is-call { color: var(--call); }
+.ap-state.is-call { color: var(--warn); }
 
-.ap-state.is-stop { color: var(--danger); }
+.ap-state.is-stop { color: var(--bad); }
 
 .ap-state.is-wait { color: var(--muted); }
 
@@ -202,8 +199,8 @@ code.ap-code {
   overflow-wrap: anywhere;
   margin: 6px 0;
   padding: 6px 10px;
-  background: var(--input);
-  border: 1px solid var(--border);
+  background: var(--surface);
+  border: 1px solid var(--line);
   color: var(--text);
 }
 
@@ -272,7 +269,7 @@ code.ap-code {
 .ap-choice-card {
   padding: 10px 12px;
   border: 1px solid var(--field);
-  background: var(--input);
+  background: var(--surface);
 }
 
 .ap-choice-card > label {
@@ -285,7 +282,7 @@ code.ap-code {
 
 .ap-choice-card > label input {
   margin-top: 3px;
-  accent-color: var(--lamp-run);
+  accent-color: var(--go);
 }
 
 .ap-choice-card > label small {
@@ -305,13 +302,13 @@ code.ap-code {
   align-items: start;
   padding: 10px 12px;
   border: 1px solid var(--field);
-  background: var(--input);
+  background: var(--surface);
   cursor: pointer;
 }
 
 .ap-choice > label input {
   margin-top: 3px;
-  accent-color: var(--lamp-run);
+  accent-color: var(--go);
 }
 
 .ap-choice > label small {
@@ -326,8 +323,8 @@ code.ap-code {
 
 .ap-policy {
   padding: 10px 14px;
-  background: var(--panel-2);
-  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
   margin: 0;
 }
 
@@ -337,7 +334,7 @@ code.ap-code {
 
 .ap-adv {
   margin-top: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
@@ -359,7 +356,7 @@ code.ap-code {
   gap: 8px 12px;
   margin-top: 18px;
   padding: 14px 0 0;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 /* In a dialog the actions stay in view while the body scrolls under them. */
@@ -369,7 +366,7 @@ code.ap-code {
   bottom: -18px;
   margin-bottom: -18px;
   padding-bottom: 18px;
-  background: var(--panel);
+  background: var(--surface);
 }
 
 .ap-foot .ap-why {
@@ -383,8 +380,8 @@ code.ap-code {
 /* ---- the first task ---- */
 
 .ap-first {
-  border: 1px solid var(--border);
-  background: var(--panel);
+  border: 1px solid var(--line);
+  background: var(--surface);
   padding: 14px 16px;
   margin-top: 14px;
 }
@@ -397,7 +394,7 @@ code.ap-code {
 .ap-first .ap-task {
   margin: 10px 0;
   padding: 10px 12px;
-  background: var(--input);
+  background: var(--surface);
   border: 1px solid var(--field);
 }
 
