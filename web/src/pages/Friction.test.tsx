@@ -129,9 +129,9 @@ describe('Friction verdict and chips', () => {
     const group = screen.getByRole('group', { name: 'Issue' });
     expect(group.className).toBe('segmented');
     expect(within(group).getByRole('button', { name: /Open/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(group).getByRole('button', { name: /Open/ }).textContent).toBe('Open2');
-    expect(within(group).getByRole('button', { name: /All/ }).textContent).toBe('All3');
-    expect(within(group).getByRole('button', { name: /Closed/ }).textContent).toBe('Closed1');
+    expect(within(group).getByRole('button', { name: /Open/ }).textContent).toBe('Open 2');
+    expect(within(group).getByRole('button', { name: /All/ }).textContent).toBe('All 3');
+    expect(within(group).getByRole('button', { name: /Closed/ }).textContent).toBe('Closed 1');
     expect(screen.queryByText('Old thing')).toBeNull();
   });
 

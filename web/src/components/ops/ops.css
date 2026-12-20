@@ -126,6 +126,23 @@ p.ops-verdict {
   border-radius: var(--r-md);
 }
 
+/* The line a loaded page's verdict takes, and under it the line of a row of filters. */
+.ops-skel-say {
+  display: flex;
+  align-items: center;
+  height: calc(var(--text-lg) * 1.3);
+  margin-bottom: var(--s4);
+}
+
+.ops-skel-say + .ops-skel-say {
+  height: var(--s6);
+}
+
+.ops-skel-say > .ops-skel-bar {
+  width: 16rem;
+  max-width: 60%;
+}
+
 .ops-skel-row {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 3fr) minmax(0, 1fr);
@@ -300,9 +317,9 @@ p.ops-verdict {
 /* ---- parts of a dense table cell ---- */
 
 /* A second, quieter line under a cell's value. */
-/* `.table td` in front outranks the shared rule that keeps mono text in a cell on one line. */
+/* `.table tbody td` in front outranks the shared rule that keeps mono text in a cell on one line. */
 .ops-sub,
-.table td .ops-sub {
+.table tbody td .ops-sub {
   display: block;
   font-size: var(--text-sm);
   color: var(--muted);

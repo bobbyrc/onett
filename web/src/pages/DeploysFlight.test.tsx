@@ -73,9 +73,9 @@ describe('Deploys state chips', () => {
 
   it('shows counts on each chip', async () => {
     renderPage(rows());
-    expect(await screen.findByRole('button', { name: /^All/ })).toHaveTextContent('All3');
-    expect(screen.getByRole('button', { name: /^In flight/ })).toHaveTextContent('In flight1');
-    expect(screen.getByRole('button', { name: /^Failed or rolled back/ })).toHaveTextContent('Failed or rolled back1');
+    expect(await screen.findByRole('button', { name: /^All/ })).toHaveTextContent('All 3');
+    expect(screen.getByRole('button', { name: /^In flight/ })).toHaveTextContent('In flight 1');
+    expect(screen.getByRole('button', { name: /^Failed or rolled back/ })).toHaveTextContent('Failed or rolled back 1');
   });
 
   it('In flight hides the table and sets the state in the URL', async () => {

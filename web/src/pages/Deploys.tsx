@@ -98,7 +98,7 @@ export function Deploys() {
           />
         ) : null}
       </div>
-      {loading ? <Skeleton what="deploys" /> : null}
+      {loading ? <Skeleton what="deploys" lead={1} /> : null}
       {denied ? (
         <Empty>You don’t have access to deploys.</Empty>
       ) : showProblem ? (

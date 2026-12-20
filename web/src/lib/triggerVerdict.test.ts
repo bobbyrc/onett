@@ -51,6 +51,11 @@ describe('triggerVerdict', () => {
     expect(v).toEqual({ tone: 'ok', main: '1 trigger is on', rest: 'waiting for the next issue · 0 off' });
   });
 
+  it('does not say a schedule with no time reported waits for an issue', () => {
+    const v = triggerVerdict([trigger({ id: 's', kind: 'schedule', next_run_at: undefined })], now);
+    expect(v).toEqual({ tone: 'ok', main: '1 trigger is on', rest: '0 off' });
+  });
+
   it('is ok and plural when triggers are on with nothing scheduled', () => {
     const v = triggerVerdict([trigger({ id: 'a', kind: 'github_issue' }), trigger({ id: 'b', kind: 'github_issue' })], now);
     expect(v).toEqual({ tone: 'ok', main: '2 triggers are on', rest: 'waiting for the next issue · 0 off' });

@@ -33,7 +33,9 @@ export function Loops() {
   const canOperate = useCan('operate');
   const control = useControl();
   const pausedProjects = usePausedProjects();
-  const [state, setState] = useParamState('state'); // '' | 'failed' | 'late' | 'off'
+  const [rawState, setState] = useParamState('state');
+  // Only the three chips are filters; any other value in the URL shows every loop.
+  const state = ['failed', 'late', 'off'].includes(rawState) ? rawState : '';
   const now = useNow();
   const rowKey = (l: LoopView) => JSON.stringify([l.name, l.project]);
   const marks = useChanged(loops.data, rowKey, (l) => `${l.last_run_at}|${l.last_error ?? ''}|${l.enabled}`);
@@ -66,7 +68,7 @@ export function Loops() {
         </p>
       ) : null}
       <ErrorLine error={runLoop.error} />
-      <ListState query={loops} what="loops" rows={8}>
+      <ListState query={loops} what="loops" rows={8} lead={2}>
         {(list) => {
           if (list.length === 0) {
             return (

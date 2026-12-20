@@ -103,7 +103,7 @@ export function Triggers() {
       ) : null}
       <ErrorLine error={run.error ?? patch.error} />
 
-      <ListState query={triggers} what="triggers" rows={4}>
+      <ListState query={triggers} what="triggers" rows={4} lead={1}>
         {() => (
           <>
             {v ? <Verdict tone={v.tone} main={v.main} rest={v.rest} /> : null}

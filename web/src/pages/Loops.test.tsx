@@ -101,11 +101,18 @@ describe('Loops page', () => {
     expect(within(bodyRows()[0]).getByText('Off')).toBeTruthy();
   });
 
+  it('shows every loop when the URL holds a state that is not a filter', () => {
+    state.loops = [loop({ name: 'a_loop' }), loop({ name: 'b_loop', last_error: 'x' })];
+    renderAt('/loops?state=bogus');
+    expect(bodyRows()).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /All/ }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('shows a count on each chip, and Failing filters to the failing loops and writes the URL', () => {
     state.loops = [loop({ name: 'a_loop' }), loop({ name: 'b_loop', last_error: 'x' })];
     renderAt('/loops');
-    expect(screen.getByRole('button', { name: /All/ }).textContent).toBe('All2');
-    expect(screen.getByRole('button', { name: /Failing/ }).textContent).toBe('Failing1');
+    expect(screen.getByRole('button', { name: /All/ }).textContent).toBe('All 2');
+    expect(screen.getByRole('button', { name: /Failing/ }).textContent).toBe('Failing 1');
     fireEvent.click(screen.getByRole('button', { name: /Failing/ }));
     expect(screen.getByTestId('where').textContent).toBe('?state=failed');
     expect(bodyRows()).toHaveLength(1);

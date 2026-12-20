@@ -2,7 +2,9 @@
    (verdict, filters, cadence bar, cell parts) are in components/ops/ops.css. */
 
 /* The id that config and the API use, under the readable name. */
-.loop-id {
+/* `.table tbody td` in front outranks the shared rule that keeps mono text on one line. */
+.loop-id,
+.table tbody td .loop-id {
   display: block;
   font-size: var(--text-xs);
   color: var(--muted);

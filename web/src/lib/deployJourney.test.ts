@@ -100,6 +100,11 @@ describe('deployVerdict', () => {
     expect(deployVerdict([row({ state: 'deploying' })], false)).toEqual({ tone: 'info', live: true, main: '1 release in flight', rest: 'onett · 1234567' });
   });
 
+  it('puts a project whose last release failed before another release in flight', () => {
+    const v = deployVerdict([row({ id: 'a', project: 'alpha', state: 'deploying' }), row({ id: 'b', project: 'beta', state: 'failed' })], false);
+    expect(v).toEqual({ tone: 'danger', live: false, main: 'beta: the last release failed', rest: '1 release in flight' });
+  });
+
   it('counts several releases in flight', () => {
     const v = deployVerdict([row({ id: 'a', state: 'deploying' }), row({ id: 'b', state: 'pending' }), row({ id: 'c', state: 'healthy' })], false);
     expect(v).toEqual({ tone: 'info', live: true, main: '2 releases in flight', rest: undefined });

@@ -143,9 +143,13 @@ export function loopVerdict(kinds: readonly LoopKind[], linePaused: boolean): Lo
   } else if (linePaused) {
     tone = 'muted';
     main = 'The line is paused';
+  } else if (ok === 0) {
+    // Nothing has run on time yet (not run, or held by a project's pause): that is not green.
+    tone = 'muted';
+    main = 'No loop has run yet';
   } else {
     tone = 'ok';
-    main = ok === on ? `All ${on} loops ran on time` : `${ok} of ${on} loops ran on time`;
+    main = ok < on ? `${ok} of ${on} loops ran on time` : on === 1 ? 'The 1 loop ran on time' : `All ${on} loops ran on time`;
   }
 
   const parts: string[] = [];

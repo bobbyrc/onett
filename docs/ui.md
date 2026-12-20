@@ -728,7 +728,8 @@ the table, each with a three-stage track (Deploy, Health check, Live) that shows
 it is doing in words, and its notes and destinations. Every other release is a row of the table:
 release (project, short ref, URL), Outcome (status pill, recorded reason, and the release log and
 task links together), started, and how long it took. A failed or rolled-back row shows a small
-track of where it stopped. One sentence above both says whether anything is in flight or stopped.
+track of where it stopped. One sentence above both says whether anything is in flight or stopped; a project whose last
+release failed or was rolled back comes first, even while another release is in flight.
 Chips filter by state (All, In flight, Failed or rolled back) and show counts; the project picker
 filters the list, and both filters live in the URL. Release logs open in a wide dialog named
 `Release {short ref} log`. On phones, each row stacks its outcome and actions above the time details.
@@ -756,7 +757,8 @@ says so and offers to show all projects; an empty filter offers to show all repo
 **Loops** (`/loops`) — a background job the daemon runs on an interval, once per project. One flat
 table, one row per loop and project, with the rows that need a look first (failing, late, never
 run, held, then OK, then off). A one-line verdict above it says how things stand: "1 loop is
-failing", "2 loops are late", "The line is paused", or "All 5 loops ran on time", with the counts
+failing", "2 loops are late", "The line is paused", "All 5 loops ran on time", or grey "No loop has run yet"
+when none has, with the counts
 after it ("1 late · 1 of 3 on time", "2 held by the pause", "1 off"). Filter chips (All, Failing,
 Late, Off) each carry a count, and the choice lives in the URL (`?state=`). Columns: Loop (the
 readable name, with the id in small mono under it), Project ("all projects" for a loop that runs
@@ -779,7 +781,7 @@ failing loops.", "No late loops." or "No loops are off." with **Show all loops**
 schedule, or when a new issue is opened in a project's repository. One sentence tops the page: red
 "1 trigger’s last firing failed" (or "2 triggers’ last firing failed") when one did, with "1 on · 1 off"
 beside it; otherwise blue "Next: Morning issue sweep in 17h 00m" for the earliest scheduled firing
-still to come; otherwise green "1 trigger is on" ("waiting for the next issue") or grey "Every
+still to come; otherwise green "1 trigger is on" ("waiting for the next issue" when only issue triggers are on) or grey "Every
 trigger is off". Two columns. On the left, **Rules**: one card per trigger, sorted by name with
 switched-off triggers last, and beside the heading "5 on · 1 off · 1 failing" (failing in red when
 any). A card's left edge is yellow or red when its last firing was skipped or failed. Under its name
@@ -843,7 +845,7 @@ Delete asks first: the button reads "Confirm?" for three seconds
 and a line says "Deletes the trigger and its firing history. Its conversation stays in Chat.";
 afterwards the page goes back to the list. Under the header: the kind and project, and "Open
 conversation" once the trigger has fired (every firing of a trigger goes to one conversation). One
-sentence says what happens next: blue "Next firing in 17h 00m" with the time and zone beside it, grey
+sentence says what happens next: blue "Next firing in 17h 00m" with the time and zone beside it ("Due now" once that time has passed), grey
 "Off" with "It does not fire until it is turned on." for a switched-off schedule, "No next firing
 reported" when the server reports none, or "Waiting for the next issue" with the repository and label
 for an issue trigger. A sheet of facts: for a schedule, When (in words, or "Custom schedule"), Time

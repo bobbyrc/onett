@@ -36,7 +36,9 @@ export function triggerVerdict(list: readonly Trigger[], now: number): TriggerVe
 
   if (c.on > 0) {
     const main = c.on === 1 ? '1 trigger is on' : `${c.on} triggers are on`;
-    return { tone: 'ok', main, rest: `waiting for the next issue · ${c.off} off` };
+    // Only issue triggers wait for an issue; a schedule with no time reported is just "on".
+    const issuesOnly = list.every((t) => !t.enabled || t.kind === 'github_issue');
+    return { tone: 'ok', main, rest: issuesOnly ? `waiting for the next issue · ${c.off} off` : `${c.off} off` };
   }
   return { tone: 'muted', main: 'Every trigger is off' };
 }

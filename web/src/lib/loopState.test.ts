@@ -145,6 +145,11 @@ describe('loopVerdict', () => {
     expect(loopVerdict(['ok', 'ok', 'off'], false)).toEqual({ tone: 'ok', main: 'All 2 loops ran on time', rest: '1 off' });
   });
 
+  it('is not green when no loop has run, and says one loop in the singular', () => {
+    expect(loopVerdict(['never', 'never'], false)).toEqual({ tone: 'muted', main: 'No loop has run yet', rest: '2 not run yet' });
+    expect(loopVerdict(['ok'], false).main).toBe('The 1 loop ran on time');
+  });
+
   it('counts the loops that ran on time when some have not', () => {
     expect(loopVerdict(['ok', 'never'], false)).toEqual({ tone: 'ok', main: '1 of 2 loops ran on time', rest: '1 not run yet' });
   });

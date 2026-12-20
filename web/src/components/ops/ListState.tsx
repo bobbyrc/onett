@@ -20,11 +20,13 @@ export function ListState<T>({
   query,
   what,
   rows,
+  lead = 0,
   children,
 }: {
   query: QueryLike<T>;
   what: string;
   rows?: number;
+  lead?: number;
   children: (data: T) => ReactNode;
 }) {
   // A paused query has no connection to try, so it reads as unreachable.
@@ -37,7 +39,7 @@ export function ListState<T>({
     return failed ? (
       <LoadProblem what={what} error={query.error} unreachable={unreachable} onRetry={retry} />
     ) : (
-      <Skeleton what={what} rows={rows} />
+      <Skeleton what={what} rows={rows} lead={lead} />
     );
   }
 

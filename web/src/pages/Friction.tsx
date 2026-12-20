@@ -65,7 +65,7 @@ export function Friction() {
           />
         ) : null}
       </div>
-      <ListState query={friction} what="friction reports">
+      <ListState query={friction} what="friction reports" lead={1}>
         {(all) => {
           if (all.length === 0) {
             return project ? (

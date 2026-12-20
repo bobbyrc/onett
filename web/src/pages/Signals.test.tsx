@@ -129,9 +129,9 @@ describe('Signals verdict and chips', () => {
   it('shows each choice with its count', () => {
     renderAt('/signals');
     const group = screen.getByRole('group', { name: 'Show' });
-    expect(within(group).getByRole('button', { name: /All/ }).textContent).toBe('All2');
-    expect(within(group).getByRole('button', { name: /No task/ }).textContent).toBe('No task1');
-    expect(within(group).getByRole('button', { name: /Has a task/ }).textContent).toBe('Has a task1');
+    expect(within(group).getByRole('button', { name: /All/ }).textContent).toBe('All 2');
+    expect(within(group).getByRole('button', { name: /No task/ }).textContent).toBe('No task 1');
+    expect(within(group).getByRole('button', { name: /Has a task/ }).textContent).toBe('Has a task 1');
   });
 
   it('filters the rows to those without a task, and writes the task param to the URL', () => {

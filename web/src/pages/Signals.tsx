@@ -49,7 +49,7 @@ export function Signals() {
           />
         ) : null}
       </div>
-      <ListState query={signals} what="signals">
+      <ListState query={signals} what="signals" lead={1}>
         {(all) => {
           if (all.length === 0) {
             return project ? (

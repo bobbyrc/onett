@@ -6,6 +6,7 @@ import { useCan } from '../auth';
 import { Button } from '../components/Button';
 import { ErrorLine } from '../components/ErrorLine';
 import { ListState } from '../components/ops/ListState';
+import { LoadProblem } from '../components/ops/LoadProblem';
 import { Skeleton } from '../components/ops/Skeleton';
 import { StatePill } from '../components/ops/StatePill';
 import { Verdict } from '../components/ops/Verdict';
@@ -52,7 +53,10 @@ export function TriggerDetail() {
     return () => window.clearTimeout(timer);
   }, [asking]);
 
-  if (detail.isError) return isNotFound(detail.error) ? <NotFound what="trigger" /> : <ErrorLine error={detail.error} />;
+  // A failed refresh keeps the trigger that already loaded; only a first load, or a trigger that
+  // is gone, replaces the page.
+  if (detail.isError && (!detail.data || isNotFound(detail.error)))
+    return isNotFound(detail.error) ? <NotFound what="trigger" /> : <ErrorLine error={detail.error} />;
   if (!detail.data) return <Skeleton what="trigger" rows={3} />;
 
   const t = detail.data;
@@ -124,7 +128,7 @@ export function TriggerDetail() {
     next ? (
       <Verdict
         tone="info"
-        main={`Next firing ${formatRelative(next, now)}`}
+        main={next.getTime() <= now ? 'Due now' : `Next firing ${formatRelative(next, now)}`}
         rest={`${formatDayTime(next, t.time_zone)} · ${zoneWords(t.time_zone)}`}
       />
     ) : (
@@ -191,6 +195,9 @@ export function TriggerDetail() {
         </p>
       ) : null}
       <ErrorLine error={run.error ?? patch.error ?? remove.error} />
+      {detail.isError ? (
+        <LoadProblem what="trigger" error={detail.error} unreachable={false} stale="Showing the last loaded results." onRetry={() => void detail.refetch()} />
+      ) : null}
       {verdict}
       <dl className="meta">
         {schedule ? (

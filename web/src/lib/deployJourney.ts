@@ -70,38 +70,40 @@ export interface DeployVerdict {
 /** The page's one sentence. `rows` is what the page shows (non-empty). `capped` adds the scope. */
 export function deployVerdict(rows: readonly Deployment[], capped: boolean): DeployVerdict {
   const flight = rows.filter((d) => inFlight(d.state));
+  const latest = [...latestDeploys(rows).values()];
+  const stopped = latest.filter((d) => deployStopped(d.state));
+  const flying = flight.length === 0 ? undefined : flight.length === 1 ? '1 release in flight' : `${flight.length} releases in flight`;
   let v: DeployVerdict;
-  if (flight.length > 0) {
+  // A project whose last release did not go live comes first, even while another release is on
+  // its way: the sentence must not hide a failure behind a release in flight.
+  if (stopped.length === 1) {
+    const d = stopped[0];
+    v = {
+      tone: 'danger',
+      live: false,
+      main: d.state === 'rolled_back' ? `${d.project}: the last release was rolled back` : `${d.project}: the last release failed`,
+      rest: flying,
+    };
+  } else if (stopped.length > 1) {
+    v = {
+      tone: 'danger',
+      live: false,
+      main: `${stopped.length} projects’ last release did not go live`,
+      rest: [stopped.map((d) => d.project).join(', '), flying].filter(Boolean).join(' · '),
+    };
+  } else if (flying) {
     v = {
       tone: 'info',
       live: true,
-      main: flight.length === 1 ? '1 release in flight' : `${flight.length} releases in flight`,
+      main: flying,
       rest: flight.length === 1 ? `${flight[0].project} · ${shortSha(flight[0].ref)}` : undefined,
     };
   } else {
-    const latest = [...latestDeploys(rows).values()];
-    const stopped = latest.filter((d) => deployStopped(d.state));
-    if (stopped.length === 1) {
-      const d = stopped[0];
-      v = {
-        tone: 'danger',
-        live: false,
-        main: d.state === 'rolled_back' ? `${d.project}: the last release was rolled back` : `${d.project}: the last release failed`,
-      };
-    } else if (stopped.length > 1) {
-      v = {
-        tone: 'danger',
-        live: false,
-        main: `${stopped.length} projects’ last release did not go live`,
-        rest: stopped.map((d) => d.project).join(', '),
-      };
-    } else {
-      v = {
-        tone: 'ok',
-        live: false,
-        main: latest.length === 1 ? `${latest[0].project}: the last release is healthy` : `The last release of all ${latest.length} projects is healthy`,
-      };
-    }
+    v = {
+      tone: 'ok',
+      live: false,
+      main: latest.length === 1 ? `${latest[0].project}: the last release is healthy` : `The last release of all ${latest.length} projects is healthy`,
+    };
   }
   if (capped) v.rest = v.rest ? `${v.rest} · from the newest 200 releases` : 'from the newest 200 releases';
   return v;

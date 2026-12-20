@@ -28,12 +28,12 @@ export function FilterChips({
         return segmented ? (
           <button key={c.value} type="button" className={on ? 'on' : undefined} aria-pressed={on} onClick={() => onChange(c.value)}>
             {c.label}
-            {c.count !== undefined ? <span className="ops-chip-n">{c.count}</span> : null}
+            {c.count !== undefined ? <> <span className="ops-chip-n">{c.count}</span></> : null}
           </button>
         ) : (
           <button key={c.value} type="button" className={cx('chip', on && 'chip-on')} aria-pressed={on} onClick={() => onChange(c.value)}>
             {c.label}
-            {c.count !== undefined ? <span className="ops-chip-n">{c.count}</span> : null}
+            {c.count !== undefined ? <> <span className="ops-chip-n">{c.count}</span></> : null}
           </button>
         );
       })}
