@@ -12,6 +12,8 @@ import { runDisplayStatus, runEnding } from '../lib/runEnding';
 import { Button } from '../components/Button';
 import { ErrorLine } from '../components/ErrorLine';
 import { IdChip } from '../components/IdChip';
+import { ListSkeleton } from '../components/ListSkeleton';
+import { LoadProblem } from '../components/LoadProblem';
 import { LogViewer, type LogViewerHandle } from '../components/LogViewer';
 import { NotFound, isNotFound } from '../components/NotFound';
 import { RelTime } from '../components/RelTime';
@@ -19,6 +21,7 @@ import { RunEnding } from '../components/RunEnding';
 import { RetryTaskControl } from '../components/TaskActions';
 import { StatusPill } from '../components/StatusPill';
 import './RunDetail.css';
+import './work.css';
 
 /** Output silence after which the time bar draws its yellow quiet part (same rule as Overview). */
 const QUIET_AFTER_MS = 5 * 60_000;
@@ -38,8 +41,18 @@ export function RunDetail() {
   const [problemSeq, setProblemSeq] = useState<number | undefined>();
   const onProblemSeq = useCallback((seq: number | undefined) => setProblemSeq(seq), []);
 
-  if (run.isError) return isNotFound(run.error) ? <NotFound what="run" /> : <ErrorLine error={run.error} />;
-  if (!run.data) return <p className="muted">Loading run…</p>;
+  if (run.isError && isNotFound(run.error)) return <NotFound what="run" />;
+  if (!run.data && run.isError)
+    return (
+      <LoadProblem
+        error={run.error}
+        hasData={false}
+        stale=""
+        missing="Cannot reach onett. This run will load when it answers."
+        onRetry={() => void run.refetch()}
+      />
+    );
+  if (!run.data) return <ListSkeleton label="Loading run…" rows={3} />;
 
   const r = run.data;
   const active = isActiveRun(r.status);
@@ -88,6 +101,17 @@ export function RunDetail() {
         ) : null}
       </header>
       <ErrorLine error={cancel.error} />
+      <LoadProblem
+        error={run.error}
+        hasData
+        stale={
+          <>
+            Cannot reach onett. Showing this run as of <RelTime value={new Date(run.dataUpdatedAt).toISOString()} />.
+          </>
+        }
+        missing=""
+        onRetry={() => void run.refetch()}
+      />
 
       {ending ? (
         <RunEnding
@@ -113,7 +137,7 @@ export function RunDetail() {
         <TimeStrip tone={ending?.tone ?? 'done'} active={active} start={start} end={end} lastOutput={lastOutput} now={now} />
       ) : null}
 
-      <dl className="run-facts">
+      <dl className="run-facts work-facts">
         <Fact label="Branch">{r.branch ? <span className="mono">{r.branch}</span> : '—'}</Fact>
         <Fact label="Cost">{formatCost(r.cost_usd, r.cost_estimated)}</Fact>
         <Fact label="Tokens">{`in ${formatTokens(r.input_tokens)} · out ${formatTokens(r.output_tokens)}`}</Fact>
@@ -130,7 +154,7 @@ export function RunDetail() {
       </dl>
       <details className="run-more">
         <summary className="link-button">More</summary>
-        <dl className="run-facts">
+        <dl className="run-facts work-facts">
           <Fact label="Workdir">{r.workdir ? <span className="mono">{r.workdir}</span> : '—'}</Fact>
           <Fact label="Session">{r.session_id ? <span className="mono">{r.session_id}</span> : '—'}</Fact>
           <Fact label="Run ID">
@@ -173,7 +197,7 @@ function TimeStrip({
   const quiet = active && quietMs > QUIET_AFTER_MS;
 
   return (
-    <section className={cx('run-time', !active && `run-time--${tone}`)} aria-label="Run time">
+    <section className={cx('run-time', active ? 'is-live' : `run-time--${tone}`, quiet && 'is-quiet')} aria-label="Run time">
       <div className="run-time-head">
         <div className="run-time-ticks" aria-hidden="true">
           {axisTicks(scale).map((tick) => (
@@ -194,7 +218,7 @@ function TimeStrip({
           ) : null}
         </p>
       </div>
-      <div className="run-track run-time-track" aria-hidden="true">
+      <div className="run-time-track" aria-hidden="true">
         <span className="run-flow" style={{ width: `${bar.flow}%` }} />
         {bar.quiet > 0 ? <span className="run-quiet" style={{ left: `${bar.flow}%`, width: `${bar.quiet}%` }} /> : null}
       </div>
@@ -204,7 +228,7 @@ function TimeStrip({
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="run-fact">
+    <div className="work-fact">
       <dt>{label}</dt>
       <dd>{children}</dd>
     </div>

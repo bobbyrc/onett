@@ -6,28 +6,43 @@ import { usePausedProjects, useTasks } from '../queries';
 import { useParamState } from '../useParamState';
 import { Button } from '../components/Button';
 import { Empty } from '../components/Empty';
-import { ErrorLine } from '../components/ErrorLine';
 import { Field } from '../components/Field';
+import { ListSkeleton } from '../components/ListSkeleton';
+import { LoadProblem } from '../components/LoadProblem';
 import { NewTaskModal } from '../components/NewTaskModal';
 import { PageHeader } from '../components/PageHeader';
 import { ProjectSelect } from '../components/ProjectSelect';
 import { RelTime } from '../components/RelTime';
 import { RiskBadge } from '../components/RiskBadge';
+import { StageTrack } from '../components/StageTrack';
+import { StateMark } from '../components/StateMark';
 import { StatusPill } from '../components/StatusPill';
 import { Table, type Column } from '../components/Table';
 import { cx, safeHref } from '../lib/format';
-import { groupTasks, queueLabel } from '../lib/taskGroups';
+import { groupTasks, queueLabel, type TaskGroupKey } from '../lib/taskGroups';
 import { agentLabel } from '../lib/agentLabel';
 import { taskSourceLabel } from '../lib/taskSource';
+import { journeyOf } from '../lib/taskJourney';
+import type { Tone } from '../lib/status';
 import { IdChip } from '../components/IdChip';
 import { clipTitle, taskWhy, waitsFor } from '../lib/taskWhy';
-import { isUnreachable } from '../lib/verdict';
 import './Tasks.css';
+import './work.css';
 
 /** The statuses shown by default: everything the factory is still moving. */
 const ACTIVE = ['queued', 'running', 'review', 'awaiting_approval', 'merged', 'deploying', 'blocked'];
 const STATUSES = [...ACTIVE, 'done', 'failed', 'cancelled'];
 const KINDS: TaskKind[] = ['feature', 'bugfix', 'issue', 'incident', 'review', 'chore', 'improve', 'question'];
+
+/** The jump row over the groups: each group's shape and what its count says. */
+const FLOW: Record<TaskGroupKey, { tone: Tone; word: (n: number) => string }> = {
+  needs_you: { tone: 'accent', word: (n) => (n === 1 ? 'needs you' : 'need you') },
+  running: { tone: 'info', word: () => 'running' },
+  in_progress: { tone: 'info', word: () => 'in review, CI or deploy' },
+  queued: { tone: 'muted', word: () => 'queued' },
+  waiting: { tone: 'muted', word: () => 'waiting on other tasks' },
+  finished: { tone: 'ok', word: () => 'finished' },
+};
 
 /** Queued work in a paused project is not started, so the table says why next to the status. */
 function makeColumns(paused: string[], titles: ReadonlyMap<string, string>): Column<Task>[] {
@@ -47,26 +62,28 @@ function makeColumns(paused: string[], titles: ReadonlyMap<string, string>): Col
     },
     {
       key: 'title',
-      header: 'Title',
+      header: 'Task',
       wide: true,
       cell: (t) => {
         const source = taskSourceLabel(t);
         const why = taskWhy(t);
         const waits = waitsFor(t, titles);
+        const role = agentLabel(t.role);
         return (
           <div className="cell-stack">
             <Link to={`/tasks/${t.id}`}>{t.title}</Link>
             <div className="muted small">
               <span className="tag">{t.kind}</span> {source.href ? <Link to={source.href}>{source.text}</Link> : source.text}
               {source.ref ? ` · ${source.ref}` : ''}
+              {role ? ` · ${role}` : ''}
             </div>
             {why ? (
-              <div className="task-why" title={why}>
+              <div className={cx('work-why', t.status === 'blocked' ? 'tone-danger' : 'tone-accent')} title={why}>
                 {why}
               </div>
             ) : null}
             {waits ? (
-              <div className="task-why">
+              <div className="work-why">
                 Waits for{' '}
                 {waits.title ? (
                   <Link to={`/tasks/${waits.id}`} title={waits.title}>
@@ -84,8 +101,24 @@ function makeColumns(paused: string[], titles: ReadonlyMap<string, string>): Col
         );
       },
     },
+    {
+      key: 'stage',
+      header: 'Stage',
+      width: 12,
+      cell: (t) => {
+        const journey = journeyOf(t);
+        return (
+          <div className="task-stage">
+            <StageTrack journey={journey} variant="mini" />
+            <span className="task-stage-where">
+              {journey.where}
+              {t.attempts > 1 ? ` · attempt ${t.attempts} of ${t.max_attempts}` : ''}
+            </span>
+          </div>
+        );
+      },
+    },
     { key: 'project', header: 'Project', width: 7, cell: (t) => t.project },
-    { key: 'role', header: 'Role', width: 8.5, cell: (t) => agentLabel(t.role) || '—' },
     { key: 'risk', header: 'Risk', width: 5.5, cell: (t) => <RiskBadge risk={t.risk} /> },
     {
       key: 'pr',
@@ -104,7 +137,6 @@ function makeColumns(paused: string[], titles: ReadonlyMap<string, string>): Col
           '—'
         ),
     },
-    { key: 'attempts', header: 'Attempts', width: 5.5, cell: (t) => `${t.attempts}/${t.max_attempts}` },
     { key: 'updated', header: 'Updated', width: 7, cell: (t) => <RelTime value={t.updated_at} /> },
   ];
 }
@@ -156,10 +188,29 @@ export function Tasks() {
   const columns = useMemo(() => makeColumns(paused, titles), [paused, titles]);
 
   const groups = useMemo(() => (sort === 'created' ? [] : groupTasks(rows)), [rows, sort]);
-  // onett did not answer: no reply or a 5xx. Data from an earlier fetch stays on screen.
-  const down = tasks.isError && isUnreachable(tasks.error);
   const loaded = tasks.data !== undefined;
-  const empty = 'No tasks match these filters. Clear a filter, or create a task with New task.';
+  const filtered = project !== '' || kind !== '' || search !== '' || sort !== '' || !isActiveSet;
+  const clear = () => setParams({}, { replace: true });
+  const emptyNode = filtered ? (
+    <>
+      No tasks match these filters.{' '}
+      <button type="button" className="link-button" onClick={clear}>
+        Clear filters
+      </button>
+    </>
+  ) : (
+    <>
+      No task is in flight. {canOperate ? 'Create one with New task, or ask ' : 'Ask '}for work in <Link to="/chat">Chat</Link>. Finished
+      tasks are behind the done, failed and cancelled chips.
+    </>
+  );
+
+  const jumpTo = (key: TaskGroupKey) => {
+    const el = document.getElementById(`tasks-${key}`);
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    el?.scrollIntoView?.({ block: 'start' });
+    el?.querySelector<HTMLElement>('h2, summary')?.focus({ preventScroll: true });
+  };
 
   return (
     <>
@@ -188,8 +239,13 @@ export function Tasks() {
         <Field label="Search titles">
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
         </Field>
+        {filtered ? (
+          <button type="button" className="link-button tasks-clear" onClick={clear}>
+            Clear filters
+          </button>
+        ) : null}
       </div>
-      <div className="chip-row" role="group" aria-label="Status filter">
+      <div className="chip-row work-scroll-row" role="group" aria-label="Status filter">
         <button type="button" className={cx('chip', isActiveSet && 'chip-on')} aria-pressed={isActiveSet} onClick={() => setSelected(ACTIVE)}>
           active
         </button>
@@ -204,39 +260,50 @@ export function Tasks() {
           );
         })}
       </div>
-      {down ? (
-        <p className="muted">
-          {loaded ? (
-            <>
-              Cannot reach onett. Showing the list from <RelTime value={new Date(tasks.dataUpdatedAt).toISOString()} />.
-            </>
-          ) : (
-            'Cannot reach onett. Tasks will appear when it answers.'
-          )}
-        </p>
-      ) : (
-        <ErrorLine error={tasks.error} />
-      )}
-      {tasks.isPending ? <p className="muted">Loading tasks…</p> : null}
-      {loaded && sort === 'created' ? (
-        <Table columns={columns} rows={rows} rowKey={(t) => t.id} empty={empty} />
+      <LoadProblem
+        error={tasks.error}
+        hasData={loaded}
+        stale={
+          <>
+            Cannot reach onett. Showing the list from <RelTime value={new Date(tasks.dataUpdatedAt).toISOString()} />.
+          </>
+        }
+        missing="Cannot reach onett. Tasks will appear when it answers."
+        onRetry={() => void tasks.refetch()}
+      />
+      {tasks.isPending ? <ListSkeleton label="Loading tasks…" rows={5} /> : null}
+      {loaded && sort !== 'created' && groups.length > 1 ? (
+        <nav className="tasks-flow work-scroll-row" aria-label="Jump to a group">
+          {groups.map((g) => (
+            <button key={g.key} type="button" className={cx('tasks-flow-item', `tone-${FLOW[g.key].tone}`)} onClick={() => jumpTo(g.key)}>
+              <StateMark tone={FLOW[g.key].tone} />
+              <strong>{g.tasks.length}</strong>
+              <span>{FLOW[g.key].word(g.tasks.length)}</span>
+            </button>
+          ))}
+        </nav>
       ) : null}
-      {loaded && sort !== 'created' && groups.length === 0 ? <Empty>{empty}</Empty> : null}
+      {loaded && sort === 'created' ? (
+        <div className="work-rows">
+          <Table columns={columns} rows={rows} rowKey={(t) => t.id} empty={emptyNode} />
+        </div>
+      ) : null}
+      {loaded && sort !== 'created' && groups.length === 0 ? <Empty>{emptyNode}</Empty> : null}
       {loaded && sort !== 'created'
         ? groups.map((g) =>
             g.key === 'finished' ? (
-              <details key={g.key} className="section">
-                <summary>
-                  {g.label} ({g.tasks.length})
+              <details key={g.key} id={`tasks-${g.key}`} className="section work-rows tasks-group">
+                <summary className="work-head">
+                  {g.label} <span className="work-count">{g.tasks.length}</span>
                 </summary>
-                <Table columns={columns} rows={g.tasks} rowKey={(t) => t.id} empty={empty} />
+                <Table columns={columns} rows={g.tasks} rowKey={(t) => t.id} empty={emptyNode} />
               </details>
             ) : (
-              <section key={g.key} className="section" aria-label={g.label}>
-                <h2>
-                  {g.label} ({g.tasks.length})
+              <section key={g.key} id={`tasks-${g.key}`} className="section work-rows tasks-group" aria-label={g.label}>
+                <h2 className="work-head" tabIndex={-1}>
+                  {g.label} <span className="work-count">{g.tasks.length}</span>
                 </h2>
-                <Table columns={columns} rows={g.tasks} rowKey={(t) => t.id} empty={empty} />
+                <Table columns={columns} rows={g.tasks} rowKey={(t) => t.id} empty={emptyNode} />
               </section>
             ),
           )

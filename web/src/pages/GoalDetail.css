@@ -1,6 +1,71 @@
-/* Goal detail: the meta line, the goal's Markdown body and the Tasks section each get their own
-   space. The body's inner rhythm comes from the .markdown rules in styles.css. */
+/* Goal detail: the meta line, how far the goal is and what holds it up, then its body and tasks. */
 
+.goal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
+}
+.goal-state {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+  margin: var(--s4) 0 var(--s5);
+}
+.goal-state .work-why {
+  white-space: normal;
+}
+.goal-holding-head {
+  margin: var(--s2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--strong);
+}
+.goal-holding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.goal-holding > li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: var(--s2) var(--s3);
+  align-items: start;
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.goal-holding > li > .pill {
+  justify-self: start;
+}
+.goal-holding > li > * {
+  min-width: 0;
+}
+.goal-holding a {
+  overflow-wrap: anywhere;
+}
 .goal-body {
-  margin-top: 20px;
+  margin-top: var(--s5);
+}
+.goal-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s1);
+  justify-items: start;
+}
+.goal-stage-where {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+@media (max-width: 759px) {
+  .goal-holding > li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .goal-stage {
+    justify-items: end;
+  }
 }

@@ -6,6 +6,7 @@ import { isRawStreamEvent, parseTool } from '../lib/transcript';
 import type { LogKind, LogLine } from '../types';
 import { ErrorLine } from './ErrorLine';
 import { JumpToLatest } from './JumpToLatest';
+import { StateMark } from './StateMark';
 
 const TOOL_RESULT_PREVIEW_LINES = 3;
 /** Within this many pixels of the bottom, the view counts as at the end. */
@@ -32,6 +33,9 @@ export const LogViewer = forwardRef<LogViewerHandle, { runId: string; active: bo
   // Raw agent stream events (tool_progress heartbeats and the like) mean nothing to a reader.
   const lines = useMemo(() => all.filter((l) => !(l.kind === 'system' && isRawStreamEvent(l.text))), [all]);
   const loaded = !loading && !error;
+  // The newest line when the log first loaded; lines after it arrived while the reader watched.
+  const [base, setBase] = useState<number | null>(null);
+  if (loaded && base === null) setBase(lines.length > 0 ? lines[lines.length - 1].seq : -1);
   // Follow comes from the scroll position: at the end it is on, scrolled away it is off. All of
   // that lives here, so the log never pulls a reader away from the line they scrolled to.
   const [follow, setFollow] = useState(true);
@@ -138,6 +142,12 @@ export const LogViewer = forwardRef<LogViewerHandle, { runId: string; active: bo
       <div className="log-toolbar">
         <h2>Log</h2>
         <div className="log-toolbar-end">
+          {loaded ? (
+            <span className={cx('log-state', active ? (follow ? 'is-live' : 'is-held') : 'is-ended')}>
+              {active ? <StateMark tone={follow ? 'info' : 'muted'} live={follow} /> : null}
+              {active ? (follow ? 'Live' : 'Paused here') : 'Ended'}
+            </span>
+          ) : null}
           <span className="log-count muted">
             {lines.length} {lines.length === 1 ? 'line' : 'lines'}
           </span>
@@ -156,8 +166,20 @@ export const LogViewer = forwardRef<LogViewerHandle, { runId: string; active: bo
           </p>
         ) : null}
         {lines.map((line) => (
-          <LogRow key={line.seq} line={line} marked={marked === line.seq} expanded={expanded.has(line.seq)} onToggle={() => toggleExpanded(line.seq)} />
+          <LogRow
+            key={line.seq}
+            line={line}
+            marked={marked === line.seq}
+            fresh={base !== null && line.seq > base}
+            expanded={expanded.has(line.seq)}
+            onToggle={() => toggleExpanded(line.seq)}
+          />
         ))}
+        {active && loaded ? (
+          <div className="log-tail" aria-hidden="true">
+            <StateMark tone="info" live /> waiting for the next line
+          </div>
+        ) : null}
       </div>
       {!follow && away ? <JumpToLatest className="log-jump" unread={Math.max(0, lines.length - awayFrom)} onClick={jumpToLatest} /> : null}
     </section>
@@ -173,7 +195,19 @@ function Chevron() {
   );
 }
 
-function LogRow({ line, marked, expanded, onToggle }: { line: LogLine; marked: boolean; expanded: boolean; onToggle: () => void }) {
+function LogRow({
+  line,
+  marked,
+  fresh,
+  expanded,
+  onToggle,
+}: {
+  line: LogLine;
+  marked: boolean;
+  fresh: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
   const kind: LogKind = line.kind;
   const textLines = line.text.split('\n');
   // A tool call reads as "Name: main argument", as in the chat transcript; "show more" gives the full input.
@@ -194,10 +228,10 @@ function LogRow({ line, marked, expanded, onToggle }: { line: LogLine; marked: b
   const text = <pre>{shown}</pre>;
 
   return (
-    <div className={cx('log-line', `kind-${kind}`, marked && 'is-marked')} data-seq={line.seq} tabIndex={-1}>
+    <div className={cx('log-line', `kind-${kind}`, marked && 'is-marked', fresh && 'is-new')} data-seq={line.seq} tabIndex={-1}>
       <span className="gutter">{time ? formatClock(time) : ''}</span>
       <div className="log-body">
-        {kind === 'denial' ? <span className="log-denied">DENIED</span> : null}
+        {kind === 'denial' ? <span className="log-denied">Denied</span> : null}
         {kind === 'prompt' ? <span className="log-label">Prompt</span> : null}
         {kind === 'owner' ? <span className="log-label">You</span> : null}
         {kind === 'tool_use' ? (

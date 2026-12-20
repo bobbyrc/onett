@@ -1,0 +1,181 @@
+/* Work section (Tasks, Goals, Runs, Projects): pieces more than one of its pages uses.
+   Colours, sizes and durations are tokens from styles.css. */
+
+/* The shape of a tone outside a pill: moving is a dot, passed a tick, waiting for you a triangle,
+   stopped a square, not started a ring. The same shapes as .pill .dot. */
+.state-mark {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.state-mark.tone-muted {
+  background: none;
+  border: 2px solid var(--tone);
+}
+.state-mark.tone-ok {
+  border-radius: 0;
+  clip-path: polygon(8% 52%, 0 66%, 38% 100%, 100% 22%, 88% 10%, 37% 74%);
+}
+.state-mark.tone-accent,
+.state-mark.tone-warn {
+  border-radius: 0;
+  clip-path: polygon(50% 4%, 100% 96%, 0 96%);
+}
+.state-mark.tone-danger {
+  border-radius: 2px;
+}
+
+/* One line under a row's title that says why it waits or stopped. */
+.work-why {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-why.tone-danger {
+  color: var(--bad);
+}
+.work-why.tone-warn,
+.work-why.tone-accent {
+  color: var(--warn);
+}
+
+/* A row of chips that stays on one line and scrolls sideways on a phone, so the list under it
+   starts higher. */
+@media (max-width: 759px) {
+  .work-scroll-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-right: calc(var(--s4) * -1);
+    padding-right: var(--s4);
+    scrollbar-width: none;
+  }
+  .work-scroll-row > * {
+    flex: none;
+  }
+}
+
+/* A section heading with how many rows it holds. */
+.work-head,
+.section > h2.work-head {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--s2);
+}
+.work-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--s5);
+  height: var(--s5);
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.work-card {
+  min-width: 0;
+  padding: var(--s4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+
+/* Label and value pairs. */
+.work-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) var(--s5);
+  margin: 0;
+}
+.work-fact {
+  min-width: 0;
+}
+.work-fact dt {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.work-fact dd {
+  margin: 2px 0 0;
+  color: var(--strong);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.work-num {
+  display: block;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rows rise in once when they first appear; a refresh keeps the rows it already has. */
+.work-rows .table tbody tr {
+  animation: enter var(--d-enter) var(--e-out);
+}
+
+/* The loading state of a list: bars where the rows will be, about the height of the first rows,
+   so the page does not jump when they arrive. */
+.list-skeleton {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.list-skeleton-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 4fr) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: center;
+  min-height: var(--s7);
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--line);
+}
+.list-skeleton-row:first-of-type {
+  border-top: 0;
+}
+.list-skeleton-row > span {
+  height: var(--s3);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+}
+.list-skeleton-row > span:nth-child(2) {
+  width: 60%;
+}
+
+/* A request that failed, with its way out. */
+.load-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin: var(--s3) 0;
+}
+.load-problem > .callout,
+.load-problem > .error-line {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+@media (max-width: 759px) {
+  .work-why {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work-rows .table tbody tr {
+    animation: fade-in var(--d-exit) linear;
+  }
+}
