@@ -13,6 +13,8 @@ vi.mock('../queries', async (importOriginal) => ({
   useGoals: () => loaded,
   useRuns: () => loaded,
   useLoops: () => loaded,
+  useControl: () => ({ data: { paused: false, pause: null } }),
+  usePausedProjects: () => [],
   useProjects: () => loaded,
   useRunLoop: () => ({ mutate: () => {}, isPending: false, isSuccess: false, variables: undefined }),
 }));

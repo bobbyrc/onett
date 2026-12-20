@@ -723,61 +723,92 @@ On a phone the status is the card's title row and the task comes second, because
 table always takes the first column as the title. With no runs at all the page says
 "No runs yet" and what a run is; "No runs match these filters" appears only when a filter is set.
 
-**Deploys** (`/deploys`) — table: project, ref (short SHA mono), Outcome (status pill, recorded
-reason and release/task destinations together), URL, started and updated. Failure and rollback
-rows without notes explain that no failure details were recorded; rows without either destination
-say that no linked task or release log was recorded. Release logs open in a wide dialog named
-`Release {short ref} log`. On phones, the outcome and its actions stay together above URL and
-time details. Filter: project. The page announces first-load progress, keeps last-loaded rows
-visible when a refresh fails, and distinguishes network errors, other load errors and denied access.
-An empty list is shown only after a successful response; its message says whether a project filter
-is active. Project-choice failures have a separate retry beside the picker.
+**Deploys** (`/deploys`) — releases still on their way (pending, deploying or verifying) sit above
+the table, each with a three-stage track (Deploy, Health check, Live) that shows where it is, what
+it is doing in words, and its notes and destinations. Every other release is a row of the table:
+release (project, short ref, URL), Outcome (status pill, recorded reason, and the release log and
+task links together), started, and how long it took. A failed or rolled-back row shows a small
+track of where it stopped. One sentence above both says whether anything is in flight or stopped.
+Chips filter by state (All, In flight, Failed or rolled back) and show counts; the project picker
+filters the list, and both filters live in the URL. Release logs open in a wide dialog named
+`Release {short ref} log`. On phones, each row stacks its outcome and actions above the time details.
+The page announces first-load progress, keeps last-loaded rows visible when a refresh fails, and
+distinguishes network errors, other load errors and denied access. An empty list is shown only after
+a successful response; its message says whether a project filter is active. Project-choice failures
+have a separate retry beside the picker.
 
-**Signals** (`/signals`) — table: project, source, title (links to URL), level, count, last
-seen, task link.
+**Signals** (`/signals`) — production errors that onett observed. Filters: project picker and a
+"Show" chip row (All, No task, Has a task), each chip with its count. A one-line verdict gives the
+total and how many have a task. Table: Title (links to the error; culprit and release sit under
+it), Level (error and fatal in red), Events, First seen, Last seen, Project (with its observer
+source), and What onett did (the task it opened, or "No task opened"). Rows that just arrived are
+marked for a moment. An empty project says so and offers to show all projects; a filter that hides
+everything offers to show all signals. A failed load keeps the last rows under a retry note.
 
-**Friction** (`/friction`) — table: project, title, count, issue (link), updated.
+**Friction** (`/friction`) — friction reports that agents filed about what slowed them down.
+Filters: project picker and an Issue segmented control (Open, All, Closed), each with its count;
+Open is the default. A one-line verdict gives the open count, how many were not filed as an issue,
+and how many are closed. Table: Report (title, with the body clamped to two lines and a show-more
+toggle), Project, Times reported, Where it went (issue link with an open or closed pill, or "Not
+filed"), From run (the run that reported it), First reported and Last reported. An empty project
+says so and offers to show all projects; an empty filter offers to show all reports.
 
-**Loops** (`/loops`) — a table with one row per loop and project, grouped by loop: Loop,
-Project, Status, Schedule, Last run, and a Run button for operators (viewers see no Run column).
-The loop cell shows the id as Title Case words ("Issue Intake", "PR Shepherd") with the id itself
-under it in small mono. Loops that run across all projects say "all projects" in the Project
-column. Status is a 10px lamp and a word: "OK" (green), "Failed" (red), "Off" or "Not run yet"
-(grey). Schedule reads "every 30s" (muted when off) and, for a loop that reports it (heartbeat),
-"next in 12m" under it. Last run reads "3m ago" (with " · 3 items" when reported) or "never", and a
-failed loop's error under it in red, cut to one line, with the full text on hover. Run is an
-outlined button that reads "Running…" and is disabled until the run returns; then a line above
-the table says "Ran Issue Intake for onett." Above the table, one muted line counts loops on, off
-and failing (failing in red when any). When the main column is under 880px (a phone, or a narrow
-window), the table becomes one sheet per loop, with a row for each project it runs
-in. With no loops configured the page says so and links to Config's Loops group
-(`/config?section=loops`).
+**Loops** (`/loops`) — a background job the daemon runs on an interval, once per project. One flat
+table, one row per loop and project, with the rows that need a look first (failing, late, never
+run, held, then OK, then off). A one-line verdict above it says how things stand: "1 loop is
+failing", "2 loops are late", "The line is paused", or "All 5 loops ran on time", with the counts
+after it ("1 late · 1 of 3 on time", "2 held by the pause", "1 off"). Filter chips (All, Failing,
+Late, Off) each carry a count, and the choice lives in the URL (`?state=`). Columns: Loop (the
+readable name, with the id in small mono under it), Project ("all projects" for a loop that runs
+across them), State (a pill with a word: "Failed" in red, "Late" in amber, "Held", "Not run yet",
+"OK" or "Off" in grey or green), Last run (how long ago, with " · 3 items" when reported, or
+"never"; a failed loop's error follows, clamped to a few lines with **Show full error** and **Hide
+error**), and Next run ("in 4m 00s", "due now", "was due 12m ago" in amber for a late loop, or
+"when the pause ends" for a held one; a thin bar shows how far through its interval the loop is,
+drawn only for intervals of two minutes or more, under which the refresh is too coarse; "every
+30s" sits under it). A loop is late once it is past its next due time by a grace of its own
+interval, at least two minutes and at most thirty. While the line or its project is paused, every
+loop counts as held, not late, except the ones that keep running through a pause (deploy watch,
+prod watch, triggers). Operators get a **Run now** button per row ("Running…" while it runs), and
+the line above says "Ran Issue Intake for onett." when it returns. Viewers see no button and a line
+saying only an operator or an owner can run a loop by hand. With no loops configured the page says
+so and links to Config's Loops group (`/config?section=loops`). A filter with no match says "No
+failing loops.", "No late loops." or "No loops are off." with **Show all loops**.
 
 **Triggers** (`/triggers`) — rules the owner writes that start the orchestrator on their own: on a
-schedule, or when a new issue is opened in a project's repository. Two columns. On the left,
-**Rules**: one card per trigger, sorted by name with switched-off triggers last, and beside the
-heading "5 on · 1 off · 1 failing" (failing in red when any). A card has a lamp bar down its left
-edge and the same thing in words under its name: green "On" (with "next in 17h 00m", or "waits for
-the next issue"), yellow "Skipped its last firing", red "Last firing failed", grey "On · not fired
-yet" or "Off". The name opens the trigger's own page; the project is a tag beside it. Three rows
+schedule, or when a new issue is opened in a project's repository. One sentence tops the page: red
+"1 trigger’s last firing failed" (or "2 triggers’ last firing failed") when one did, with "1 on · 1 off"
+beside it; otherwise blue "Next: Morning issue sweep in 17h 00m" for the earliest scheduled firing
+still to come; otherwise green "1 trigger is on" ("waiting for the next issue") or grey "Every
+trigger is off". Two columns. On the left, **Rules**: one card per trigger, sorted by name with
+switched-off triggers last, and beside the heading "5 on · 1 off · 1 failing" (failing in red when
+any). A card's left edge is yellow or red when its last firing was skipped or failed. Under its name
+is a state pill with the words: green "On" (with "next in 17h 00m", or "waits for the next issue"),
+yellow "Skipped its last firing", red "Last firing failed", grey "On · not fired yet" or "Off". The
+name opens the trigger's own page; the project is a tag beside it. Three rows
 follow. **When**: the schedule in words and its time zone ("Every day at 05:00 · UTC", "daemon's
 time zone" when none is set), or "A new issue in owner/repo · label bug" ("any label" without one).
 **Ask**: the prompt, cut at two lines. **Last**: the last firing, as "6h ago · scheduled 05:00 ·
 Started", with "Open conversation" when it started, the reason in yellow or red when it was skipped
 or failed ("Skipped: the factory was paused"), and "All firings", which also opens the trigger's
-page; "never" before the first firing. On the right, **Recent firings**: the newest 50 firings of
+page; "never" before the first firing. A card whose last firing changed since the page last loaded is
+marked with a short attention ring. On the right, **Recent firings**: the newest 50 firings of
 every trigger from `GET /trigger-firings`, grouped under Today, Yesterday and dates, each with its
-clock time, a lamp and "Started", "Skipped" or "Failed", the trigger's name (taken from the list of
+clock time, a pill reading "Started", "Skipped" or "Failed", the trigger's name (taken from the list of
 triggers), what caused it ("scheduled 09:30", "run now by bcraig", or "issue #412" as a link to the
-issue), and under it "Open conversation" or the reason. Under 760px the two columns are shown one at
+issue), and under it "Open conversation" or the reason. A firing that has just appeared fades in.
+While the triggers first load, both columns show a skeleton in the shape of the rows. If they cannot
+load, the page says "Cannot reach onett." (or "Could not load triggers.") with **Try again**. If the
+firings fail, a line says so above the log. Under 760px the two columns are shown one at
 a time, chosen with two buttons, Triggers and Firings; the choice is in the URL (`?tab=firings`).
 With no triggers the left column says "No triggers. A trigger starts the orchestrator on its own, on
 a schedule or when a new issue is opened." and, for an owner, offers two examples ("Every day at
 05:00" and "A new issue is opened"), each with **Use this**; the right column says "Nothing has
 fired yet. Each firing is listed here with what started it and what came of it." Only an owner sees
 **New trigger** in the header and, on each card, **Run now** (schedule triggers only: an issue
-trigger cannot be fired by hand), **Edit** and **Turn off** or **Turn on**; everyone else sees "Only
-an owner can add or change triggers." and no controls. Run now reads "Running…" until the server
+trigger cannot be fired by hand), **Edit** and **Turn off** or **Turn on**. Everyone else sees "Only
+an owner can add or change triggers." with the reason beside it (a trigger starts the orchestrator by
+itself, so only a signed-in owner may change one), and no controls. Run now reads "Running…" until the server
 answers, then a line says "Fired <name>.", or "Skipped <name>: <reason>." when the firing was
 skipped. Turn off and Turn on save at once. Clock times are the browser's; the time in "scheduled
 05:00" is in the trigger's own zone. A trigger with no zone of its own runs in the daemon's zone,
@@ -804,19 +835,25 @@ default is off). Editing sends only the fields that changed, because sending "on
 restart an issue trigger's watch from now. A problem the server finds (a bad cron or zone) shows
 under the form.
 
-**Trigger detail** (`/triggers/:id`) — the name with its status pill (OK, Skipped, Failed, Not
-fired yet or Off), and for an owner **Run now** (schedule triggers only), **Edit**, **Turn off**
-or **Turn on**, and **Delete**. Delete asks first: the button reads "Confirm?" for three seconds
+**Trigger detail** (`/triggers/:id`) — a link back, "All triggers", above the name; then the name with
+its status pill (OK, Skipped, Failed, Not fired yet or Off), and for an owner **Run now** (schedule
+triggers only), **Edit**, **Turn off** or **Turn on**, and **Delete**. A viewer who is not an owner
+sees the same "Only an owner can add or change triggers." paragraph as on the list and no buttons.
+Delete asks first: the button reads "Confirm?" for three seconds
 and a line says "Deletes the trigger and its firing history. Its conversation stays in Chat.";
 afterwards the page goes back to the list. Under the header: the kind and project, and "Open
-conversation" once the trigger has fired (every firing of a trigger goes to one conversation). A
-sheet of facts: for a schedule, When (in words, or "Custom schedule"), Time zone, Next firing
-(in the trigger's zone, with "in 17h 00m"; "none while it is off") and Cron; for an issue
+conversation" once the trigger has fired (every firing of a trigger goes to one conversation). One
+sentence says what happens next: blue "Next firing in 17h 00m" with the time and zone beside it, grey
+"Off" with "It does not fire until it is turned on." for a switched-off schedule, "No next firing
+reported" when the server reports none, or "Waiting for the next issue" with the repository and label
+for an issue trigger. A sheet of facts: for a schedule, When (in words, or "Custom schedule"), Time
+zone and Cron; for an issue
 trigger, When, Repository (a link), Label and "Issues since", the moment from which new issues
 count. Then the **Prompt**, as plain text, and **Firings**, newest first, the newest 200: When
 (date and time, with "6h ago"), Why ("Scheduled for 05:00", "Run now by bcraig", or "Issue #88"
 as a link) and Outcome (a pill, started, skipped or failed, with the reason beside it). Before
-the first firing: "This trigger has not fired yet." An unknown ID shows "Trigger not found" and a
+the first firing: "This trigger has not fired yet." While the firings load, a skeleton shows in their
+place. An unknown ID shows "Trigger not found" and a
 way back to the list.
 
 **Users** (`/users`, owners only; anyone else is sent to Overview) — a table of accounts:
