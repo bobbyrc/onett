@@ -30,6 +30,8 @@ export function respond(path: string): Json | undefined {
     case 'tasks':
       if (!a) return f.tasks;
       if (b === 'conversation') return f.taskConversation;
+      // The change of a task onett knows nothing about: no files, no checks.
+      if (b === 'change') return { files_truncated: false };
       return {
         task: f.tasks.find((t) => t.id === a) ?? f.tasks[0],
         runs: f.runs,

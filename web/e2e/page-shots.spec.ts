@@ -20,7 +20,7 @@ const VIEWPORTS = [
 ] as const;
 const SCHEMES = ['dark', 'light'] as const;
 
-type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
+type Variant = 'default' | 'emptyTasks' | 'emptyRuns' | 'oneProject' | 'overviewFresh' | 'overviewBusy' | 'overviewPaused' | 'overviewBad' | 'overviewStress' | 'emptyTriggers' | 'viewer' | 'overviewDown' | 'overviewLoading' | 'rateLimited' | 'tasksDown' | 'deploysEmpty' | 'deploysLoading' | 'deploysError';
 
 /** The fixture body for a GET path (without /api/v1), or undefined to fall back to mock.ts. */
 function respond(path: string, variant: Variant, query: URLSearchParams): unknown {
@@ -30,9 +30,10 @@ function respond(path: string, variant: Variant, query: URLSearchParams): unknow
     return want?.length ? rows.filter((r) => want.includes(r.status)) : rows;
   };
   const [head, a, b] = path.split('/').filter(Boolean);
+  if (head === 'tasks' && a && b === 'change') return d.taskChange(a);
   if (head === 'deployments' && variant === 'deploysEmpty') return [];
-  // The three Overview states answer from their own state; anything not listed falls through.
-  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad') {
+  // The Overview states answer from their own state; anything not listed falls through.
+  if (variant === 'overviewFresh' || variant === 'overviewBusy' || variant === 'overviewPaused' || variant === 'overviewBad' || variant === 'overviewStress') {
     const o = d[variant];
     if (head === 'control' && o.control) return o.control;
     if (head === 'problems') return o.problems;
@@ -223,6 +224,15 @@ const SCENES: Scene[] = [
   // onett does not answer: every GET but the sign-in state aborts. The loading scene never answers.
   { route: '/', variant: 'overviewDown', name: 'overview_down' },
   { route: '/', variant: 'overviewLoading', name: 'overview_loading' },
+  // The Inbox: under load, the opened track, a stage's list, one problem's decision and Approvals.
+  { route: '/', variant: 'overviewStress', name: 'inbox_stress' },
+  { route: '/?track=1', variant: 'overviewBusy', name: 'inbox_track' },
+  { route: '/?track=1', variant: 'overviewStress', name: 'inbox_track_stress' },
+  // overviewBusy holds no task at CI; "run" is a stage with tasks in it.
+  { route: '/?stage=run', variant: 'overviewBusy', name: 'inbox_stage_list' },
+  { route: '/?need=blocked_tasks:onett:5b7d9e01', variant: 'overviewBad', name: 'inbox_problem' },
+  { route: '/approvals', variant: 'overviewBusy', name: 'approvals_pending' },
+  { route: '/approvals?scope=all', variant: 'default', name: 'approvals_all' },
   { route: '/tasks', variant: 'emptyTasks', name: 'tasks_empty' },
   // Tasks pages while onett does not answer: the first-load lines, not the raw "Failed to fetch".
   { route: '/tasks', variant: 'tasksDown', name: 'tasks_down' },

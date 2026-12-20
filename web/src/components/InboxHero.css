@@ -1,0 +1,86 @@
+.hero-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin: 0;
+  /* the tone class sets color for the mark; the words stay strong */
+  color: var(--strong);
+  font-size: var(--text-hero);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.hero-h .hero-mark {
+  --shape: 28px;
+}
+
+.hero-h .hero-mark[data-shape='ring'] {
+  border-width: 5px;
+}
+
+.hero-text {
+  animation: hero-pop var(--d-enter) var(--e-out);
+}
+
+.hero-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  align-items: center;
+  margin: var(--s2) 0 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-fact::before {
+  content: '·';
+  margin-right: var(--s3);
+}
+
+.hero-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 500;
+}
+
+.hero-line-words {
+  color: var(--strong);
+}
+
+.hero-line.tone-warn .hero-line-words {
+  color: var(--tone);
+}
+
+.hero-note {
+  max-width: 60ch;
+  margin: var(--s2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@keyframes hero-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+}
+
+@media (max-width: 759px) {
+  .hero-h {
+    font-size: calc(var(--text-xl) * 1.2);
+  }
+
+  .hero-h .hero-mark {
+    --shape: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-text {
+    animation: none;
+  }
+
+  .hero-h .ib-shape {
+    animation: none;
+  }
+}

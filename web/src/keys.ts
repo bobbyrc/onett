@@ -7,6 +7,7 @@ export const keys = {
   tasksAll: ['tasks'] as const,
   taskList: (filters: object) => ['tasks', filters] as const,
   task: (id: string) => ['task', id] as const,
+  taskChange: (id: string) => ['task', id, 'change'] as const,
   goalsAll: ['goals'] as const,
   goalList: (filters: object) => ['goals', filters] as const,
   goalsDetailAll: ['goal'] as const,

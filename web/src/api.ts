@@ -43,6 +43,7 @@ import type {
   Signal,
   Stats,
   Task,
+  TaskChange,
   TaskConversation,
   TaskDetail,
   Trigger,
@@ -207,6 +208,8 @@ export const cancelTask = (id: string) => request<void>('POST', `/tasks/${encode
 export const retryTask = (id: string, note = '') =>
   request<void>('POST', `/tasks/${encodeURIComponent(id)}/retry`, { body: { note } });
 
+export const getTaskChange = (id: string) => request<TaskChange>('GET', `/tasks/${encodeURIComponent(id)}/change`);
+
 // ---- goals ----
 
 export const listGoals = (q: { project?: string; status?: string } = {}) =>
@@ -219,6 +222,8 @@ export const setGoalStatus = (id: string, action: 'pause' | 'resume' | 'done' | 
   request<Goal>('POST', `/goals/${encodeURIComponent(id)}/${action}`, {
     body: action === 'done' ? { summary: text } : action === 'block' ? { reason: text } : undefined,
   });
+
+export const createGoal = (goal: { project: string; title: string; body: string }) => request<Goal>('POST', '/goals', { body: goal });
 
 // ---- triggers ----
 

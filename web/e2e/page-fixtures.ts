@@ -22,6 +22,7 @@ import type {
   Signal,
   Stats,
   Task,
+  TaskChange,
   TaskConversation,
   Trigger,
   TriggerFiring,
@@ -1490,4 +1491,150 @@ export const configText = {
   path: CONFIG_PATH,
   version: 'v1',
   text: `server:\n  addr: 127.0.0.1:7777\n  data_dir: ${DATA_DIR}\nprojects:\n  onett:\n    repo: bobbyrc/onett\n    path: /Users/bcraig/code/onett\n`,
+};
+
+// GET /tasks/{id}/change: the files and checks the approval card shows. The task of A_ELAPSED has
+// a full answer, the task of A_BACKUP has checks that are known and empty and files that onett does
+// not know (the key is absent), and any other task is all-missing (both keys absent).
+export function taskChange(id: string): TaskChange {
+  if (id === A_ELAPSED.task_id) {
+    return {
+      head_sha: SHA,
+      files_truncated: false,
+      files: [
+        { path: 'web/src/components/Transcript.tsx', additions: 118, deletions: 21 },
+        { path: 'web/src/components/ToolElapsed.tsx', additions: 64, deletions: 0 },
+        { path: 'web/src/components/ToolElapsed.test.tsx', additions: 92, deletions: 0 },
+        { path: 'web/src/lib/format.ts', additions: 9, deletions: 2 },
+        { path: 'docs/ui.md', additions: 6, deletions: 1 },
+        {
+          path: 'web/src/components/transcript/rows/tool-progress/elapsed-time-on-running-tool-rows/ToolProgressElapsedTimeOnRunningToolRowsFromHeartbeat.test.tsx',
+          additions: 31,
+          deletions: 4,
+        },
+      ],
+      checks: [
+        { name: 'go vet', status: 'passed', duration_ms: 8_400 },
+        { name: 'go test -race', status: 'passed', duration_ms: 184_000 },
+        { name: 'npm run lint', status: 'passed', duration_ms: 21_000 },
+        { name: 'npm test', status: 'failed', duration_ms: 47_000 },
+      ],
+    };
+  }
+  if (id === A_BACKUP.task_id) return { files_truncated: false, checks: [] };
+  return { files_truncated: false };
+}
+
+const STRESS_PROJECTS = ['onett', 'widgets', 'home-lab', 'dotfiles'] as const;
+let stressN = 0;
+// One stress task: a new id each time, in the 500s so it never meets another fixture's ids.
+const st = (project: string, over: Partial<Task>): Task => task(500 + stressN, { id: ulid(500 + stressN++), project, title: `Stress task ${stressN}`, ...over });
+
+const S_REASON = 'x'.repeat(400);
+const S_RELEASE = `release failed: health check failed; rolled back to a1b2c3d; incident task ${ulid(599)}`;
+const S_BLOCKED = st('onett', { title: 'Task stopped with a very long reason', status: 'blocked', blocked_reason: S_REASON, blocked_at: ago(300), updated_at: ago(300) });
+const S_RELEASED = st('widgets', { title: 'Ship the widget exporter', status: 'blocked', blocked_reason: S_RELEASE, blocked_at: ago(90), updated_at: ago(90), pr_number: 61 });
+const S_APPROVE_1 = st('onett', { ...T_ELAPSED, id: A_ELAPSED.task_id, title: A_ELAPSED.title });
+const S_APPROVE_2 = st('home-lab', { id: A_BACKUP.task_id, title: A_BACKUP.title, status: 'awaiting_approval', risk: 'high', pr_number: 58, pr_url: PR + '/58' });
+const S_CAPS = st('dotfiles', { title: 'REWRITE THE ENTIRE SHELL STARTUP SO THAT EVERY PLUGIN LOADS LAZILY AND NOTHING BLOCKS THE PROMPT FOR MORE THAN FIFTY MILLISECONDS ON ANY MACHINE', status: 'queued' });
+const S_RUNNING = [st('onett', { status: 'running' }), st('onett', { status: 'running' }), st('home-lab', { status: 'running' })];
+const S_DEPLOYING = st('onett', { status: 'deploying' });
+const stressTasks: Task[] = [
+  S_BLOCKED,
+  S_RELEASED,
+  S_APPROVE_1,
+  S_APPROVE_2,
+  S_CAPS,
+  ...S_RUNNING,
+  S_DEPLOYING,
+  // Eight with a PR and no review yet: all at "CI" in one project, so the track shows "+N more".
+  ...Array.from({ length: 8 }, (_, i) => st('onett', { status: 'review', pr_number: 70 + i, title: `Waiting for checks ${i + 1}` })),
+  st('onett', { status: 'queued' }),
+  st('onett', { status: 'merged' }),
+  ...Array.from({ length: 4 }, () => st('widgets', { status: 'queued' })),
+  st('widgets', { status: 'running' }),
+  st('widgets', { status: 'deploying' }),
+  st('home-lab', { status: 'review' }),
+  st('home-lab', { status: 'queued' }),
+  st('dotfiles', { status: 'queued' }),
+  st('dotfiles', { status: 'queued' }),
+  st('dotfiles', { status: 'merged' }),
+];
+if (stressTasks.length !== 30) throw new Error(`overviewStress needs 30 tasks, has ${stressTasks.length}`);
+
+/** The Inbox under load: 30 tasks on four projects, five needs of awkward shapes and three runs. */
+export const overviewStress: OverviewState = {
+  projects: STRESS_PROJECTS.map((name) =>
+    proj(name, {
+      deploy: name === 'dotfiles' ? null : deployOf,
+      counts: {
+        queued: stressTasks.filter((t) => t.project === name && t.status === 'queued').length,
+        running: stressTasks.filter((t) => t.project === name && t.status === 'running').length,
+        review: stressTasks.filter((t) => t.project === name && t.status === 'review').length,
+        awaiting_approval: stressTasks.filter((t) => t.project === name && t.status === 'awaiting_approval').length,
+        blocked: stressTasks.filter((t) => t.project === name && t.status === 'blocked').length,
+      },
+    }),
+  ),
+  stats: {
+    ...stats,
+    tasks_by_status: { queued: 10, running: 5, review: 9, awaiting_approval: 2, blocked: 2, merged: 2, deploying: 2 },
+    active_runs: 3,
+    approvals_pending: 2,
+    cost_today_usd: 31.5,
+    owner_unreachable: false,
+    blocked_goals: [],
+  },
+  problems: [
+    {
+      kind: 'blocked_tasks',
+      project: 'onett',
+      key: `blocked_tasks:onett:${S_BLOCKED.id.slice(-8)}`,
+      title: S_REASON,
+      detail: '',
+      count: 1,
+      since: ago(300),
+      last_at: ago(300),
+      told_at: ago(290),
+      tasks: [{ id: S_BLOCKED.id, title: S_BLOCKED.title, attempts: 3, max_attempts: 3 }],
+    },
+    {
+      kind: 'blocked_tasks',
+      project: 'widgets',
+      key: `blocked_tasks:widgets:${S_RELEASED.id.slice(-8)}`,
+      title: S_RELEASE,
+      detail: '',
+      count: 1,
+      since: ago(90),
+      last_at: ago(90),
+      told_at: ago(85),
+      tasks: [{ id: S_RELEASED.id, title: S_RELEASED.title, attempts: 1, max_attempts: 3 }],
+    },
+    {
+      kind: 'failing_loops',
+      project: 'widgets',
+      key: 'failing_loops:widgets',
+      title: '',
+      detail: GH_ERR,
+      count: 5,
+      since: ago(60),
+      last_at: ago(2),
+      loops: [{ name: 'issue_intake', fails: 5, since: ago(60) }],
+    },
+  ],
+  approvals: [A_ELAPSED, A_BACKUP],
+  tasks: stressTasks,
+  runs: S_RUNNING.map((t, i) => ({ ...RUN_RUNNING, id: ulid(580 + i), task_id: t.id, project: t.project, role: 'senior-engineer', started_at: ago(10 + i * 7), last_output_at: ago(0.3) })),
+  loops: [hb('onett', 6, 9, 3, 0), hb('widgets', 6, 9, 0, 2), hb('home-lab', 6, 9, 1, 0), hb('dotfiles', 6, 9, 0, 0), loop('issue_intake', { project: 'widgets', every: '5m', last_run_at: ago(2), last_error: GH_ERR })],
+  events: [
+    ev(120, 2, 'loop.error', 'issue_intake: ' + GH_ERR, { project: 'widgets', data: { loop: 'issue_intake', error: GH_ERR } }),
+    ev(119, 12, 'approval.requested', A_ELAPSED.title, { task_id: A_ELAPSED.task_id, data: A_ELAPSED }),
+    ev(118, 180, 'approval.requested', A_BACKUP.title, { project: 'home-lab', task_id: A_BACKUP.task_id, data: A_BACKUP }),
+  ],
+  deployments: [
+    dep(30, { project: 'onett', task_id: S_DEPLOYING.id, state: 'deploying', started_at: ago(2), updated_at: ago(1) }),
+    dep(31, { project: 'widgets', task_id: S_RELEASED.id, state: 'rolled_back', started_at: ago(95), updated_at: ago(90) }),
+    ...deploymentsNow,
+  ],
+  secrets: secrets.map((s) => ({ ...s, set: true })),
 };

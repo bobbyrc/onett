@@ -1,125 +1,233 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { Approval } from '../types';
 import { useCan } from '../auth';
-import { useDecideApproval, useTask } from '../queries';
-import { humanize, safeHref, shortSha } from '../lib/format';
+import { useDecideApproval, useTask, useTaskChange } from '../queries';
+import { checksView, filesView } from '../lib/evidence';
+import { cx, humanize, safeHref, shortSha } from '../lib/format';
 import { latestDoneReview } from '../lib/review';
+import type { Tone } from '../lib/status';
 import { ClampedMarkdown } from './ClampedMarkdown';
 import { Button } from './Button';
+import { ChangeChecks, ChangeFiles } from './Evidence';
 import { ErrorLine } from './ErrorLine';
 import { Field } from './Field';
+import { IdChip } from './IdChip';
 import { RelTime } from './RelTime';
 import { RiskBadge } from './RiskBadge';
+import { Shape } from './Shape';
 import { StatusPill } from './StatusPill';
-import { IdChip } from './IdChip';
 import './ApprovalCard.css';
 
+const capitalise = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /**
- * An approval shows the gate it is asking you to open: the risk and why, and the one commit the
- * approval covers. The decision comes before the longer agent-written context, so it is in
- * reach on a phone. A pending approval is lit like a call lamp.
+ * An approval is a decision card: what it asks, the evidence for it (why onett asks, what changed,
+ * the checks, the review, the one commit it covers) and the buttons. A decided card keeps its
+ * evidence behind a disclosure and has no buttons.
  */
-export function ApprovalCard({ approval, showTask = true }: { approval: Approval; showTask?: boolean }) {
+export function ApprovalCard({
+  approval,
+  showTask = true,
+  hotkeys = false,
+  heading: H = 'h3',
+  onDecided,
+}: {
+  approval: Approval;
+  showTask?: boolean;
+  hotkeys?: boolean;
+  heading?: 'h2' | 'h3';
+  onDecided?: (word: string, tone: Tone) => void;
+}) {
   const [note, setNote] = useState('');
   const decide = useDecideApproval(approval.id);
   const canOperate = useCan('operate');
   const pending = approval.status === 'pending';
+  const merge = approval.kind === 'merge';
   const detail = useTask(approval.task_id);
   const task = detail.data?.task;
-  const summary = task?.summary;
   const review = latestDoneReview(detail.data?.children);
+  const change = useTaskChange(approval.task_id, pending && merge);
+  const data = change.isError ? undefined : change.data;
+  const files = filesView(data);
+  const checks = checksView(data);
+  const tone: Tone = pending ? 'accent' : approval.status === 'approved' ? 'ok' : 'danger';
   const prHref = safeHref(task?.pr_url);
+  const key = (letter: string) => (hotkeys ? { 'data-key': letter, 'aria-keyshortcuts': letter.toUpperCase() } : {});
+  const cap = (letter: string) => (hotkeys ? <kbd aria-hidden="true">{letter.toUpperCase()}</kbd> : null);
 
-  return (
-    <article className="call-item approval-card">
-      <div className="call-title">
-        <span className={`lamp ${pending ? 'lamp-call' : 'lamp-off'}`} aria-hidden="true" />
-        <h3>{approval.title}</h3>
-        {pending ? null : <StatusPill kind="approval" status={approval.status} />}
-      </div>
-      <p className="call-meta">
-        {pending ? (canOperate ? 'Waiting on you' : 'Waiting on an operator') : humanize(approval.status)} ·{' '}
-        {humanize(approval.kind)} · {approval.project}
-        {showTask ? (
-          <>
-            {' · task '}
-            <Link to={`/tasks/${approval.task_id}`}>
-              <IdChip id={approval.task_id} />
-            </Link>
-          </>
-        ) : null}
-        {' · requested '}
-        <RelTime value={approval.created_at} />
-      </p>
-      <div className="call-body">
-        {task ? (
-          <dl className="gate">
-            <dt>Risk</dt>
-            <dd>
-              <RiskBadge risk={task.risk} />
+  const kindWords = merge ? 'Approve this merge' : approval.kind === 'command' ? 'Approve a command' : `Approve: ${humanize(approval.kind)}`;
+
+  const meta: ReactNode[] = [];
+  if (pending) meta.push(canOperate ? 'Waiting on you' : 'Waiting on an operator');
+  if (approval.project) meta.push(approval.project);
+  if (showTask) {
+    meta.push(
+      <>
+        task{' '}
+        <Link to={`/tasks/${approval.task_id}`}>
+          <IdChip id={approval.task_id} />
+        </Link>
+      </>,
+    );
+  }
+  if (task?.pr_number) {
+    meta.push(
+      prHref ? (
+        <a href={prHref} target="_blank" rel="noreferrer">
+          PR #{task.pr_number}
+        </a>
+      ) : (
+        `PR #${task.pr_number}`
+      ),
+    );
+  }
+  meta.push(
+    <>
+      requested <RelTime value={approval.created_at} />
+    </>,
+  );
+  if (approval.decided_at) {
+    meta.push(
+      <>
+        decided <RelTime value={approval.decided_at} />
+      </>,
+    );
+  }
+
+  const filesHeading =
+    pending && files.known ? ` · ${files.files.length === 1 ? '1 file' : `${files.files.length} files`}, +${files.additions} −${files.deletions}` : '';
+  const checksHeading = checks.known && checks.total > 0 ? ` · ${checks.passed} of ${checks.total} passed` : '';
+
+  const reviewSection = (
+    <section className="ev">
+      <h4>Review</h4>
+      {review?.summary ? <ClampedMarkdown text={review.summary} lines={3} /> : detail.isSuccess ? <p className="ev-none">No review yet</p> : null}
+    </section>
+  );
+
+  const evidence = (
+    <>
+      {task || approval.reason ? (
+        <section className="ev">
+          <h4>Why onett asks you</h4>
+          {task ? (
+            <>
+              <p className="dec-risk">
+                <RiskBadge risk={task.risk} /> risk
+              </p>
               {task.risk_reasons && task.risk_reasons.length > 0 ? (
-                <ul className="reasons">
+                <ul className="dec-rules">
                   {task.risk_reasons.map((reason) => (
                     <li key={reason}>{reason}</li>
                   ))}
                 </ul>
               ) : null}
-            </dd>
-            {approval.head_sha ? (
-              <>
-                <dt>Covers commit</dt>
-                <dd>
-                  <code title={approval.head_sha}>{shortSha(approval.head_sha)}</code>
-                  {task.pr_number ? (
-                    <>
-                      {' on '}
-                      {prHref ? (
-                        <a href={prHref} target="_blank" rel="noreferrer">
-                          PR #{task.pr_number}
-                        </a>
-                      ) : (
-                        `PR #${task.pr_number}`
-                      )}
-                    </>
-                  ) : null}
-                  <span className="muted"> · a new push withdraws this approval</span>
-                </dd>
-              </>
-            ) : null}
-          </dl>
-        ) : null}
-        <ClampedMarkdown text={approval.reason} lines={3} />
-        {approval.note ? <p className="small">Note: {approval.note}</p> : null}
-        {pending && canOperate ? (
-          <div className="decide">
-            <Field label="Note (optional)">
-              <input type="text" value={note} onChange={(event) => setNote(event.target.value)} />
-            </Field>
-            <div className="row-actions">
-              <Button variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ approve: true, note: note.trim() })}>
-                {approval.kind === 'merge' ? 'Approve merge' : 'Approve'}
-              </Button>
-              <Button variant="danger" confirm disabled={decide.isPending} onClick={() => decide.mutate({ approve: false, note: note.trim() })}>
-                Reject
-              </Button>
-            </div>
-            <ErrorLine error={decide.error} />
+            </>
+          ) : null}
+          {approval.reason ? <ClampedMarkdown text={approval.reason} lines={3} /> : null}
+        </section>
+      ) : null}
+      {merge && (task?.summary || pending) ? (
+        <section className="ev">
+          <h4>What changed{filesHeading}</h4>
+          {task?.summary ? <ClampedMarkdown text={task.summary} lines={3} /> : null}
+          {pending ? <ChangeFiles view={files} /> : null}
+        </section>
+      ) : null}
+      {merge ? (
+        pending ? (
+          <div className="ev-two">
+            <section className="ev">
+              <h4>Checks{checksHeading}</h4>
+              <ChangeChecks view={checks} />
+            </section>
+            {reviewSection}
           </div>
-        ) : null}
-        {summary && showTask ? (
-          <section className="approval-section">
-            <h4>What changed</h4>
-            <ClampedMarkdown text={summary} lines={3} />
-          </section>
-        ) : null}
-        {detail.isSuccess ? (
-          <section className="approval-section">
-            <h4>Reviewer</h4>
-            {review?.summary ? <ClampedMarkdown text={review.summary} lines={3} /> : <p className="muted small">No review yet</p>}
-          </section>
-        ) : null}
-      </div>
+        ) : (
+          reviewSection
+        )
+      ) : null}
+      {approval.head_sha ? (
+        <p className="dec-pin">
+          {pending ? (
+            <>
+              Your approval covers commit <code title={approval.head_sha}>{shortSha(approval.head_sha)}</code>
+              {task?.pr_number ? ` on PR #${task.pr_number}` : ''}. A new push withdraws it.
+            </>
+          ) : (
+            <>
+              Covered commit <code title={approval.head_sha}>{shortSha(approval.head_sha)}</code>.
+            </>
+          )}
+        </p>
+      ) : null}
+      {approval.note ? <p className="dec-note">Note: {approval.note}</p> : null}
+    </>
+  );
+
+  const send = (approve: boolean) =>
+    decide.mutate({ approve, note: note.trim() }, { onSuccess: () => onDecided?.(approve ? 'Approved' : 'Rejected', approve ? 'ok' : 'danger') });
+
+  return (
+    <article className={cx('dec', `tone-${tone}`, pending && 'is-pending')} data-decision={approval.id}>
+      <header className="dec-head">
+        <p className="dec-kind">
+          {pending ? (
+            <>
+              <Shape tone="accent" /> {kindWords}
+            </>
+          ) : (
+            <>
+              <StatusPill kind="approval" status={approval.status} /> <span>{capitalise(humanize(approval.kind))} approval</span>
+            </>
+          )}
+        </p>
+        <H className="dec-title" tabIndex={-1}>
+          {approval.title}
+        </H>
+        <p className="dec-meta">
+          {meta.map((part, index) => (
+            <span key={index}>
+              {index > 0 ? ' · ' : ''}
+              {part}
+            </span>
+          ))}
+        </p>
+      </header>
+      {pending ? (
+        evidence
+      ) : (
+        <details className="dec-details">
+          <summary>What it covered</summary>
+          <div className="dec-covered">{evidence}</div>
+        </details>
+      )}
+      {pending && canOperate ? (
+        <footer className="dec-acts">
+          <Field label="Note (optional)">
+            <input type="text" value={note} onChange={(event) => setNote(event.target.value)} />
+          </Field>
+          <div className="dec-buttons">
+            <Button variant="primary" disabled={decide.isPending} onClick={() => send(true)} {...key('a')}>
+              {merge ? 'Approve merge' : 'Approve'}
+              {cap('a')}
+            </Button>
+            <Button variant="danger" confirm disabled={decide.isPending} onClick={() => send(false)} {...key('x')}>
+              Reject
+              {cap('x')}
+            </Button>
+          </div>
+          <ErrorLine error={decide.error} />
+        </footer>
+      ) : null}
+      {showTask ? (
+        <p className="dec-more">
+          <Link to={`/tasks/${approval.task_id}`} {...key('o')}>
+            Open the task
+          </Link>
+        </p>
+      ) : null}
     </article>
   );
 }

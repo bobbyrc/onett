@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as api from './api';
 import { ApiError } from './api';
-import type { ConfigChange, ConversationSettings, Deployment, NewProjectRequest, NewTask, Role, Run, Stats, TaskDetail } from './types';
+import type { ConfigChange, ConversationSettings, Deployment, NewProjectRequest, NewTask, Role, Run, Stats, TaskChange, TaskDetail } from './types';
 import { keys } from './keys';
 import { normaliseProject } from './lib/projects';
 import { getAuthSessionGeneration } from './auth';
@@ -87,6 +87,16 @@ export function useTask(id: string) {
   });
 }
 
+export function useTaskChange(id: string, enabled: boolean) {
+  return useQuery<TaskChange>({
+    queryKey: keys.taskChange(id),
+    queryFn: () => api.getTaskChange(id),
+    retry: false,
+    refetchInterval: LIST_REFRESH_MS,
+    enabled: enabled && id !== '',
+  });
+}
+
 export function useGoals(filters: { project?: string; status?: string }) {
   return useQuery({
     queryKey: keys.goalList(filters),
@@ -109,6 +119,14 @@ export function useSetGoalStatus(id: string) {
     mutationFn: (vars: { action: 'pause' | 'resume' | 'done' | 'block'; text?: string }) =>
       api.setGoalStatus(id, vars.action, vars.text),
     onSuccess: () => invalidate(qc, keys.goalsAll, keys.goal(id)),
+  });
+}
+
+export function useCreateGoal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (goal: { project: string; title: string; body: string }) => api.createGoal(goal),
+    onSuccess: () => invalidate(qc, keys.goalsAll, keys.stats),
   });
 }
 

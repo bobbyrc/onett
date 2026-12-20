@@ -1,5 +1,51 @@
 /* Approvals page. The list stops at 920px so the agent-written prose stays readable. */
 
-.approvals-page .approvals-list {
-  max-width: 920px;
+.approvals-page {
+  --list-max: 920px;
+  --sk-h: 14rem;
+}
+
+.approvals-page .approvals-list,
+.approvals-loading {
+  display: grid;
+  gap: var(--s4);
+  max-width: var(--list-max);
+}
+
+.approvals-page h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: var(--s5) 0 var(--s3);
+  font-size: var(--text-lg);
+}
+
+.approvals-page .count {
+  padding: 0 var(--s2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.approvals-skeleton {
+  height: var(--sk-h);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  animation: approvals-pulse var(--d-say) ease-in-out infinite alternate;
+}
+
+@keyframes approvals-pulse {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .approvals-skeleton {
+    animation: none;
+  }
 }

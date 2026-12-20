@@ -101,12 +101,13 @@ page file therefore wins a tie against a shared rule.
 - **Select**: the native control with its own chevron, so it matches the fields in both themes.
 - **Motion classes**: `.fx-enter`, `.fx-leave`, `.fx-attention`, `.fx-live` (see Tokens).
 - **Markdown**: marked + dompurify. A fenced code block gets a header bar with its language (or "text"), a Copy button (copies the raw code; "Copied" shows for 1.5 s) and a Wrap toggle (`aria-pressed`; long lines scroll sideways by default). Colours come from highlight.js, loaded on first use as a separate chunk (`src/lib/hljsCore.ts`: go, js/ts, json, bash, yaml, diff, python, sql, css, html/xml, markdown); other languages stay plain. The highlighter runs on the block's text and its output is sanitised again, allowing only `<span class="hljs-*">`. Token colours are `--tok-*` variables in `CodeBlock.css`, for light and dark.
-- **ApprovalCard**: a call item (see Overview). Under the title: status, kind, project, task,
-  when requested. Then the gate: the task's risk badge and risk reasons, and the commit the
-  approval covers (short SHA, PR link, "a new push withdraws this approval"). Then the reason
-  (clamped to 3 lines), the decision (optional note, "Approve merge" for merge approvals or
-  "Approve", and Reject), and only then "What changed" and the reviewer's summary, each clamped
-  to 3 lines with "show more", so the decision stays in the first screen on a phone.
+- **ApprovalCard**: a decision card, shared by the Inbox's open decision and the Approvals page.
+  Under the title: status, kind, project, task, PR and when requested. Then the evidence: why onett
+  asks (risk badge, matched rules, reason), what changed (summary and files from
+  `GET /tasks/{id}/change`, "not available" when unknown), the checks ("No checks reported" when
+  empty), the reviewer's summary and the one commit the approval covers ("a new push withdraws
+  it"), then an optional note and Approve merge (or Approve) and Reject. A decided card has no
+  buttons and keeps its evidence behind "What it covered". See Inbox for the full wording.
 - Buttons: pills, 36px high (44px on a phone). Primary (filled blue, one per view), secondary
   (outlined), danger (red outline), danger-fill, ghost. Every destructive action asks for confirmation inline (button turns into "Confirm?"
   for 3s).
@@ -240,126 +241,182 @@ as a fallback.
 
 ## Pages
 
-**Overview** (`/`): the board says where to start, then one lane per project.
-- **The sentence on the board** (`BoardVerdict`, words from `src/lib/verdict.ts`): a charcoal band
-  with a lamp, a headline and one sentence that names the most urgent thing and what follows it:
-  "Work is stopped on widgets. 7 tasks on widgets are blocked: workspace setup failed. Start there.
-  Then: 2 loops failing on widgets · Goal blocked on widgets · Blocked on onett · Merge approval on
-  onett." The needs after the first are up to four underlined links, in the order of the page; each
-  scrolls its row into view and puts focus on the row's title link. More than four end with "… and
-  2 more." A single need has no "Then:". With nothing waiting it says "Nothing needs you" and whether runs
-  are active or the line is paused; with no project, "Not set up yet". It waits for both lists
-  (problems and approvals) before it says anything. If one of them cannot be loaded it says
-  "Cannot tell what needs you" instead of guessing. If onett does not answer at all (the projects
-  list failed, or another list failed on the network or a 5xx) it says "Cannot reach onett" with a
-  grey lamp, and the page shows nothing but that sentence: no lanes, setup steps, orchestrator,
-  activity or per-section errors. When data is already on screen and only a refetch failed, an info
-  note under the sentence says "Not updated since 14:02. onett is not answering; this is what it
-  last said." (the oldest update time of projects, problems and approvals). At its right end is the
-  line window: "Line running" or "Line paused", active runs, queued tasks and cost today. When the
-  line is paused it also says who paused it and since when ("Paused by bcraig since 09:14."), and
-  anyone who can operate gets a filled **Resume** button there (a viewer sees no button; the
-  running line has no Pause button here, the top bar keeps it). When the line is paused and things
-  need you, the sentence ends "The line is paused: no new runs start." (after the links). Until
-  `/control` loads the lamp is grey and the word is just "Line"; counts that are not known show "—",
-  not 0.
-- **What needs you** (`src/lib/needs.ts`): problems from `GET /problems` and pending approvals
-  from `GET /approvals`, in one order: problems first (blocked tasks with the most tasks first,
-  then failing loops, then blocked goals, each oldest first), then approvals, oldest first. The
-  first one carries a "Start here" tag when there is more than one.
-- **Owner-unreachable banner**: under the sentence, a red callout "Nobody will be told" while
-  `/stats` says `owner_unreachable` (only the log notifier, no channel). For an owner it links
-  to the fix, Config's Setup tab (`/config?mode=setup`), where Telegram, Discord or ntfy is set up;
-  anyone else is told an owner can do that. It lists each blocked goal as "Goal X is blocked and you
-  have not been notified: reason". With no project it is not shown: the setup step "Reach me"
-  says the same.
-- **Rate-limit holds**: under the sentence, an info note per harness held for a rate limit (from
-  `holds` in `/stats`): "claude is rate limited. New runs wait until 15:04." Gone once the hold lifts.
-- **Lanes** (`AndonBoard`, order from `src/lib/lanes.ts`): one row per project, the projects
-  that need you first. A lane has three parts.
-  - Its board window (from `/projects`). The lamp bar is lit by what the project needs
-    (`src/lib/lamp.ts`): red when a task is blocked, yellow when approvals wait, off when paused,
-    green when tasks run or are in review, off when only queued or idle. Under the project name
-    the reason in words ("1 blocked", "2 need you", "3 running") and the other non-zero counts,
-    then at the foot the last deploy from `/deployments` ("Deployed · 2d ago", "Rolled back · 1h
-    ago" in the stop colour, "No deploys yet", or "No deployer" when the project has no
-    `deploy`; `src/lib/boardDeploy.ts`). The window links to the project's tasks.
-  - What needs you there, one row each (`NeedRow`): a lamp, a title that links to the thing, a
-    muted line, the evidence (an error's first line and its last two) and the actions. Seven
-    tasks blocked by one cause are one row: "Workspace setup failed", "7 tasks blocked
-    · since 10:21 (3h ago) · told you 10:36 · last blocked 2m ago", the underlying error in
-    monospace, **Check
-    again** (retries one task, the one blocked most recently, to see whether the cause is gone)
-    and **Retry all 7** (asks to confirm, then retries each). One blocked task: "Blocked:
-    title", "attempt 1 of 3 · 8h ago", the error or the reason, **Retry** and **Open**. Failing
-    loops: "2 loops are failing: Issue Intake, Friction", since when, how many passes failed,
-    "told you 10:40" or "not told yet", the error, **Open Loops**. A blocked goal:
-    "Goal blocked: title", its reason, **Open goal**. An approval: "Merge approval: title", the
-    risk badge, the PR number, "asked 12m ago", the risk reasons and **Review**, which opens the
-    task page; approving happens there, where the risk and the commit are shown in full. The
-    evidence is clamped so one row cannot push the next project off the screen: an error to two
-    lines with **Show full error** / **Hide error** under it, a reason to three with **Show
-    more** / **Show less**. The toggle appears only when the text really overflows (measured, as
-    in `BlockedReason`) and carries `aria-expanded`. "told
-    you" is the time onett last notified the owner after the problem stayed open (the
-    heartbeat's escalation or the loop alert). A lane with nothing says "Nothing needs you
-    here." The retry buttons need the operate action.
-  - In flight: the project's live runs (`RunItem`): task title (links to the run), Cancel, the
-    role, elapsed time and "output 12s ago", then a bar whose length is the elapsed time on one
-    scale for the whole page (`src/lib/runbar.ts`): green up to the last output, yellow after it
-    once the run has been quiet for 5 minutes ("quiet for 7m" in the text). Under them "3
-    queued", or "Nothing running."
-  - Projects with nothing going on (no need, no run, nothing queued, not paused) fold into one
-    line: "Quiet: dotfiles, notes · no work in flight". Live runs of no configured project (a
-    chat with no project) get a last lane named "No project". Empty: "No projects yet", with a
-    link to the Projects page, where an owner adds one (anyone else is told an owner can).
-  - On a phone a lane stacks: the window as a bar with the lamp at its side, then the rows with
-    their actions under the text, then In flight.
-- **Finish setting up onett** (owners only, `SetupChecklist`), while setup is incomplete. With a
-  successfully loaded empty project list, the verdict says "No projects yet" and prompts the owner
-  to add a repository; the board says project activity appears after a project is added. The line
-  summary says "Line ready" while the daemon is running and preserves "Line paused" when paused.
-  If the checklist is dismissed, the empty board keeps the **Add a project** action. A viewer is
-  told to ask an owner. A failed project read uses the disconnected state and does not claim there
-  are no projects. The setup heading is visible above the stations. The checklist
-  steps, each linking to where it is done: Add a project (`/projects?add=1`, which opens the Add
-  project dialog), Agent commands found (an enabled agent has a confirmed command lookup or needs
-  no external command; `/config?section=agents`), Choose a policy (a project with no policy uses
-  the default, which counts; `/config?section=policies`), Reach me (not `owner_unreachable` in
-  `/stats`; `/config?mode=setup`), Secrets set (every secret the config refers to is set, from
-  `/secrets`; `/config?mode=secrets`). With no project they are a row of five stations between
-  the sentence and the lanes: "Step 1 · next" is outlined and holds the filled button, a done
-  step says "done ✓", and Choose a policy "waits for a project". Once a project exists the card
-  is one line under the lanes ("4 of 5 done · left: Secrets set (Not set: SLACK_BOT_TOKEN)")
-  with "Show steps" to open the list and a Dismiss button (remembered in the browser). It hides
-  itself when all are done. Logic is in `src/lib/setupChecklist.ts`.
+**Inbox** (`/`; the first page of the Inbox section, with Approvals) — what needs you, and the
+line that carries work from the queue to shipped. It is one screen on a desktop and one thing at a
+time on a phone. The tab title is "Inbox · onett".
+- **The headline** (`InboxHero`, words from `src/lib/headline.ts`): one sentence with a mark in
+  front of it (a shape and a colour, so the meaning never rests on colour alone), and under it the
+  line's state and the day's facts. The sentence says how many things need you ("Five things need
+  you"; the mark is red when any of them is a problem, yellow when all are approvals), "All clear"
+  when nothing does, "Onett is ready" with no project ("No project yet. Add one and give it a
+  first task."), "Cannot tell what needs you" when a list did not load, and "Cannot reach onett"
+  when onett does not answer at all (the page then shows only this sentence). Under the sentence
+  a note says why the line is not taking new work, when that is so ("The line is paused: no new
+  runs start." or "The daily budget is spent: no new runs start today."). The **line's state chip**
+  is one of five states, each a word and a mark: "Line running", "Line paused", "Over budget",
+  "Line ready" (running, but no project yet) and "Disconnected" (the live stream is down, or onett
+  does not answer). Until `/control` loads it is just "Line". The facts follow: "17 in flight",
+  "9 queued", "3 shipped today" (with "+" when the list of finished tasks was cut at its limit),
+  and the cost today, with "(86% of the daily budget)" from 80%. A quiet stream greys the mark.
+- **The new-work bar** (`NewWork`; shown only to someone who may operate): a field "What should
+  onett do?", a switch between **Task**, **Goal** and **Ask**, a project picker (not for Ask) and
+  a button. Task creates one task on the chosen project ("Start task"): one change on one project,
+  and an agent starts when one is free. Goal creates a goal ("Start goal"): a bigger outcome the
+  orchestrator splits into tasks. Ask ("Ask") opens a new chat with the text as its first message:
+  a question or an instruction for the orchestrator. The first line of the text is the title, the
+  rest the body. A new task flies from the bar to the Queued stage of the line (skipped with
+  reduced motion), and a note says "Queued on onett." with a link to the task; a goal says so with
+  a link to the goal. An empty field says "Type what you want first."; with no project, Task and
+  Goal say "Add a project first" and the bar shakes.
+- **Notices**, under the headline, one at a time: "Not updated since 14:02. onett is not
+  answering; this is what it last said." (data is on screen and the latest refresh failed; the
+  time is the oldest update of projects, problems and approvals); "Connection lost. This is what
+  onett knew 40s ago. Reconnecting…" (the live stream has been down for 5 seconds; the age counts
+  up); "Back online. Catching up." (for a moment after it returns). While either of the first two
+  shows, the page below is dimmed and the line is grey. Then the error of a list that failed, the
+  **owner-unreachable banner** (a red callout "Nobody will be told" while `/stats` says
+  `owner_unreachable`, only the log notifier and no channel; an owner gets a link to Config's Setup
+  tab, anyone else is told an owner can fix it; with no project it is not shown) and the
+  **rate-limit holds** (an info note per harness held for a rate limit: "claude is rate limited.
+  New runs wait until 15:04.").
+- **The line** (`LineStrip`, counts and stages from `src/lib/line.ts`): nine stages in a row, the
+  way a change travels: Queued, Agent run, PR, CI, Review, Merge, Deploy, Health check and Shipped
+  today. Each task still on its way is one token at one stage: a task in review without a PR is at
+  PR, one with a PR and no reviewer yet is at CI, one with a reviewer running is at Review, an
+  approval waiting is at Merge, merged and deploying are at Deploy, and a deploy being watched is
+  at Health check. A stage shows an icon, its name, the count, a caption and a line that says what
+  the stage is. A count never uses colour alone: a stage with stopped tasks says "2 stopped" in
+  red (a blocked task sits at the stage where it stopped, found from its reason: "merge failed" at
+  Merge, "review …" at Review, "no ci checks" at CI, a failed release at Deploy), and a stage with
+  merges waiting says "1 for you" in yellow. A stage that holds something says why under its
+  count ("Blocked", "Needs your approval", "Rolled back", "Health check failed"). When a task
+  moves, its new stage bumps its count and a caption says what happened, for a moment: "Agent
+  started", "PR opened", "Checks started", "Review started", "Merged", "Released", "Shipped",
+  "Needs your approval", "Approved", "Blocked", "Retrying". The **Shipped today** stage counts
+  tasks that reached done on today's local date. The whole strip is grey while the line is paused
+  or the page is stale.
+  - **A stage's list.** Choosing a stage (`?stage=ci`) opens a list under the line of the tasks
+    at that stage, grouped by project when there are several: "CI: 3 tasks", each a link to the
+    task with its words ("Waiting for checks") and its project. "CI: nothing here right now." when
+    it is empty. Choosing the stage again, or **Close**, closes the list.
+  - **The track.** **Show the track** (`?track=1`; on screens 1100px wide and up) opens one lane
+    per project under the stages, with a token for each task in the column of its stage; a token
+    slides along its lane when the task moves (by transform only, so no element is measured). A
+    cell shows three tokens, and when it holds more, two tokens and a **+N more** button that opens
+    that stage's list. The merge stage is a gate: its bars close while a merge waits for you. A
+    stage with a stopped task turns red. A task rolled back after a failed release moves back to
+    the Deploy stage and stays there in red. A task that ships bursts at Shipped today and stays
+    on the track until the page is reloaded. Below 1100px the track and the belt are replaced by a
+    list of tasks under each stage's own button; below 760px the stages are one column.
+  - **Reduced motion.** With the system's "reduce motion" setting, tokens do not slide, the gate,
+    the burst and the flash are not drawn, and a caption fades in and out in place.
+- **Needs you** (`src/lib/needs.ts`, `NeedRow`): problems from `GET /problems` and pending
+  approvals from `GET /approvals` in one order: problems first (blocked tasks, the group with the
+  most tasks first, then failing loops, then blocked goals, each oldest first), then approvals,
+  oldest first. A row is a link and shows a mark, what kind of thing it is ("Approve this merge",
+  "A task is blocked", "A release was rolled back", "3 tasks blocked", "2 loops are failing", "A
+  goal is blocked"), its title, and small facts: the project, the PR number, "medium risk", "asked
+  5m ago" for an approval; the project, "attempt 1 of 3", how long ago and "told you 10:36" for a
+  problem. A row that arrives after the first load fades in (a problem also draws the eye); a row
+  that is decided keeps its place for a moment (see Deciding). Below the list a hint names the
+  keys. With nothing waiting: "Nothing right now."
+- **The open decision** (`DecisionPane`): the card of the open need, beside the queue (under it
+  on a phone), with "← Inbox" and "Decision 2 of 5" above it. Which one is open is in the URL
+  (`need`); with no `need` the first is open. Choosing a row moves focus to the card's title.
+  - **An approval** (`ApprovalCard`, shared with the Approvals page): what it asks, then the
+    evidence, then the buttons. **Why onett asks you**: the risk badge, the rules that matched and
+    the approval's reason. **What changed**: the task's summary and the list of changed files with
+    their added and removed lines and a bar, from `GET /tasks/{id}/change` (ten files, then
+    "Show all N files"; a path is cut in the middle with the whole path on hover; "The list was cut
+    at N files. There are more." when the daemon cut it). When onett does not know the files the
+    card says "Files: not available", which is not the same as an empty list ("No files
+    changed"). **Checks**: each check with its result and time, with "3 of 4 passed" in the
+    heading; a check that is failed, running or skipped says so in words, and one that is not
+    passed never counts as passed; "Checks: not available" when unknown, "No checks reported" when
+    the list is empty. **Review**: the reviewer's summary (three lines, then "show more"), or "No
+    review yet". Then "Your approval covers commit 9f3c1a7 on PR #297. A new push withdraws it.",
+    an optional note, and **Approve merge** (**Approve** for other kinds) and **Reject** (asks to
+    confirm). "Open the task" links to the task page. A viewer sees the evidence and no buttons.
+    A change that is not a merge has no files or checks. The change is read only while the card is
+    pending and open.
+  - **A problem** (`ProblemCard`), by kind: one blocked task shows "What happened" (the reason and
+    the error in monospace) and "What you can do" (**Retry**, **Open task**, **Cancel task**, which
+    asks to confirm); several tasks blocked for one cause list them and offer **Check again** (retries
+    the one blocked most recently) and **Retry all N**; failing loops list each loop and its run
+    of failures and link to Loops; a blocked goal gives its reason and **Open goal**. A **release
+    that failed** is told apart by its reason ("release failed: …"): the card says what happened,
+    "Now" (for a rollback: "Onett rolled production back to a1b2c3d. The earlier release is live."),
+    and what to do next (the incident task onett opened, if any: **Open the incident task**, then
+    **Open task** and **Retry**). A rolled-back release has no acknowledge button: the task
+    completes by itself when a later release ships.
+- **Deciding.** When an approval is approved or rejected, or a problem retried or cancelled, a
+  stamp ("Approved", "Rejected", "Retrying", "Cancelled") covers the card for 0.7 s and then the
+  next decision opens (the one after it in the queue, or the one before it when it was last).
+  With reduced motion the stamp is not animated but still shows.
+- **Keys** (off while focus is in a field, with Ctrl, Cmd or Alt held, or while a dialog is
+  open): **J** and **K** open the next and previous decision (they wrap round), **N** focuses the
+  new-work bar, **A** approves (or does the card's main action), **X** rejects or cancels, **R**
+  retries and **O** opens the task, goal or Loops. The keys press the card's own button, so a
+  button's confirmation still applies, and each card's buttons show the letter.
+- **URL parameters:** `need` (the open decision's key, for example `approval:<id>`), `stage` (the
+  open stage list) and `track` (`1` when the track is open). They are in the browser history, so
+  Back undoes a choice. An old link `/#need-<key>` opens that decision once.
+- **Moving by itself** (`MovingList`, order from `src/lib/lanes.ts`), under the queue: one group
+  per project, with the project's last deploy beside its name ("Deployed · 2d ago", "Rolled back ·
+  1h ago" in red, "No deploys yet", "No deployer", "paused"). A group lists the live runs
+  (`RunItem`: task title, Cancel, role, elapsed time, "output 12s ago", and a bar whose length
+  is the elapsed time on one scale for the page, green up to the last output and yellow once the
+  run has been quiet for 5 minutes), then the tasks that are moving, then "3 queued" as a link.
+  Projects with nothing going on fold into "Quiet: dotfiles, notes · no work in flight". Runs that
+  belong to no project are a group "No project". With no project: "Project activity appears here
+  after you add a project." and an **Add a project** button.
+- **First run: Finish setting up onett** (owners only, `SetupChecklist`), while setup is
+  incomplete. With a successfully loaded empty project list the headline says "Onett is ready" and
+  the open-decision area holds the steps; if the checklist is dismissed, **Add a project** stays
+  in "Moving by itself". A viewer is told to ask an owner. A failed project read uses the
+  disconnected state and does not claim there are no projects. The checklist steps, each linking
+  to where it is done: Add a project (`/projects?add=1`, which opens the Add project dialog), Agent
+  commands found (an enabled agent has a confirmed command lookup or needs no external command;
+  `/config?section=agents`), Choose a policy (a project with no policy uses the default, which
+  counts; `/config?section=policies`), Reach me (not `owner_unreachable` in `/stats`;
+  `/config?mode=setup`), Secrets set (every secret the config refers to is set, from `/secrets`;
+  `/config?mode=secrets`). With no project they are a row of five stations: "Step 1 · next" is
+  outlined and holds the filled button, a done step says "done ✓", and Choose a policy "waits for a
+  project". Once a project exists the card is one line under the queue ("4 of 5 done · left:
+  Secrets set (Not set: SLACK_BOT_TOKEN)") with "Show steps" to open the list and a Dismiss
+  button (remembered in the browser). It hides itself when all are done. Logic is in
+  `src/lib/setupChecklist.ts`.
 - Below, two columns (one on a phone):
-- Left: the **Orchestrator** card (`src/components/HeartbeatCard.tsx`): whether the heartbeat is
-  on, disabled or in quiet hours and when it next checks; one sentence saying what it does; the
-  last check; how often it told you and acted itself in 24h (added up over projects); the last
-  error; and "Open Operations" once the Operations conversation exists. With no heartbeat entry
-  in `/loops` it says "The heartbeat starts once a project exists."
-- Right: **Activity** (`src/lib/activity.ts`): the event feed, newest first, as a time, one
-  sentence and the project. The time is the clock for today, the weekday and clock for the last
-  six days, then the date. The sentence names its subject as a link ("Senior Engineer started on
-  Fix flaky widget cache test", "Blocked: Publish agent screenshots", "Merge approval asked:
-  …", "Issue Intake failed · 13 times since 10:24", "Told you: blocked task on widgets").
-  Stopped things carry a red lamp and approvals a yellow one, always with the words. Repeats
-  within ten minutes fold into one row: the same thing again keeps its sentence and says how
-  often ("… · 3 times"), and many things of one kind become a count ("7 tasks blocked:
-  workspace setup failed · 10:21 to 10:27", "21 Senior Engineer runs failed"). Plumbing is left
-  out: chat messages, a run that is running or succeeded, chat turns that did not fail, and
-  the notification a block sends (its "Blocked" row is already there). Ten rows show, with
-  "Show all N" to expand in place. Live events prepend.
+  - Left: the **Orchestrator** card (`src/components/HeartbeatCard.tsx`): whether the heartbeat is
+    on, disabled or in quiet hours and when it next checks; one sentence saying what it does; the
+    last check; how often it told you and acted itself in 24h (added up over projects); the last
+    error; and "Open Operations" once the Operations conversation exists. With no heartbeat entry
+    in `/loops` it says "The heartbeat starts once a project exists."
+  - Right: **Activity** (`src/lib/activity.ts`): the event feed, newest first, as a time, one
+    sentence and the project. The time is the clock for today, the weekday and clock for the last
+    six days, then the date. The sentence names its subject as a link ("Senior Engineer started on
+    Fix flaky widget cache test", "Blocked: Publish agent screenshots", "Merge approval asked:
+    …", "Issue Intake failed · 13 times since 10:24", "Told you: blocked task on widgets").
+    Stopped things carry a red mark and approvals a yellow one, always with the words. Repeats
+    within ten minutes fold into one row ("… · 3 times"), and many things of one kind become a
+    count ("7 tasks blocked: workspace setup failed · 10:21 to 10:27", "21 Senior Engineer runs
+    failed"). Plumbing is left out: chat messages, a run that is running or succeeded, chat turns
+    that did not fail, and the notification a block sends (its "Blocked" row is already there). Ten
+    rows show, with "Show all N" to expand in place. Live events prepend.
+- **The phone layout** (under 760px): one thing at a time. With needs, the page opens on the
+  headline, the open decision's card and the queue; choosing a row shows that decision alone (the
+  headline, new-work bar, line, queue and feed are hidden, and the page scrolls to the top) and
+  "← Inbox" brings the queue back. Back on the browser does the same. The new-work bar, the line
+  (as a column of stages) and the feed follow below.
 - **Blocked reason** (`BlockedReason`, on the task page): the reason is clamped to three lines
   with a Show more / Show less toggle (only when it overflows), keeps the agent's line breaks
   and wraps long flags and paths inside the box, so Retry and Cancel stay in view.
-- Not built yet: a compact lamp row on pages other than Overview, and fuller window details on
+- Not built yet: a compact lamp row on pages other than the Inbox, and fuller window details on
   focus. The nav badges carry "needs you" and "blocked" everywhere meanwhile.
 
 **Projects** (`/projects`) — one sheet per project, in a grid (one column on a phone). Each
-sheet is a window of the Overview's board. A 10px lamp bar runs across its top in the colour the
-Overview shows for that project: green while work runs, yellow when something waits on the
+sheet is a window onto one project. A 10px lamp bar runs across its top in the colour of the
+project's state (`src/lib/lamp.ts`): green while work runs, yellow when something waits on the
 owner, red when work stopped itself, grey when idle or paused. Under the project name are the
 repo (a muted link to `https://github.com/<repo>`) and the lamp's label in words, such as
 "1 needs you". On the right is the pause toggle (secondary "Pause" / danger-fill
@@ -376,8 +433,8 @@ Owners also get an **Add project** button in the page header and, on each sheet,
 (opens the Config page at that project's card) and **Remove**. Add opens the **Add project** dialog
 (below); the header button is `/projects?add=1`. Remove asks first, naming the project; when the
 project has queued or running tasks the question says so and the removal is forced. It only edits
-`onett.yaml`; no file on disk is deleted. Other roles see neither control. The sidebar gets
-**Projects** between Overview and Chat.
+`onett.yaml`; no file on disk is deleted. Other roles see neither control. The Work section lists
+**Projects** after Runs.
 
 **Add project dialog** (owners only; a dialog over the Projects page). Adding a project is one
 flow, and onett checks the repository before it saves anything. It has four steps and a last
@@ -668,7 +725,7 @@ why, and a Back to tasks button instead.
 **Run detail** (`/runs/:id`) — header: "role · project" with the StatusPill, and Cancel run on
 the right while the run is active (operators only). Under it, muted: harness · model, then the
 task title as a link and "Open conversation" (`/chat/task/:taskId`). Then, when the run has ended, the ending note (below), and the time strip, the run's bar on its own axis: the same bar as the
-Overview's live runs, drawn to the run's elapsed time, green up to the last output and yellow
+the Inbox's live runs ("Moving by itself"), drawn to the run's elapsed time, green up to the last output and yellow
 after 5 minutes without output. The axis ticks sit above it, and at the right of the ticks the
 elapsed time with "output 4s ago" or "quiet for 7m". A finished run is one solid bar and no
 yellow: grey when it succeeded, red when it stopped itself (failed, stalled, timed out, denied),
@@ -708,12 +765,16 @@ this one; **Open task**; and **Open conversation** for a chat run.
 An ID the server does not know shows "Run not found", one line saying why, and a Back to runs
 button instead.
 
-**Approvals** (`/approvals`) — pending by default, with a Pending / All control in the header.
-The list is at most 920px wide so the agent-written prose stays readable. Pending with nothing
-waiting shows one muted line: "Nothing waits on you. Approvals appear here when a change needs
-your sign-off." "All" adds decided approvals as cards, each with its status pill. Cards: title,
-kind, project, task link, reason (Markdown), created; Approve (primary) / Reject (danger) with an
-optional note field. Full width under 760px.
+**Approvals** (`/approvals`, the second page of the Inbox section) — the same decision card as the
+Inbox, one under another. The scope is in the URL: pending by default, `?scope=all` for the
+**All** side of the Pending / All switch in the header. Pending with nothing waiting shows one
+muted line: "Nothing waits on you. Approvals appear here when a change needs your sign-off." "All"
+splits the list into **Waiting** and **Decided** (newest decision first), each with its count; a
+decided card shows its status pill and the note, and has no buttons, and its **What it covered**
+opens the evidence as it was asked: the risk rules, what changed, the checks, the review and the
+commit it covered. A pending merge card shows the change's files and checks live, with the same
+"not available" and "No checks reported" words as the Inbox. The list is at most 920px wide so the
+agent-written prose stays readable; full width under 760px.
 
 **Runs** (`/runs`) — table: status, task, role, harness · model, started, duration, cost.
 The task cell shows the task's title as a link to the run's page, with a smaller line under it
@@ -819,7 +880,7 @@ as a link) and Outcome (a pill, started, skipped or failed, with the reason besi
 the first firing: "This trigger has not fired yet." An unknown ID shows "Trigger not found" and a
 way back to the list.
 
-**Users** (`/users`, owners only; anyone else is sent to Overview) — a table of accounts:
+**Users** (`/users`, owners only; anyone else is sent to the Inbox) — a table of accounts:
 username (your own row says "(you)"), role, added (a relative time, or a calendar date once it is 30 days old; the full timestamp shows on hover) and actions. The role is a
 select that saves as soon as it changes; changing your own role reloads your session so the
 menus match it. "Set password" opens a field under that row with Save and Cancel; your own row has none, because "Change password" in the account panel asks for the current password. "Remove"
@@ -966,7 +1027,7 @@ Never merge a `pr-assets` branch.
 
 ### Any other page: `npm run shots`
 
-`npm run shots:chat` covers only the Chat page. For every other page (Overview, Projects, Goals,
+`npm run shots:chat` covers only the Chat page. For every other page (Inbox, Projects, Goals,
 Tasks, Runs, Approvals, Deploys, Signals, Friction, Loops, Triggers, Agents, Config, Users, and a
 task, run and goal detail page), use the same mocked approach, which needs no daemon and no token:
 
@@ -981,9 +1042,16 @@ table. It signs in as an owner, so Agents, Config and Users show data. Each page
 (1440x900) and phone (390x844), dark and light, into
 `web/e2e-results/shots/<route>-<desktop|phone>-<dark|light>.png`; `/` is `overview`, and a detail
 route carries its id, for example `tasks_<id>-phone-light.png`. Extra shots show an empty Tasks and
-Runs page (`tasks_empty`, `runs_empty`), an Overview with one project (`overview_one_project`), an Overview whose daemon does not answer
+Runs page (`tasks_empty`, `runs_empty`), the Inbox with one project (`overview_one_project`), the Inbox when the daemon does not answer
 (`overview_down`: every GET but the sign-in state aborts) and one still waiting for its lists
-(`overview_loading`; the only scene allowed to show "Loading…"), a
+(`overview_loading`; the only scene allowed to show "Loading…"; the scene names `overview_*` are the
+Inbox's older ones and are kept so before and after shots pair up). The Inbox also has
+`inbox_stress` (30 tasks, five awkward needs: a 400-character reason with no spaces, a rolled-back
+release, a failing loop), `inbox_track` and `inbox_track_stress` (the opened track, the latter with
+"+N more"), `inbox_stage_list` (a stage's task list), `inbox_problem` (one problem's decision,
+alone on a phone), and Approvals as `approvals_pending` and `approvals_all`. The approval card's
+files and checks come from a mocked `GET /tasks/{id}/change` (`taskChange` in
+`e2e/page-fixtures.ts`). Also a
 chat run with no task (`runs_<id>`) and a goal check-in conversation (`chat_<id>`). For Triggers
 there are an empty page (`triggers_empty`), the read-only list and trigger page a viewer sees
 (`triggers_readonly`, `trigger_readonly`), the phone's Firings tab (`triggers_firings`), the dialog
@@ -1041,7 +1109,7 @@ touched, run both.
 ```
 
 Once capture succeeds, export the touched pages' PNGs in a separate step. For example, these
-commands export Overview at both widths and in both colour schemes:
+commands export the Inbox at both widths and in both colour schemes:
 
 ```sh
 mkdir -p "$ONETT_OUTBOX/shots/before" &&
