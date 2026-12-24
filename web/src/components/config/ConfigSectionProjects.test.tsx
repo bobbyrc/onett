@@ -99,7 +99,7 @@ describe('project settings map', () => {
   it('keeps projects compact and opens only Basics, with the deep link opening its entry', () => {
     render();
     expect(host.querySelectorAll('.project-entry')).toHaveLength(2);
-    expect(host.textContent).toContain('bobbyrc/onett · main · Run a command · 1 check');
+    expect(host.textContent).toContain('bobbyrc/onett · main · All risk levels can merge automatically · Run a command · 1 check');
     expect(host.querySelectorAll('.project-entry')[1].textContent).toContain('bobbyrc/home-lab · main');
     expect(host.querySelectorAll('.config-field-label')).toHaveLength(0);
     act(() => button('Edit').click());
@@ -112,6 +112,15 @@ describe('project settings map', () => {
     render('onett');
     expect(host.querySelector('#config-entry-onett')).not.toBeNull();
     expect([...host.querySelectorAll('.config-field-label')].some((label) => label.textContent === 'Repo')).toBe(true);
+  });
+
+  it('can clear the explicit policy to inherit the effective default', () => {
+    render('onett');
+    const policy = host.querySelector('#project-policy-onett') as HTMLSelectElement;
+    expect(policy.value).toBe('default');
+    expect([...policy.options].some((option) => option.value === '' && option.textContent === 'Use default policy')).toBe(true);
+    act(() => { policy.value = ''; policy.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(writes.at(-1)).toMatchObject({ path: ['projects', 'onett', 'policy'], value: undefined });
   });
 
   it('lists only configured loop overrides and adds a draft at the project loop path', () => {

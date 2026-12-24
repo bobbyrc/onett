@@ -93,7 +93,7 @@ export async function startDaemon(): Promise<Daemon> {
       await exited;
       clearTimeout(timer);
     }
-    rmSync(root, { recursive: true, force: true });
+    if (process.env.ONETT_E2E_KEEP_TEMP !== '1') rmSync(root, { recursive: true, force: true });
   };
 
   // The first-run line: serve prints it once the database is open, before it listens.
