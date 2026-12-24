@@ -12,6 +12,7 @@ export default defineConfig({
   testMatch: 'chat-shots.spec.ts',
   outputDir: './e2e-results/shots-traces',
   fullyParallel: true,
+  workers: 3,
   retries: 0,
   reporter: 'list',
   use: {
